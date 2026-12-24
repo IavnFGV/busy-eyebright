@@ -1,4 +1,4 @@
-﻿# Установка в Windows: команда claude-board, навык board, запуск доски при входе в Windows.
+﻿# Установка в Windows из исходников: команда busy-eyebright (второе имя claude-board), навык board, запуск доски при входе в Windows.
 # Всё работает прямо из этой папки, поэтому после git pull новая версия подхватывается сама.
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $PSScriptRoot 'bin'
@@ -22,5 +22,5 @@ foreach ($agent in '.claude', '.codex') {
     Write-Host "навык board -> $root"
 }
 # Задание Планировщика и уборка прежнего хука. Другие настройки и хуки не трогаются.
-& (Join-Path $bin 'claude-board.cmd') --autostart
+& (Join-Path $bin 'busy-eyebright.cmd') --autostart
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
