@@ -1,0 +1,63 @@
+<p align="center"><img src="docs/images/flower.png" alt="" height="200"></p>
+<h1 align="center">Eyebright</h1>
+<p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
+
+Watches over the chats of your AI agents: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts and Codex chats, in Windows and in running WSL. It used to be called `claude-board`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">
+  <img src="docs/images/window-light-en.png" alt="The window of Eyebright: a board with made-up chats" width="792">
+</picture>
+
+## How to use it
+
+**The eye is open: someone waits for you. It dozes: all is quiet.**
+
+- A double click on the flower near the clock opens the board, a single click opens the menu.
+- The cross only hides the window. "Exit" in the menu closes the program for good.
+- A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it for all the questions, the model, the branch and the skills.
+- "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself.
+- Answer in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
+- A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
+
+### Spending
+The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. Above the board is what is left of the Codex limit. The history stays when old logs are deleted.
+
+### Marks
+Eyebright finds questions, limits and errors by itself. Chats add the meaning with the `board` skill: what to decide, what to check by hand, what is put off. The skill comes with the program.
+
+## Installation
+
+Download `BusyEyebright-…-win-x64-setup.exe` from [Releases](https://github.com/IavnFGV/busy-eyebright/releases) and run it. Windows 10 or 11 (x64) is needed. No administrator rights; .NET and Python are inside.
+
+If you had the `claude-board` board, the installer moves the marks and the history of spending and removes the old autostart. The old data stays where it was, with a backup beside it.
+
+The board without a window, for WSL or Linux, is described in "Development".
+
+## Settings
+
+Start with Windows, light or dark look, colors, language, animation, looking for a new version. "Reset" brings back the settings of the first start and does not touch marks and spending.
+
+Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects instead of folder names go to `board-projects.json` there, in lines like `"folder": "Name"`.
+
+## Updates and feedback
+
+- **Update:** the installed version, the new one and what has changed, with a button to update. The daily check can be turned off. It downloads only when you press the button.
+- **Write to the developer:** a message is sent only by the button, and you see all of it before that. If it cannot be sent, an archive is saved to the disk.
+
+## What it sees and what goes to the network
+
+- Eyebright only reads the logs of chats. Chats, questions and spending stay on this computer, and the page of the board opens only on it.
+- On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md) once a day, and the feedback server of the author when you press "Send".
+
+## Why Eyebright
+
+The Russian name, *ochanka*, comes from an old word for eyes, and the English one speaks for itself. The Greek name, *euphrasia*, is probably related to Euphrosyne, one of the three Graces, and means "joy". The program keeps an eye on things for you: which agent works, which one is stuck and which one waits for an answer. Its hero is the eye in the middle of the flower, with a lid above it: when all is quiet, it dozes.
+
+Eyebright grows in the [Busy Garden](https://github.com/IavnFGV/busy-garden). Behind my grandmother's fence there were both flowers and cucumbers. It is the same here: small programs I have grown for myself, and all of them are busy.
+
+## Development
+
+See the [Russian README](README.md#разработка).
+
+License: [AGPL-3.0](LICENSE). Third-party libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
