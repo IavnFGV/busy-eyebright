@@ -1,0 +1,63 @@
+name: Release
+
+# Run by hand on main: it takes the next BUILD, commits and tags it, and starts this workflow again on the tag.
+# To repeat a failed build, run it on the same tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/release.py prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  validate:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/release.py validate
+
+  check:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+    secrets:
+      REPORT_HUB_UPLOAD_TOKEN: ${{ secrets.REPORT_HUB_UPLOAD_TOKEN }}
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read # To download the checked file.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The very file that has just been installed and checked.
+      - run: gh run download "$GITHUB_RUN_ID" --name setup --dir dist && python3 scripts/release.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}
