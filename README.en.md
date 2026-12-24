@@ -14,6 +14,7 @@ Watches over the chats of your AI agents: which one waits for your answer, which
 **The eye is open: someone waits for you. It dozes: all is quiet.**
 
 - A double click on the flower near the clock opens the board, a single click opens the menu.
+- The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it for all the questions, the model, the branch and the skills.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself.
