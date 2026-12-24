@@ -240,13 +240,14 @@ class Chat:
 
 class Codex(Chat):
     """One log of Codex. The terminal, the app, the editor and `codex exec` write them alike; docs/codex.md tells how."""
-    FIELDS = (*Chat.FIELDS, "id", "parent", "forked", "source", "turn", "total", "records", "fast", "limit", "later")
+    FIELDS = (*Chat.FIELDS, "id", "parent", "copying", "born", "source", "turn", "total", "records", "fast", "limit", "later")
     agent_name = "codex"
 
     def __init__(self, path, saved=None, counters=False):
         self.id = Path(path).stem[-36:]
         self.parent = None      # the chat that started this helper
-        self.forked = 0         # when the chat was made of a copy of another one
+        self.copying = False    # what is read now is the history of the chat this one was made of
+        self.born = 0
         self.source = ""
         self.turn = False       # a turn has begun and not ended
         self.total = None       # the running sum of tokens: a line with the same sum is a repeat
@@ -300,12 +301,13 @@ class Codex(Chat):
             return inner in (b"token_count", b"task_started", b"task_complete", b"turn_aborted", b"thread_settings_applied")
         return kind in (b"session_meta", b"turn_context", b"token_usage_record")
 
-    def copied(self, at):
-        """A helper may begin with the history of its parent, written anew in the first moment."""
-        return at <= self.forked
+    def own(self, turn, at):
+        """A copied history has the time of the copy on its lines. The ids of turns stay: they begin with their time, as the id of the chat does."""
+        born, began = (int(i.replace("-", "")[:12], 16) if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f-]{21}", i or "") else 0 for i in (self.id, turn.get("turn_id")))
+        return began >= born if born and began else at > self.born + 1
 
     def seen(self, at):
-        if not self.copied(at):
+        if not self.copying:
             self.last = max(self.last, at)
             self.active(at)
 
@@ -324,15 +326,17 @@ class Codex(Chat):
         if inner == "thread_settings_applied":
             self.fast = p["thread_settings"].get("service_tier") in ("fast", "priority")
             return
+        if inner == "task_started" and self.copying:
+            self.copying = not self.own(p, at)
         self.seen(at)
         if inner == "token_count":
             self.count(p, at)
         elif inner == "item_completed" and p["item"]["type"] == "UserMessage":
             text = "\n".join(x.get("text") or "" for x in p["item"].get("content") or []).strip()
             self.first = self.first or short(text, 70) or None
-            if not self.copied(at):
+            if not self.copying:
                 self.user, self.later = at, []
-        elif self.copied(at):
+        elif self.copying:
             return
         elif inner == "item_completed" and p["item"]["type"] == "AgentMessage":
             text = "\n".join(x.get("text") or "" for x in p["item"].get("content") or []).strip()
@@ -363,7 +367,7 @@ class Codex(Chat):
         self.entry, self.home = p.get("originator") or "", (p.get("cwd") or "").replace("\\\\?\\", "", 1)
         self.branch = (p.get("git") or {}).get("branch")
         if p.get("forked_from_id") and not p.get("history_base"):       # with a base the history is not copied but named
-            self.forked = at + 1
+            self.copying, self.born = True, at
 
     def call(self, p):
         given = p.get("arguments") or p.get("input") or ""
@@ -380,7 +384,7 @@ class Codex(Chat):
     def count(self, p, at):
         info, limits = p.get("info") or {}, p.get("rate_limits") or {}
         windows = [[w["window_minutes"], w["used_percent"], w.get("resets_at")] for w in (limits.get("primary"), limits.get("secondary")) if w and w.get("window_minutes")]
-        if windows and limits.get("limit_id") in (None, "codex") and not self.copied(at):
+        if windows and limits.get("limit_id") in (None, "codex") and not self.copying:
             self.limit = {"at": at, "windows": windows}
         # Older logs have only the running sum, and repeat it. The growth is named beside it.
         total = info.get("total_token_usage")
@@ -391,7 +395,7 @@ class Codex(Chat):
     def request(self, at, name, use, model):
         read, write = use.get("cached_input_tokens") or 0, use.get("cache_write_input_tokens") or 0
         row = [at, model or self.model or "", max(0, (use.get("input_tokens") or 0) - read - write), write, 0, read, use.get("output_tokens") or 0, self.fast, "codex"]
-        if sum(row[2:7]) and not self.copied(at):
+        if sum(row[2:7]) and not self.copying:
             self.spent["codex|" + name] = row
 
 
@@ -399,13 +403,13 @@ def kind_of(path):
     return Codex if Path(path).name.startswith("rollout-") else Chat
 
 
-def codex_state(chat, live, now):
+def codex_state(chat, now):
     """As state(), by the marks that are in the logs of Codex. A turn that was stopped by the person is not a trouble."""
     reply = chat.reply or {"at": 0, "id": "", "text": ""}
-    if chat.turn and now - chat.last > SILENT and not (chat.tool and live):
-        return "stuck", {"note": "Начал работу, но давно ничего не пишет", "at": chat.last}
-    if chat.tool:
+    if chat.tool:           # before the silence: a chat that asks is silent, and the window of a Linux is not seen
         return "ask", {"q": chat.tool["q"], "at": chat.last}
+    if chat.turn and now - chat.last > SILENT:
+        return "stuck", {"note": "Начал работу, но давно ничего не пишет", "at": chat.last}
     if chat.error:
         return "stuck", {"note": chat.error, "at": chat.last}
     if chat.turn:
@@ -562,6 +566,21 @@ class Place:
                 found.append((at, str(file)))
         return [path for _, path in sorted(found, reverse=True)]
 
+    def missing(self, files):
+        """Those that are surely gone. A Linux that has stopped says the same of every file, but then its home cannot be read either."""
+        gone = []
+        for file in files:
+            try:
+                os.stat(file)
+            except FileNotFoundError:
+                gone.append(file)
+            except OSError:
+                continue
+        try:
+            return gone if gone and os.listdir(self.home) else []
+        except OSError:
+            return []
+
     def codex_titles(self):
         """Names of the chats: the last line about a chat is right."""
         found = {}
@@ -664,7 +683,7 @@ class Board:
         if full:
             self.walked[place.name] = now
         self.codex_names.update(place.codex_titles())
-        for path in set(known) - set(found) if found else ():       # put into the archive or deleted; nothing at all is a Linux that has stopped
+        for path in place.missing(set(known) - set(found)):         # put into the archive or deleted
             del self.chats[path], self.where[path]
         return found
 
@@ -773,7 +792,7 @@ class Board:
             if chat.last > now - DAY:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
-            found = codex_state(chat, bool(live), now) if codex else state(chat, live and live["status"], now)
+            found = codex_state(chat, now) if codex else state(chat, live and live["status"], now)
             if not found:
                 continue
             column, words = found

@@ -2,6 +2,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -289,9 +290,13 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/api/move", body, Content_Type="application/json")[0], 200)
         self.assertEqual(self.board.data["cards"][0]["col"], "ok")
 
+    @staticmethod
+    def codex_id(n):
+        return f"0a1b2c3d-0000-7000-8000-{n:012d}"
+
     def codex(self, n, *lines, entry="codex-tui", source="cli", cwd="D:\\projects\\garden", day="2026/12/24", home=None, **meta):
         """A made-up log of Codex. lines: (minutes ago, kind, what). Returns the session."""
-        key = f"0a1b2c3d-0000-7000-8000-{n:012d}"
+        key = self.codex_id(n)
         file = (home or self.home) / ".codex" / "sessions" / day / f"rollout-2026-12-24T10-00-00-{key}.jsonl"
         file.parent.mkdir(parents=True, exist_ok=True)
         rows = [] if file.exists() else [(lines[0][0], "session_meta", {"id": key, "originator": entry, "source": source, "cwd": cwd, "git": {"branch": "main"}, **meta})]
@@ -377,7 +382,7 @@ class Case(unittest.TestCase):
         old = [(8, "event", self.tokens(*one)), (8, "event", self.tokens(*one)), (7, "event", self.tokens(0, 0, 100_000, total=both)), (6, "event", self.tokens(0, 0, 100_000, total=both))]
         self.codex(2, (9, "user", "старый"), *old, (5, "end", "Готово."))
         # A helper repeats the history of its chat in the first moment, then goes on with the same sum.
-        self.codex(3, (4, "user", "помощник"), *[(4, k, w) for _, k, w in old], (3, "event", self.tokens(million, million, 0, total=(1_200_000, 1_100_000, 100_000))),
+        self.codex(3, (4, "user", "помощник"), *[(4, k, w) for _, k, w in old], (3, "user", "сделай"), (3, "event", self.tokens(million, million, 0, total=(1_200_000, 1_100_000, 100_000))),
                    source={"subagent": {"thread_spawn": {"parent_thread_id": f"0a1b2c3d-0000-7000-8000-{2:012d}"}}}, forked_from_id="x")
         self.codex(4, (4, "user", "долгий"), (3, "event", self.tokens(million, 0, 0)), entry="codex_exec", source="exec")
         self.spend("a.jsonl", (9, "r1", "claude-opus-5-6", million, 0, 0, 0))
@@ -451,6 +456,54 @@ class Case(unittest.TestCase):
         self.assertFalse([k for k in options["env"] if k.startswith("CLAUDE") or k == "CODEX_THREAD_ID"])
         args, _ = board.Place("Ubuntu", self.home, "/proc").claude(["resume", closed], "/p", None, True, "codex")
         self.assertEqual((args[args.index("--cd") + 1], args[-4:]), ("/p", ['command codex "$@"; exec bash', "codex", "resume", closed]))
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_copied_command_is_only_text_for_the_shell(self):
+        page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = page[page.index("const command="):page.index("async function ask(")]
+        folders = ["D:\\$(calc)\\it's", "D:\\\u2019;calc;\u2019 [1]", "/p/it's $(calc) `calc`"]
+        cards = [{"place": "Windows", "cwd": folders[0], "config": folders[0], "session": "s"}, {"place": "Windows", "cwd": folders[1], "agent": "codex", "session": "s"},
+                 {"place": "Ubuntu", "cwd": folders[2], "config": folders[2], "session": "s"}, {"place": "Ubuntu", "cwd": folders[2], "agent": "codex", "session": "s"}]
+        done = subprocess.run([shutil.which("node"), "-"], input=(script + f"console.log(JSON.stringify({json.dumps(cards)}.map(command)))").encode(), capture_output=True, timeout=60)
+        shell = "'/p/it'\\''s $(calc) `calc`'"
+        self.assertEqual(json.loads(done.stdout or b"0"), [
+            "cd -LiteralPath 'D:\\$(calc)\\it''s'; $env:CLAUDE_CONFIG_DIR='D:\\$(calc)\\it''s'; claude --resume s",
+            "cd -LiteralPath 'D:\\\u2019\u2019;calc;\u2019\u2019 [1]'; codex resume s",
+            f"cd {shell} && CLAUDE_CONFIG_DIR={shell} command claude --resume s",
+            f"cd {shell} && command codex resume s"], done.stderr)
+
+    def test_a_quick_answer_in_a_branched_codex_chat(self):
+        """The history of the first chat and the first own request, all in one second. The ids carry the time, as in the logs of Codex."""
+        born = int((self.now - 540) * 1000)
+        turn = lambda ms: f"{(born + ms) >> 16:08x}-{(born + ms) & 0xffff:04x}-7000-8000-000000000001"
+        begin = lambda ms: ("event", {"type": "task_started", "turn_id": turn(ms), "started_at": (born + ms) // 1000})
+        end = lambda ms, text: ("event", {"type": "task_complete", "turn_id": turn(ms), "last_agent_message": text})
+        file_id = turn(0)
+        lines = [begin(-90000), ("event", self.tokens(500_000, 500_000, 0)), end(-90000, "Старое?"),
+                 begin(100), ("event", self.tokens(100_000, 0, 0, total=(600_000, 500_000, 0))), end(100, "Новое?")]
+        with unittest.mock.patch.object(Case, "codex_id", staticmethod(lambda n: file_id)):
+            self.codex(1, (9, "event", {"type": "thread_settings_applied", "thread_settings": {}}), *[(9 - i / 600, k, w) for i, (k, w) in enumerate(lines)], forked_from_id="x")
+        self.board.refresh()
+        card, = self.board.data["cards"]
+        self.assertEqual((card["col"], card["q"], card["spent"][1]), ("ask", ["Новое?"], 100_000))
+
+    def test_codex_question_nobody_sees_the_window_of(self):
+        ask = {"type": "function_call", "name": "request_user_input", "call_id": "c1", "arguments": json.dumps({"questions": [{"question": "Какой цвет?"}]})}
+        self.codex(1, (90, "user", "waits"), (80, "item", ask))
+        self.board.fixed = [board.Place("Ubuntu", self.home, "/proc")]
+        self.assertEqual(self.cards()["waits"]["col"], "ask")
+
+    def test_the_last_codex_chat_leaves_but_a_silent_linux_keeps_its_own(self):
+        home, stopped = self.home / "linux", self.home / "stopped"
+        self.board.fixed = [board.Place("Ubuntu", home, "/proc")]
+        self.codex(1, (9, "user", "a"), (8, "end", "Выпустить?"), home=home)
+        self.assertEqual(sorted(self.cards()), ["a"])
+        home.rename(stopped)                                    # the system does not answer
+        self.assertEqual(sorted(self.cards()), ["a"])
+        stopped.rename(home)
+        self.assertEqual(sorted(self.cards()), ["a"])
+        next((home / ".codex").rglob("rollout-*.jsonl")).unlink()
+        self.assertEqual(sorted(self.cards()), [])              # the folder is read and empty
 
     def test_codex_lock(self):
         file, place = self.home / ".codex" / "thread-writer-locks" / "k.lock", board.Place("", self.home)
