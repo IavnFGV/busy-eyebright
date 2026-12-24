@@ -11,7 +11,7 @@ try {
     $info.WorkingDirectory = $temp
     $info.UseShellExecute = $false
     $vars = $info.EnvironmentVariables
-    $vars['USERPROFILE'] = $vars['HOME'] = $temp
+    $vars['USERPROFILE'] = $vars['HOME'] = $vars['LOCALAPPDATA'] = $temp
     $vars['PYTHONUTF8'] = '1'
     $vars['PYTHONPATH'] = $vars['PYTHONHOME'] = $temp
 
