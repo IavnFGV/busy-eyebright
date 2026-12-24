@@ -141,6 +141,34 @@ class Case(unittest.TestCase):
         self.assertEqual((data["theme"], data["hooks"]["Stop"], data["hooks"]["SessionStart"][0]), ("тёмная", [other], other))
         self.assertEqual([h["command"] for g in data["hooks"]["SessionStart"] for h in g["hooks"]], ["echo hi", "/new/claude-board --background"])
 
+    def test_dropped_hook_leaves_the_rest(self):
+        file, place = self.home / ".claude" / "settings.json", board.Place("", self.home)
+        self.assertEqual(board.drop_hook(place), [])
+        self.assertFalse(file.exists())
+        other = {"matcher": "startup", "hooks": [{"type": "command", "command": "echo hi"}]}
+        for before in ({"theme": "тёмная"}, {"hooks": {"SessionStart": [other], "Stop": [other]}}):
+            file.write_text(json.dumps(before, ensure_ascii=False), encoding="utf-8")
+            board.add_hook(place, "claude-board --background")
+            self.assertEqual(len(board.drop_hook(place)), 1)
+            self.assertEqual(json.loads(file.read_text(encoding="utf-8")), before)
+            self.assertEqual(board.drop_hook(place), [])
+
+    def test_watch_brings_the_board_back(self):
+        count, log = self.home / "count", self.home / "logs" / "board.log"
+        for codes in ([board.RENEW, 3, 0], [0]):        # a new program, a fall, closed by the person
+            count.write_text("")
+            code = f"import sys; f = open(sys.argv[1], 'a+'); f.seek(0); n = len(f.read()); f.write('x'); sys.exit({codes}[n])"
+            board.watch([sys.executable, "-c", code, str(count)], log, pause=0)
+            self.assertEqual(len(count.read_text()), len(codes))
+            self.assertEqual(log.read_text(encoding="utf-8").count("упала, код 3"), codes.count(3))
+
+    def test_task_of_windows(self):
+        script = board.task_script(8770, "C:\\py\\pythonw.exe", "D:\\it's here\\claude-board")
+        self.assertIn("-Argument '\"D:\\it''s here\\claude-board\" --watch --port 8770'", script)
+        self.assertIn("-TaskName 'claude-board' ", script)
+        self.assertNotIn("Highest", script)
+        self.assertEqual(board.task_name(8771), "claude-board-8771")
+
     def spend(self, file, *rows, side=False):
         """rows: (minutes ago, request, model, input, cache for an hour, cache read, output)."""
         file = self.home / ".claude" / "projects" / "p" / file
