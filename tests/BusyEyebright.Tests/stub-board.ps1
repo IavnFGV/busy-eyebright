@@ -1,7 +1,11 @@
 # A tiny board for the tests: says its port, answers from the file state.json, ends when its input is closed.
 param([string]$Folder, [string]$Do = '')
 $ErrorActionPreference = 'Stop'
-Add-Content -LiteralPath (Join-Path $Folder 'starts.txt') $PID
+# Add-Content would lock the file from the test that reads it.
+$starts = [IO.File]::Open((Join-Path $Folder 'starts.txt'), 'Append', 'Write', 'ReadWrite')
+$line = [Text.Encoding]::ASCII.GetBytes("$PID`n")
+$starts.Write($line, 0, $line.Length)
+$starts.Close()
 if ($Do -eq 'fall') { [Console]::Error.WriteLine('cannot start'); exit 3 }
 $stdin = [Console]::OpenStandardInput()
 $closed = $stdin.ReadAsync((New-Object byte[] 16), 0, 16)
