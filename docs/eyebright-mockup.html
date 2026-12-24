@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Очанка: макет</title>
+<!-- Макет, не часть программы. Цвета, шрифты, времена, значки и лучи берёт из соседней папки palisadnik (busy-garden). Переходы – docs/motion.md. -->
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf);font-weight:100 900}
+@font-face{font-family:"Busy Garden Petal";src:url(../../palisadnik/data/fonts/BusyGardenPetal.ttf);font-weight:100 900}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/22px Onest,"Segoe UI",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 64px}
+h1,h2,h3,p{margin:0}h2{font:600 20px/27px Onest,sans-serif;margin:44px 0 4px}h3{font:600 15px/22px Onest,sans-serif}
+.note{font-size:13px;line-height:18px;color:var(--muted);max-width:75ch}
+.tools{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 12px;padding:10px 0;align-items:center}
+select,button{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:38px;padding:6px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.main{background:var(--accent);color:var(--on);border-color:var(--accent)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}label{display:flex;gap:6px;align-items:center}
+svg{display:block;overflow:visible}
+.names{display:flex;flex-wrap:wrap;gap:24px 56px;margin-top:28px}.name{display:flex;align-items:center;gap:16px;font:600 58px/1.1 "Busy Garden Petal",Onest,sans-serif}.name.small{font-size:36px;gap:12px}
+.both{display:grid;grid-template-columns:1fr 1fr;border-radius:14px;overflow:hidden;margin-top:16px;border:1px solid var(--line)}
+.sizes{display:flex;flex-wrap:wrap;gap:20px 28px;align-items:center;justify-content:center;padding:20px;background:var(--b);color:var(--i)}
+figure{margin:0;display:grid;justify-items:center;gap:6px;font-size:13px;line-height:17px}
+.icons{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.icons button{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 10px}
+.frames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin-top:10px}.frames>div{display:grid;grid-template-columns:repeat(5,minmax(0,72px));gap:8px 14px;align-items:center}.frames p{grid-column:1/-1}
+@media(max-width:760px){.frames{grid-template-columns:1fr}}
+.head{display:inline-flex;align-items:center;gap:16px;margin-top:14px;padding:12px 24px 12px 12px;border:1px solid var(--line);border-radius:14px;font:600 20px/27px Onest,sans-serif;cursor:default}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.app{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tabbar{display:flex;gap:8px;align-items:center;background:var(--line);padding:8px 12px 0}.tab{display:flex;gap:8px;align-items:center;background:var(--bg);border-radius:9px 9px 0 0;padding:7px 16px;font-size:13px;line-height:18px}
+.bar{display:flex;align-items:center;gap:14px;padding:16px 18px 10px}.bar h3{font:600 20px/27px Onest,sans-serif}.bar>div:nth-child(2){flex:1}
+.bar button{padding:6px 14px 6px 8px;display:flex;gap:8px;align-items:center}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:8px 18px 20px;min-height:330px;align-items:start}
+.col{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:grid;gap:4px}.card.seen{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.card span{font-size:13px;line-height:18px;color:var(--muted)}.card p{background:var(--tint);border-radius:6px;padding:6px 8px;font-size:13px;line-height:18px}.card.stuck p{background:var(--warnt);color:var(--warn)}
+.panel{position:absolute;right:18px;top:120px;width:min(380px,calc(100% - 36px));background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:16px 18px 18px;box-shadow:0 12px 40px #0004;display:grid;gap:10px}
+.panel[hidden]{display:none}.panel header{display:flex;align-items:center;gap:12px}.panel h3{flex:1;font-size:17px}.panel p{color:var(--muted)}
+#fly{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
+@media(max-width:760px){.both{grid-template-columns:1fr}.board{grid-template-columns:1fr 1fr}.name{font-size:40px}.name.small{font-size:28px}}
+</style></head><body><div class="wrap">
+<div class="tools"><label>Тема <select id="theme"><option value="light">светлая</option><option value="dark">тёмная</option></select></label><label>Цвета <select id="pair"></select></label>
+<label>Скорость <select id="speed"><option value="1">обычная</option><option value=".5">вдвое медленнее</option><option value=".2">впятеро медленнее</option></select></label><label><input type="checkbox" id="still"> Без анимации</label></div>
+<div class="names" id="names"></div><div class="both" id="sizes"></div>
+<h2>Доска: куда смотрит глаз</h2><p class="note">Кто-то ждёт вас – веко поднято, глазок смотрит на его карточку. Никто не ждёт – Очанка дремлет, даже если чаты работают. Нажимайте кнопки и следите за цветком в шапке и за значком вкладки. «Настройки» открывают окно: туда летит значок. Чаты выдуманные.</p>
+<div class="acts"><button class="main" id="ask">Чат задал вопрос</button><button id="stuck">Чат застрял</button><button id="answer">Ответить тому, на кого смотрит</button></div>
+<div class="app" id="app"><div class="tabbar"><div class="tab"><span id="tab"></span><span id="tabname"></span></div></div>
+<div class="bar"><div id="eye"></div><div><h3>Очанка</h3><p class="note" id="sum" aria-live="polite"></p></div><button id="open"><span id="openicon"></span>Настройки</button></div>
+<div class="board" id="board"></div>
+<div class="panel" id="panel" role="dialog" aria-label="Настройки" hidden><header><span id="panelicon"></span><h3>Настройки</h3><button id="close">Закрыть</button></header><p>Здесь будут настройки. Окно открывается сразу, полёт его не задерживает.</p></div><div id="fly"></div></div>
+<h2>Значок и цветок</h2><p class="note">Наведите мышь или перейдите клавишей Tab. Жёлтая часть – глазок, веко – обычная линия. Мышь осталась – круг повторяется.</p><div class="icons" id="icons"></div>
+<h3 style="margin-top:24px">То же по кадрам</h3><div class="frames" id="frames"></div>
+<h2>Цветок в шапке под мышью</h2><p class="note">Два движения по очереди: осматривается; задрёмывает и спохватывается.</p><div class="head" id="head" tabindex="0"><span id="headsign"></span>Наведите мышь</div>
+</div>
+<script src="../../palisadnik/data/data.js"></script><script src="../../palisadnik/data/rays.js"></script>
+<script>{
+const D = window.DATA, $ = id => document.getElementById(id), mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t), TAU = Math.PI * 2;
+const YELLOW = D.flowers.iris.heroColor, PUPIL = '#171513', DROWSY = .62;
+const all = D.timings.timings ?? D.timings, time = name => { const t = Array.isArray(all) ? all.find(x => x.id === name) : all[name]; return t.seconds; };
+
+// ---- Рисунок, утверждён 24 декабря 2026 года: docs/eyebright-sketch.html, вариант Б.
+const EDGE = [[[100, 50], [97, 20], [79, 25]], [[79, 25], [57, 31], [61, 62]], [[61, 62], [36, 45], [19, 63]], [[19, 63], [5, 82], [29, 93]],
+  [[29, 93], [3, 106], [20, 126]], [[20, 126], [39, 143], [67, 119]], [[67, 119], [49, 152], [66, 173]], [[66, 173], [87, 193], [100, 162]]];
+const PETALS = [
+  { part: 'dome', veins: [[[93, 60], [92, 52], [91, 45], [90, 38]], [[86, 62], [84, 52], [81, 43], [79, 35]], [[78, 66], [75, 57], [72, 48], [70, 41]]] },
+  { part: 'side', veins: [[[65, 77], [54, 69], [44, 66], [35, 65]], [[61, 84], [48, 77], [34, 73], [22, 74]], [[59, 92], [52, 92], [46, 92], [40, 93]], [[60, 100], [48, 104], [34, 108], [20, 112]], [[64, 107], [54, 114], [42, 121], [31, 125]]] },
+  { part: 'front', middle: true, veins: [[[100, 126], [100, 134], [100, 142], [100, 150]], [[92, 126], [91, 142], [89, 158], [86, 172]], [[84, 123], [79, 137], [74, 151], [71, 163]], [[78, 121], [73, 130], [69, 138], [66, 146]]] }
+].map(p => ({ ...p, bud: p.veins.map(() => [6, 0, 1]) }));
+const BOX = { center: [100, 103], radius: 80 }, mirrored = EDGE.map(points => ({ points, mirror: true }));
+const BIG = { id: 'eyebright', hero: 'stem', box: BOX, opens: { throat: [100, 93], bud: [100, 93], height: 60 }, petals: PETALS, lines: mirrored, width: 4,
+  steps: [{ upTo: 4096, rays: 216, veins: [4, 9, 4], width: 2.6, heroWidth: 2.6, folded: 1 }], stem: { points: [[100, 93], [100.1, 93]] } };
+const TINY = [[[8, 2.4], [5, -2], [4.2, 4.2]], [[4.2, 4.2], [-3.4, 7.4], [4.8, 11.3]], [[4.8, 11.3], [3.5, 17.5], [8, 14.4]]].map(points => ({ points, mirror: true }));
+const CALM = { open: 1, x: 0, y: 0 };
+// Глаз в единицах рисунка: y – где он в цветке, k – масштаб.
+const eyeShape = ({ open, x, y }, at) => {
+  const { k, spot = 23, pupil = 10, half = 34, top = 25 } = at, peak = mix(spot + 1, 3 - top, open), edge = 36 * open * (1 - open), far = spot - pupil - 3;
+  return { spot: [x * 3 * k, at.y + y * 3 * k, spot * k], pupil: [x * (3 + far) * k, at.y + y * (3 + far * .8) * k, pupil * k],
+    lid: [[-half * k, at.y + edge * k], [0, at.y + (2 * peak - edge) * k], [half * k, at.y + edge * k]], floor: at.y + 60 * k };
+};
+const AT = { 16: { y: -.02, k: 1 / 80, w: .15, spot: 27, pupil: 11, half: 35, top: 28 }, 48: { y: -.1, k: 1 / 80, w: .13, spot: 24, pupil: 10.5, half: 33, top: 24 },
+  mid: { y: -.125, k: 1 / 80, w: .075 }, 180: { y: -.125, k: 1 / 80, w: .05 } };
+const path = q => q.map(p => p.map(v => v.toFixed(4)).join(' ')), curve = q => { const [a, b, c] = path(q); return `M${a}Q${b} ${c}`; };
+let n = 0;
+const svg = (size, reach, colours, body) => { const id = 'g' + n++;
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="${-reach} ${-reach} ${2 * reach} ${2 * reach}"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="-1" y1="0" x2="1" y2="0"><stop stop-color="${colours[0]}"/><stop offset="1" stop-color="${colours[1]}"/></linearGradient></defs>${body(`url(#${id})`)}</svg>`; };
+const strokes = (rays, paint) => rays.map(r => `<path d="${rayPath(r)}" fill="none" stroke="${paint}" stroke-width="${r.width}" stroke-linecap="round"/>`).join('');
+const eyeArt = (pose, at, paint, yellow, pupil = 1, lid = true) => { const e = eyeShape(pose, at), c = 'c' + n++, disc = ([x, y, r], fill) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+  return `<clipPath id="${c}"><path d="${curve(e.lid)}V${e.floor}H${e.lid[0][0]}Z"/></clipPath><g clip-path="url(#${c})">${disc(e.spot, yellow)}${pupil > 0 ? disc([e.pupil[0], e.pupil[1], e.pupil[2] * pupil], PUPIL) : ''}</g>` +
+    (lid ? `<path d="${curve(e.lid)}" fill="none" stroke="${paint}" stroke-width="${at.w}" stroke-linecap="round"/>` : ''); };
+
+let theme = matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light', pair = 'berry', speed = 1, still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const colours = (t = theme, icon = false) => { const p = D.colors.pairs.find(p => p.id === pair), c = p[t]; return icon && t === 'dark' ? [p.icon.first, p.icon.second] : p.startsWith === 'others' ? [c.others, c.accent] : [c.accent, c.others]; };
+const still180 = flowerRays(BIG, 216).filter(r => !r.hero);
+const picture = (size, t = theme, pose = CALM) => size > 100
+  ? svg(size, 1.2, colours(t), g => strokes(still180, g) + eyeArt(pose, AT[180], g, YELLOW[t]))
+  : svg(size, 1, colours(t, true), g => { const tiny = size <= 16, box = tiny ? { center: [8, 8], radius: 8 } : { center: [100, 103], radius: 91.2 };
+      return strokes(cutLines(tiny ? TINY : mirrored, box, tiny ? 1.35 : 12, tiny ? 6 : 16), g) + eyeArt(pose, AT[tiny ? 16 : 48], g, YELLOW[t === 'dark' ? 'icon' : 'light']); });
+
+// ---- Знак: значок и цветок. Героев два, у каждого в значке своё место (слово автора от 24 декабря 2026 года).
+// eye: ring – кружок [x, y, радиус], его дырка становится зрачком; без него – линия или уголок из общего значка. lid – точки века слева направо.
+// drop – линии общего значка, которые стали героями; extra – прежний герой, который стал обычной линией; lines – свой рисунок.
+const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < .01, SET = D.icons, UNIT = SET.box.radius;
+const HEROES = {
+  settings: { ring: [-.22, -.35, .18], lid: [[0, -.35], [.71, -.35]], drop: l => l.points.length === 3 && l.points[0][1] < 0 || near(l.points[0], [0, -.35]), extra: [[-.69, -.35], [-.43, -.35]], sort: ([line, ...rest]) => [line, ...rest.slice(6, 8), ...rest.slice(0, 6), rest[8]] },
+  update: { lid: [[-.3, .06], [0, .35], [.3, .06]], drop: l => l.points.length === 2 },
+  write: { lid: [[-.77, -.54], [.77, -.54]], drop: l => l.points.every(q => q[1] === -.54) },
+  look: { ring: [-.14, -.14, .44], lid: [[.17, .17], [.66, .66]], drop: () => true },
+  view: { ring: [0, 0, .44], arc: [[0, -.44], [.46, 0], [0, .44]], drop: () => true, lines: [[[-.42, -.42], [-.56, -.56]], [[-.42, .42], [-.56, .56]], [[-.6, 0], [-.8, 0]]] } };
+const edges = cutLines(mirrored, BOX, 6, 208), POINTS = 16, unit = q => q.map(v => v / UNIT);
+const bow = ([a, m, b]) => Array.from({ length: POINTS + 1 }, (_, i) => { const t = i / POINTS; return [0, 1].map(k => (1 - t) ** 2 * a[k] + 2 * t * (1 - t) * m[k] + t * t * b[k]); });
+const along = q => Array.from({ length: POINTS + 1 }, (_, i) => { const t = i / POINTS * (q.length - 1), k = Math.min(q.length - 2, Math.floor(t)); return [0, 1].map(j => mix(q[k][j], q[k + 1][j], t - k)); });
+const thread = (q, paint, width) => `<path d="M${q.map(v => v.map(x => x.toFixed(4)).join(' ')).join('L')}" fill="none" stroke="${paint}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const round = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+// Край лепестков – одна нить из 208 кусочков по порядку. Линии значка – тоже нить; начало и сторона выбраны так, чтобы путь был самым коротким.
+const PIECES = 208, quadAt = q => q.length === 2 ? t => [0, 1].map(k => mix(q[0][k], q[1][k], t)) : t => [0, 1].map(k => (1 - t) ** 2 * q[0][k] + 2 * t * (1 - t) * q[1][k] + t * t * q[2][k]);
+const chop = (q, count) => { const at = quadAt(q); return Array.from({ length: count }, (_, i) => [at(i / count), at((i + 1) / count)]); };
+const inBox = q => q.map((v, k) => (v - BOX.center[k]) / BOX.radius), RIM = [...EDGE, ...EDGE.toReversed().map(l => l.toReversed().map(([x, y]) => [200 - x, y]))].flatMap(l => chop(l.map(inBox), PIECES / 16));
+const spin = list => { const size = q => Math.hypot(q.at(-1)[0] - q[0][0], q.at(-1)[1] - q[0][1]), total = list.reduce((sum, q) => sum + size(q), 0);
+  let done = 0, given = 0; const thread = list.flatMap(q => { done += size(q); const upTo = Math.round(done / total * PIECES), count = upTo - given; given = upTo; return chop(q, count); });
+  let best = Infinity, answer; for (const way of [thread, thread.toReversed().map(([a, b]) => [b, a])]) for (let shift = 0; shift < PIECES; shift++) { let far = 0; for (let i = 0; i < PIECES; i += 2) { const a = way[(i + shift) % PIECES][0], b = RIM[i][0]; far += (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2; } if (far < best) [best, answer] = [far, RIM.map((_, i) => way[(i + shift) % PIECES])]; }
+  return answer; };
+const heroes = id => { const icon = SET.icons.find(i => i.id === id), h = HEROES[id], [x, y, r] = h.ring ?? [];
+  const plain = icon.lines.filter(l => !l.hero && !h.drop(l)).map(l => l.points), left = [...(h.extra ? [h.extra] : []), ...(h.sort?.(plain) ?? plain)], hidden = !left.length;
+  // У лупы и «Вида» кружок – сам глазок, поэтому лепестки выходят прямо из него, а чёрточки втягиваются в край лепестка.
+  const circle = () => Array.from({ length: 16 }, (_, i) => [i, i + 1].map(k => [x + r * Math.cos(k * TAU / 16), y + r * Math.sin(k * TAU / 16)]));
+  const dashes = (h.lines ?? []).map(l => { const from = l.map(unit), to = RIM.map(q => q[0]).reduce((a, b) => Math.hypot(b[0] - from[0][0], b[1] - from[0][1]) < Math.hypot(a[0] - from[0][0], a[1] - from[0][1]) ? b : a); return [from, [to, to]]; });
+  return { petals: spin((hidden ? circle() : left).map(q => q.map(unit))), hidden, dashes, ring: h.ring && [x / UNIT, y / UNIT, r / UNIT], line: h.ring ? null : iconRays(SET, icon, 216).at(-1), lid: (h.arc ? bow(h.arc) : along(h.lid)).map(unit) }; };
+const between = (from, to, p) => from.map((q, i) => q.map((v, k) => mix(v, to[i][k], p)));
+const threads = (list, paint, width) => { let d = '', end = null; for (const [a, b] of list) { if (!end || Math.hypot(a[0] - end[0], a[1] - end[1]) > .002) d += `M${a[0].toFixed(4)} ${a[1].toFixed(4)}`; d += `L${b[0].toFixed(4)} ${b[1].toFixed(4)}`; end = b; } return `<path d="${d}" fill="none" stroke="${paint}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`; };
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), blendColour = (a, b, t) => { const [p, q] = [hex(a), hex(b)]; return `rgb(${p.map((v, i) => Math.round(mix(v, q[i], t))).join()})`; };
+const signs = new Set();
+class Sign {
+  constructor(el, size, icon) { Object.assign(this, { el, size, icon, p: icon ? 0 : 1, open: 1, x: 0, y: 0, angle: 0, steps: [] });
+    if (icon) this.parts = heroes(icon);
+    signs.add(this); this.draw(); }
+  // Шаги: { s, to } – перейти к значениям с текущего кадра; { s, life } – своё движение; { s, shake } – встряхнуться; { s } – подождать.
+  run(steps, loop) { if (still) { this.steps = []; this.angle = 0; const last = steps.findLast(x => x.to)?.to; if (!this.icon && last) Object.assign(this, last); this.draw(); steps.at(-1)?.done?.(); return; }
+    this.steps = steps.slice(); this.loop = loop; this.begin(clock); wake(); }
+  begin(now) { this.start = now; this.from = { ...this }; }
+  tick(now) { let step = this.steps[0]; if (!step) return false;
+    const t = Math.min(1, Math.max(0, (now - this.start) / step.s));
+    if (step.to) for (const k in step.to) this[k] = mix(this.from[k], step.to[k], smooth(t));
+    if (step.life) Object.assign(this, step.life(t));
+    if (step.shake) this.angle = Math.sin(t * TAU * 2) * (1 - t) * 9;
+    step.each?.(t); this.draw();
+    if (t === 1) { this.steps.shift(); step.done?.(); if (!this.steps.length && this.loop) this.steps = this.loop.slice(); this.begin(now); }
+    return this.steps.length > 0; }
+  draw() { const { p, size } = this, ink = D.colors.themes[theme].ink, c = colours(theme, size < 40).map(v => blendColour(ink, v, p)), yellow = YELLOW[theme], pose = { open: this.open, x: this.x, y: this.y };
+    const width = Math.max(.075, 1.6 / (size / 2 / 1.16)), at = { ...AT.mid, w: width };
+    this.el.innerHTML = svg(size, 1.16, c, g => { let body;
+      if (p >= 1) body = strokes(edges.map(r => ({ ...r, width })), g) + eyeArt(pose, at, g, yellow);
+      else { const { petals: own, dashes, hidden, ring, line, lid } = this.parts, thin = 1.6 / (size / 2 / 1.16), gold = thin * 1.25, e = eyeShape(pose, at), way = bow(e.lid), q = lid.map((v, i) => v.map((a, k) => mix(a, way[i][k], p)));
+        const petals = (hidden && p <= 0 ? '' : threads(own.map((q, i) => between(q, RIM[i], p)), g, mix(thin, width, p))) + (p < .8 ? dashes.map(([a, b]) => threads([between(a, b, Math.min(1, p / .8))], g, thin)).join('') : '');
+        let gem;
+        if (ring) { const [x, y, r] = ring, o = [mix(x, e.spot[0], p), mix(y, e.spot[1], p), mix(r + gold / 2, e.spot[2], p)], hole = [mix(x, e.pupil[0], p), mix(y, e.pupil[1], p), mix(r - gold / 2, e.pupil[2], p)];
+          gem = `<path fill-rule="evenodd" fill="${yellow}" d="${round(...o)}${round(...hole)}"/>${p > 0 ? `<circle cx="${hole[0]}" cy="${hole[1]}" r="${Math.min(hole[2], e.pupil[2] * Math.min(1, p / .6) + (p > .6 ? hole[2] * (p - .6) : 0))}" fill="${theme === 'dark' ? blendColour(ink, PUPIL, Math.min(1, Math.max(0, p * 2 - .8))) : PUPIL}"/>` : ''}`; }
+        else { const h = rayBlend({ ...line, width: gold }, { x: e.spot[0], y: e.spot[1], angle: line.angle, half: .0005, width: e.spot[2] * 2, bend: 0 }, p), seen = Math.max(0, (p - .4) / .6);
+          gem = strokes([h], yellow).replace('/>', ' stroke-linejoin="round"/>') + (seen ? `<circle cx="${mix(h.x, e.pupil[0], seen)}" cy="${mix(h.y, e.pupil[1], seen)}" r="${Math.min(h.width / 2, e.pupil[2]) * seen}" fill="${PUPIL}"/>` : ''); }
+        body = petals + gem + thread(q, g, mix(thin, width, p)); }
+      return this.angle ? `<g transform="rotate(${this.angle})">${body}</g>` : body; }); }
+}
+let clock = 0, last = 0, running = false;
+const wake = () => { if (running) return; running = true; last = performance.now(); requestAnimationFrame(loop); };
+const loop = now => { clock += Math.min(.1, Math.max(0, now - last) / 1000) * speed; last = now; let busy = false; for (const s of [...signs]) busy = s.tick(clock) || busy; running = busy; if (busy) requestAnimationFrame(loop); };
+// Ключи движения: [доля времени, веко, x, y].
+const keys = list => t => { let i = 0; while (i < list.length - 2 && t > list[i + 1][0]) i++; const [a, b] = [list[i], list[i + 1]], u = smooth(Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0])))); return { open: mix(a[1], b[1], u), x: mix(a[2], b[2], u), y: mix(a[3], b[3], u) }; };
+const GLANCE = keys([[0, 1, 0, 0], [.14, 1, -1, 0], [.3, 1, -1, 0], [.46, 1, 1, 0], [.64, 1, 1, 0], [.76, 1, 0, 0], [.84, 0, 0, 0], [.94, 1, 0, 0], [1, 1, 0, 0]]);
+const LIVES = [keys([[0, 1, 0, 0], [.1, 1, -1, 0], [.25, 1, -.6, -.8], [.4, 1, .6, -.8], [.52, 1, 1, .2], [.66, 1, 0, 1], [.78, 1, 0, 0], [.83, 0, 0, 0], [.89, 1, 0, 0], [1, 1, 0, 0]]),
+  keys([[0, 1, 0, 0], [.22, .62, 0, .4], [.32, .7, 0, .4], [.52, .3, 0, .6], [.6, .3, 0, .6], [.65, 1, 0, 0], [.72, 1, 0, 0], [.76, 0, 0, 0], [.81, 1, 0, 0], [.85, 0, 0, 0], [.9, 1, 0, 0], [1, 1, 0, 0]])];
+const hover = (el, on, off) => { let inside = false; const set = v => { if (v !== inside) { inside = v; v ? on() : off(); } };
+  el.addEventListener('pointerenter', () => set(true)); el.addEventListener('pointerleave', () => set(false)); el.addEventListener('focus', () => el.matches(':focus-visible') && set(true)); el.addEventListener('blur', () => set(false)); el.addEventListener('click', () => set(false)); };
+const circle = () => [{ s: time('hover'), to: { p: 1, ...CALM, angle: 0 } }, { s: time('lap'), life: GLANCE }, { s: time('hover'), to: { p: 0 } }, { s: time('shake'), shake: true }, { s: time('hover-rest') }];
+const iconHover = (button, sign) => hover(button, () => sign.run(circle(), circle()), () => sign.run([{ s: time('hover'), to: { p: 0, ...CALM, angle: 0 } }]));
+
+for (const id of ['settings', 'update', 'write', 'look', 'view']) { const icon = D.icons.icons.find(i => i.id === id), b = document.createElement('button'), s = document.createElement('span');
+  b.append(s, icon.name); $('icons').append(b); iconHover(b, new Sign(s, 36, id)); }
+const TELLS = { settings: 'Глазок – кружок, веко – правая часть верхней линии', update: 'Глазок – основа стрелки, веко – её остриё', write: 'Глазок – клапан, веко – верхняя линия', look: 'Глазок – стекло лупы, веко – ручка', view: 'Нарисован заново: глазок – сам кружок, веко – полукруг' };
+for (const [id, tell] of Object.entries(TELLS)) { const row = document.createElement('div'); row.innerHTML = `<p class="note"><b>${SET.icons.find(i => i.id === id).name}.</b> ${tell}</p>`; $('frames').append(row);
+  for (const p of [0, .3, .55, .8, 1]) { const el = document.createElement('span'); row.append(el); const s = new Sign(el, 64, id); s.fixed = true; s.p = p; s.draw(); } }
+{ const sign = new Sign($('headsign'), 72); let turnNo = 0;
+  const live = () => [{ s: time('header-life'), life: LIVES[turnNo++ % LIVES.length], done: () => sign.steps.push(...live()) }];
+  hover($('head'), () => sign.run(live()), () => sign.run([{ s: time('hover'), to: { ...CALM } }])); }
+
+// ---- Доска. Порядок в waits – кто дольше ждёт, тот раньше.
+const COLUMNS = [['ask', 'Ждёт ответа'], ['stuck', 'Застряло'], ['now', 'В работе'], ['ok', 'Готово']];
+const CHATS = [['Погода', 'Какой город показать первым?'], ['Рецепты', 'Удалять старые снимки?'], ['Маршруты', 'Карта светлая или тёмная?'], ['Библиотека', 'Искать и по автору?'], ['Огород', 'Напоминать о поливе утром?']].map(([name, q], i) => ({ name, q, col: i === 4 ? 'ok' : 'now' }));
+const eye = new Sign($('eye'), 72); eye.open = DROWSY; eye.draw();
+let waits = [], seen = null, state = 'дремлет';
+const show = () => {
+  $('board').innerHTML = COLUMNS.map(([id, title]) => { const list = CHATS.filter(c => c.col === id); return `<div class="col"><h3>${title} ${list.length}</h3>` + (list.map(c => `<div class="card ${id}${c === seen ? ' seen' : ''}" data-chat="${c.name}"><b>${c.name}</b>${id === 'ask' ? `<p>${c.q}</p>` : id === 'stuck' ? '<p>Кончился лимит</p>' : `<span>${id === 'now' ? 'Пишет код' : 'Сделано'}</span>`}</div>`).join('') || '<span class="note">Пусто</span>') + '</div>'; }).join('');
+  $('sum').textContent = waits.length ? `Ждут вас: ${waits.length}. Смотрит на «${seen.name}».` : 'Никто не ждёт. Очанка дремлет.';
+  $('tabname').textContent = (waits.length ? `(${waits.length}) ` : '') + 'Очанка'; $('tab').innerHTML = picture(16, theme, { ...CALM, open: waits.length ? 1 : DROWSY });
+  $('answer').disabled = !waits.length; $('ask').disabled = $('stuck').disabled = !CHATS.some(c => c.col === 'now');
+};
+const towards = chat => { const a = $('eye').getBoundingClientRect(), b = document.querySelector(`[data-chat="${chat.name}"]`).getBoundingClientRect(), x = b.x + b.width / 2 - a.x - a.width / 2, y = b.y + b.height / 2 - a.y - a.height / 2, d = Math.hypot(x, y) || 1; return { x: x / d, y: y / d }; };
+const waitsNow = col => { const chat = CHATS.find(c => c.col === 'now'); if (!chat) return; chat.col = col; waits.push(chat); seen = chat; show(); const to = towards(chat);
+  if (state === 'дремлет') eye.run([{ s: time('hover'), to: { open: 1, ...to } }]);
+  else eye.run([{ s: time('shake') * .4, to: { open: 0, ...to } }, { s: time('shake') * .6, to: { open: 1, ...to } }]);
+  state = 'смотрит'; };
+$('ask').onclick = () => waitsNow('ask'); $('stuck').onclick = () => waitsNow('stuck');
+$('answer').onclick = () => { if (!seen) return; CHATS.splice(CHATS.indexOf(seen), 1); CHATS.push(seen); seen.col = 'now'; waits = waits.filter(c => c !== seen); seen = waits[0] ?? null; show();
+  if (seen) eye.run([{ s: time('hover'), to: { open: 1, ...towards(seen) } }]); else { state = 'дремлет'; eye.run([{ s: time('settle'), to: { open: DROWSY, x: 0, y: 0 } }]); } };
+
+// ---- Полёт: значок складывается в цветок, летит дугой в шапку окна и там снова становится значком.
+const from = new Sign($('openicon'), 28, 'settings'), into = new Sign($('panelicon'), 40, 'settings'), flyer = new Sign($('fly'), 40, 'settings');
+$('fly').style.visibility = 'hidden'; iconHover($('open'), from);
+const place = el => { const a = $('app').getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: r.x - a.x + r.width / 2, y: r.y - a.y + r.height / 2, size: r.width }; };
+const fly = (start, end, a, b, p, done) => { $('fly').style.visibility = still ? 'hidden' : 'visible'; start.el.style.visibility = 'hidden'; end.el.style.visibility = 'hidden';
+  const put = t => { const e = smooth(t), size = mix(a.size, b.size, e); $('fly').style.transform = `translate(${mix(a.x, b.x, e) - 20}px,${mix(a.y, b.y, e) - 20 - Math.sin(Math.PI * e) * 36}px) scale(${size / 40})`; };
+  Object.assign(flyer, CALM, { p, angle: 0 }); put(0);
+  flyer.run([{ s: time('fold'), to: { p: 1 } }, { s: time('flight'), to: { p: 1 }, each: put }, { s: time('hover'), to: { p: 0 }, done: () => { $('fly').style.visibility = 'hidden'; start.el.style.visibility = end.el.style.visibility = ''; done?.(); } }]); };
+$('open').onclick = () => { if (!$('panel').hidden) return; const p = from.p, a = place($('openicon')); from.run([]); Object.assign(from, CALM, { p: 0, angle: 0 }); from.draw(); $('panel').hidden = false; fly(from, into, a, place($('panelicon')), p); $('close').focus({ preventScroll: true }); };
+$('close').onclick = () => { const a = place($('panelicon')); $('panel').hidden = true; fly(into, from, a, place($('openicon')), 0); $('open').focus({ preventScroll: true }); };
+$('panel').onkeydown = e => { if (e.key === 'Escape') $('close').click(); };
+
+// ---- Вид
+const paint = () => { const t = D.colors.themes[theme], c = D.colors.pairs.find(p => p.id === pair)[theme], css = document.documentElement.style; css.colorScheme = theme;
+  for (const [k, v] of Object.entries({ bg: t.surface.slice(0, 7), raised: t.raised, ink: t.ink, muted: t.muted, line: t.line, warn: t.warning, warnt: t.warningTint, accent: c.accent, on: c.onAccent, tint: c.tint })) css.setProperty('--' + k, v);
+  $('names').innerHTML = `<h1 class="name">${picture(104)}Очанка</h1><div class="name small">${picture(101).replace(/(width|height)="101"/g, '$1="64"')}Busy Eyebright</div>`;
+  $('sizes').innerHTML = ['light', 'dark'].map(x => { const s = D.colors.themes[x]; return `<div class="sizes" style="--b:${s.surface.slice(0, 7)};--i:${s.ink}">${[180, 48, 24, 16].map(v => `<figure>${picture(v, x)}${v}</figure>`).join('')}</div>`; }).join('');
+  for (const s of signs) s.draw(); show(); };
+$('pair').innerHTML = D.colors.pairs.map(p => `<option value="${p.id}">${p.name}</option>`).join(''); $('pair').value = pair; $('theme').value = theme; $('still').checked = still;
+$('pair').onchange = e => { pair = e.target.value; paint(); }; $('theme').onchange = e => { theme = e.target.value; paint(); }; $('speed').onchange = e => speed = +e.target.value;
+// Выключили посреди движения – сразу итог.
+$('still').onchange = e => { still = e.target.checked; if (!still) return;
+  for (const s of signs) { if (s.fixed) continue; const last = s.steps.findLast(x => x.to)?.to; s.steps = []; s.angle = 0; Object.assign(s, CALM, s.icon ? { p: 0 } : s === eye ? { open: eye.open, x: eye.x, y: eye.y, ...last } : {}); s.draw(); }
+  $('fly').style.visibility = 'hidden'; from.el.style.visibility = into.el.style.visibility = ''; };
+paint();
+}</script></body></html>
