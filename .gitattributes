@@ -3,5 +3,6 @@
 bin/claude-board text eol=lf
 *.py text eol=lf
 *.cmd text eol=crlf
+*.iss text eol=crlf
 *.ps1 text eol=crlf
 *.ttf binary
