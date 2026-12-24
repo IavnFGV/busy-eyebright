@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Установка в Linux и WSL: команда claude-board (только в Linux), навык board, запуск вместе с Claude Code.
+# Установка в Linux и WSL: команда claude-board (только в Linux), навык board. В Linux доска запускается вместе с Claude Code.
 # В WSL запускать из копии в Windows, тогда доска одна на весь компьютер: /mnt/d/projects/busy-eyebright/install.sh
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,4 +13,5 @@ chmod +x "$repo/bin/claude-board" 2>/dev/null || true
 case "$repo" in /mnt/*) ;; *) link "$repo/bin/claude-board" "$HOME/.local/bin/claude-board" ;; esac
 link "$repo/skills/board" "$HOME/.claude/skills/board"
 link "$repo/skills/board" "$HOME/.codex/skills/board"
-python3 "$repo/bin/claude-board" --hook
+# В WSL это только убирает прежний хук: доску запускает Windows.
+python3 "$repo/bin/claude-board" --autostart

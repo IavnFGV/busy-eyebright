@@ -1,4 +1,4 @@
-﻿# Установка в Windows: команда claude-board, навык board, запуск вместе с Claude Code.
+﻿# Установка в Windows: команда claude-board, навык board, запуск доски при входе в Windows.
 # Всё работает прямо из этой папки, поэтому после git pull новая версия подхватывается сама.
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $PSScriptRoot 'bin'
@@ -21,5 +21,6 @@ foreach ($agent in '.claude', '.codex') {
     New-Item -ItemType Junction -Path $link -Target $source | Out-Null
     Write-Host "навык board -> $root"
 }
-# Другие настройки и хуки не трогаются.
-& (Join-Path $bin 'claude-board.cmd') --hook
+# Задание Планировщика и уборка прежнего хука. Другие настройки и хуки не трогаются.
+& (Join-Path $bin 'claude-board.cmd') --autostart
+if ($LASTEXITCODE) { exit $LASTEXITCODE }

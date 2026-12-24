@@ -29,6 +29,9 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force ~/.claude | Out-Null
+          '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo hi"},{"type":"command","command":"claude-board --background"}]}]}}' | Set-Content ~/.claude/settings.json
           ./install.ps1; ./install.ps1
           if (-not (Test-Path ~/.claude/skills/board/SKILL.md)) { throw 'the skill is not linked' }
-          if (@(Select-String -Path ~/.claude/settings.json -Pattern 'claude-board').Count -ne 1) { throw 'one hook is expected' }
+          if (@(Select-String -Path ~/.claude/settings.json -Pattern 'claude-board').Count) { throw 'the old hook is still there' }
+          if (@(Select-String -Path ~/.claude/settings.json -Pattern 'echo hi').Count -ne 1) { throw 'the hook of the user is gone' }
+          if (@(Get-ScheduledTask -TaskName claude-board).Count -ne 1) { throw 'one task is expected' }

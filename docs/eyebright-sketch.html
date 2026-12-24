@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Очанка: эскиз</title>
+<!-- Эскиз, не часть программы. Цвета, шрифты и лучи берёт из соседней папки palisadnik (busy-garden). -->
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf);font-weight:100 900}
+@font-face{font-family:"Busy Garden Petal";src:url(../../palisadnik/data/fonts/BusyGardenPetal.ttf);font-weight:100 900}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:400 15px/22px Onest,"Segoe UI",sans-serif;background:#FBFAF8;color:#171513}
+header{padding:28px 32px 20px;max-width:1100px}
+h1,h2,h3,p{margin:0}h1{font:600 44px/1.1 "Busy Garden Petal",Onest,sans-serif;margin-bottom:10px}
+h2{font:600 20px/27px Onest,sans-serif;margin-bottom:14px}h3{font:600 17px/23px Onest,sans-serif}
+header p{max-width:68ch}
+.pairs{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+button{font:inherit;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid #17151333;background:#fff;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#171513;color:#fff}button:focus-visible{outline:3px solid #6A35C9;outline-offset:2px}
+.themes{display:grid;grid-template-columns:1fr 1fr}
+.theme{padding:26px 32px 36px;background:var(--bg);color:var(--ink)}
+.row{display:grid;grid-template-columns:minmax(120px,1fr) 180px 48px 24px 16px 96px;gap:18px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.row p,.sub,figcaption{font-size:13px;line-height:17px;color:var(--muted)}
+.head{border:0;padding:0 0 6px;font-size:13px;color:var(--muted);text-align:center}
+svg{display:block;overflow:visible}canvas{display:block;width:96px;height:96px;image-rendering:pixelated}
+.flower[data-eye]:not([data-eye=""]){cursor:pointer}
+.poses{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 8px;margin-top:14px}
+figure{margin:0;display:grid;justify-items:center;gap:6px;text-align:center}
+.poses h3{grid-column:1/-1}.states{margin-top:28px}
+@media(max-width:1240px){.themes{grid-template-columns:1fr}}
+@media(max-width:640px){.poses{grid-template-columns:1fr 1fr}header,.theme{padding-inline:16px}.head{display:none}.row{grid-template-columns:140px 48px 24px 16px;gap:14px}.row>:first-child{grid-column:1/-1}.row svg.big{width:140px;height:140px}.row canvas{display:none}}
+</style></head><body>
+<header><h1>Очанка</h1>
+<p>Два героя: веки и жёлтый глазок со зрачком. Глазок смотрит, веки моргают и прикрываются. Наведите мышь на большую Очанку: глаз посмотрит на курсор. Нажмите на неё, и она моргнёт.</p>
+<div class="pairs" id="pairs" role="group" aria-label="Пара цветов"></div>
+<div class="pairs"><button id="blink">Моргнуть</button><button id="quiet" aria-pressed="false">Всё тихо</button></div></header>
+<main class="themes" id="themes"></main>
+<script src="../../palisadnik/data/data.js"></script><script src="../../palisadnik/data/rays.js"></script>
+<script>{
+const D = window.DATA, YELLOW = D.flowers.iris.heroColor, PUPIL = '#171513';
+const EYES = [
+  { id: 'both', name: 'А. Два века', note: 'Верхнее и нижнее сходятся навстречу' },
+  { id: 'upper', name: 'Б. Верхнее веко', note: 'Глазок открыт снизу, веко опускается на него' }];
+const mix = (a, b, p) => a + (b - a) * p;
+
+// Край пяти лепестков, левая половина: он же в 24 и 48 точках. Жилки внутри, правая половина – отражение.
+const EDGE = [[[100, 50], [97, 20], [79, 25]], [[79, 25], [57, 31], [61, 62]], [[61, 62], [36, 45], [19, 63]], [[19, 63], [5, 82], [29, 93]],
+  [[29, 93], [3, 106], [20, 126]], [[20, 126], [39, 143], [67, 119]], [[67, 119], [49, 152], [66, 173]], [[66, 173], [87, 193], [100, 162]]];
+const PETALS = [
+  { part: 'dome', veins: [
+    [[93, 60], [92, 52], [91, 45], [90, 38]], [[86, 62], [84, 52], [81, 43], [79, 35]], [[78, 66], [75, 57], [72, 48], [70, 41]]] },
+  { part: 'side', veins: [
+    [[65, 77], [54, 69], [44, 66], [35, 65]], [[61, 84], [48, 77], [34, 73], [22, 74]], [[59, 92], [52, 92], [46, 92], [40, 93]],
+    [[60, 100], [48, 104], [34, 108], [20, 112]], [[64, 107], [54, 114], [42, 121], [31, 125]]] },
+  { part: 'front', middle: true, veins: [
+    [[100, 126], [100, 134], [100, 142], [100, 150]], [[92, 126], [91, 142], [89, 158], [86, 172]], [[84, 123], [79, 137], [74, 151], [71, 163]], [[78, 121], [73, 130], [69, 138], [66, 146]]] }
+].map(p => ({ ...p, bud: p.veins.map(() => [6, 0, 1]) }));
+const STEPS = [
+  { upTo: 150, rays: 144, veins: [2, 5, 2], width: 4, heroWidth: 4, folded: 1 },
+  { upTo: 4096, rays: 216, veins: [4, 9, 4], width: 2.6, heroWidth: 2.6, folded: 1 }];
+
+// Глаз: open 1 – открыт, 0 – закрыт; look – куда смотрит, от –1 до 1. Глазок виден только между веками.
+// at – место в рисунке радиусом 1: середина x, y и масштаб k; w – толщина века, spot и pupil – радиусы.
+const QUIET = .62;
+const eyeArt = (id, { open = 1, look = [0, 0] }, { x, y, k, w, spot = 23, pupil = 10, half = 34, top = 25 }, stroke, yellow) => {
+  const both = id === 'both', up = both ? mix(12, -top, open) : mix(spot + 1, 3 - top, open), down = both ? mix(12, top, open) : 60, c = 'c' + n++;
+  // Одно веко опускается дугой: по дороге его края тоже идут вниз, иначе оно ложится хмурой чертой.
+  const edge = both ? 0 : 9 * 4 * open * (1 - open);
+  const X = v => (x + v * k).toFixed(4), Y = v => (y + v * k).toFixed(4), arc = h => `M${X(-half)} ${Y(edge)}Q${X(0)} ${Y(2 * h - edge)} ${X(half)} ${Y(edge)}`;
+  const line = h => `<path d="${arc(h)}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round"/>`;
+  const dot = (dx, dy, r, fill) => `<circle cx="${X(dx)}" cy="${Y(dy)}" r="${r * k}" fill="${fill}"/>`;
+  const slide = both ? 7 : 3, far = spot - pupil - 3;
+  return `<clipPath id="${c}"><path d="${arc(up)}${both ? `Q${X(0)} ${Y(2 * down)} ${X(-half)} ${Y(0)}` : `V${Y(down)}H${X(-half)}`}Z"/></clipPath><g clip-path="url(#${c})">` +
+    dot(look[0] * slide, look[1] * 3, spot, yellow) + dot(look[0] * (slide + far), look[1] * (3 + far * .8), pupil, PUPIL) + '</g>' + line(up) + (both ? line(down) : '');
+};
+const EYE_AT = {
+  16: { x: 0, y: -.02, k: 1 / 80, w: .15, spot: 27, pupil: 11, half: 35, top: 28 },
+  24: { x: 0, y: -.1, k: 1 / 80, w: .13, spot: 24, pupil: 10.5, half: 33, top: 24 },
+  180: { x: 0, y: -.125, k: 1 / 80, w: .05 } };
+const icon = upTo => {
+  const small = upTo === 16;
+  const outline = small ? [[[8, 2.4], [5, -2], [4.2, 4.2]], [[4.2, 4.2], [-3.4, 7.4], [4.8, 11.3]], [[4.8, 11.3], [3.5, 17.5], [8, 14.4]]]
+    : EDGE.map(l => l.map(([x, y]) => [(x - 100) / 11.4 + 8, (y - 103) / 11.4 + 8]));
+  return { upTo: small ? 16 : 256, box: { center: [8, 8], radius: 8 }, width: small ? 1.35 : 1.05, lines: outline.map(points => ({ points, mirror: true })) };
+};
+const eyebright = (id, pose = {}) => ({ id: 'eyebright', eye: id, pose, pair: 'berry', hero: 'stem', heroColor: YELLOW, box: { center: [100, 103], radius: 80 }, opens: { throat: [100, 93], bud: [100, 93], height: 60 },
+  petals: PETALS, steps: STEPS, width: 4, lines: EDGE.map(points => ({ points, mirror: true })), stem: { points: [[100, 93], [100.1, 93]] }, icons: [icon(16), icon(24)] });
+
+let n = 0, chosen = '';
+const paint = (rays, size, reach, [first, second], hero, more, cls = '') => { const id = 'g' + n++;
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="${cls}" width="${size}" height="${size}" viewBox="${-reach} ${-reach} ${2 * reach} ${2 * reach}"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="-1" y1="0" x2="1" y2="0"><stop stop-color="${first}"/><stop offset="1" stop-color="${second}"/></linearGradient></defs>` +
+    rays.map(r => `<path d="${rayPath(r)}" fill="none" stroke="${r.hero && hero || `url(#${id})`}" stroke-width="${r.width}" stroke-linecap="round"/>`).join('') + (more?.(`url(#${id})`) ?? '') + '</svg>'; };
+const colours = (f, theme, small) => { const p = D.colors.pairs.find(p => p.id === (chosen || f.pair || f.id)), c = p[theme];
+  return small && theme === 'dark' ? [p.icon.first, p.icon.second] : p.startsWith === 'others' ? [c.others, c.accent] : [c.accent, c.others]; };
+const big = (f, theme, size, cls = 'big') => paint(flowerRays(f, flowerCount(f, size)).filter(r => !f.eye || !r.hero), size, 1.3, colours(f, theme), f.heroColor?.[theme],
+  f.eye && (stroke => eyeArt(f.eye, f.pose, EYE_AT[180], stroke, YELLOW[theme])), cls);
+const small = (f, theme, size) => { const yellow = f.heroColor?.[theme === 'dark' ? 'icon' : 'light'];
+  return paint(flowerIcon(f, size), size, 1, colours(f, theme, true), yellow, f.eye && (stroke => eyeArt(f.eye, f.pose, EYE_AT[size === 16 ? 16 : 24], stroke, yellow))); };
+const loupe = (canvas, svg, bg) => { const image = new Image(); canvas.width = canvas.height = 16;
+  image.onload = () => { const c = canvas.getContext('2d'); c.fillStyle = bg; c.fillRect(0, 0, 16, 16); c.drawImage(image, 0, 0, 16, 16); };
+  image.src = 'data:image/svg+xml,' + encodeURIComponent(svg); };
+
+let boxes = [], open = 1, quiet = false, frame = 0;
+const show = b => { b.box.innerHTML = big(eyebright(b.box.dataset.eye, { open, look: b.look }), b.theme, 180); };
+// Веки идут по шагам [до какого положения, за сколько мс]. Движение выключено – сразу итог.
+const move = steps => { cancelAnimationFrame(frame);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { open = steps.at(-1)[0]; boxes.forEach(show); return; }
+  let from = open, start = performance.now();
+  const tick = now => { const [to, ms] = steps[0], t = Math.min(1, Math.max(0, (now - start) / ms)); open = mix(from, to, t * t * (3 - 2 * t)); boxes.forEach(show);
+    if (t === 1) { steps = steps.slice(1); from = to; start = now; } if (steps.length) frame = requestAnimationFrame(tick); };
+  frame = requestAnimationFrame(tick); };
+const rest = () => quiet ? QUIET : 1, blink = () => move([[0, 110], [0, 50], [rest(), 190]]);
+const draw = () => {
+  document.getElementById('themes').innerHTML = ['light', 'dark'].map(theme => {
+    const t = D.colors.themes[theme], bg = t.surface.slice(0, 7);
+    const row = (f, name, note, id = '') => `<div class="row"><div><h3>${name}</h3><p>${note}</p></div><div class="flower" data-eye="${id}">${big(f, theme, 180)}</div>${[48, 24, 16].map(s => small(f, theme, s)).join('')}<canvas data-flower="${id || f.id}" aria-label="${name}, 16 точек крупно"></canvas></div>`;
+    return `<section class="theme" data-theme="${theme}" style="--bg:${bg};--ink:${t.ink};--muted:${t.muted};--line:${t.line}"><h2>${theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}</h2>
+      <div class="row head"><span></span><span>180</span><span>48</span><span>24</span><span>16</span><span>16 под лупой</span></div>` +
+      row(D.flowers.daisy, 'Ромашка', 'Для сравнения') + row(D.flowers.iris, 'Ирис', 'Для сравнения') +
+      EYES.map(e => row(eyebright(e.id), e.name, e.note, e.id)).join('') +
+      `<div class="states"><h2>Что делают веки и глазок</h2>` + EYES.map(e => `<div class="poses"><h3>${e.name}</h3>` +
+        [['Смотрит прямо', {}], ['Смотрит на чат', { look: [.9, .5] }], ['Всё тихо', { open: QUIET }], ['Моргнула', { open: 0 }]].map(([text, pose]) => `<figure>${big(eyebright(e.id, pose), theme, 120, '')}<figcaption>${text}</figcaption></figure>`).join('') + '</div>').join('') + '</div></section>';
+  }).join('');
+  for (const c of document.querySelectorAll('canvas')) { const theme = c.closest('.theme').dataset.theme, id = c.dataset.flower;
+    loupe(c, small(D.flowers[id] ?? eyebright(id), theme, 16), D.colors.themes[theme].surface.slice(0, 7)); }
+  boxes = [...document.querySelectorAll('.flower:not([data-eye=""])')].map(box => ({ box, look: [0, 0], theme: box.closest('.theme').dataset.theme }));
+  for (const b of boxes) {
+    b.box.onpointermove = e => { const r = b.box.getBoundingClientRect(), x = (e.clientX - r.x) / r.width * 2 - 1, y = (e.clientY - r.y) / r.height * 2 - .9, far = Math.max(1, Math.hypot(x, y)); b.look = [x / far, y / far]; show(b); };
+    b.box.onpointerleave = () => { b.look = [0, 0]; show(b); };
+    b.box.onclick = blink;
+    show(b);
+  }
+};
+const pairs = document.getElementById('pairs');
+pairs.innerHTML = [['', 'У каждой свои'], ...['ink', 'berry', 'iris', 'sea'].map(id => [id, D.colors.pairs.find(p => p.id === id).name])].map(([id, name]) => `<button data-pair="${id}" aria-pressed="${!id}">${name}</button>`).join('');
+pairs.onclick = e => { const b = e.target.closest('button'); if (!b) return; chosen = b.dataset.pair; for (const x of pairs.children) x.setAttribute('aria-pressed', x === b); draw(); };
+document.getElementById('blink').onclick = blink;
+document.getElementById('quiet').onclick = e => { quiet = !quiet; e.currentTarget.setAttribute('aria-pressed', quiet); move([[rest(), 600]]); };
+draw();
+}</script></body></html>

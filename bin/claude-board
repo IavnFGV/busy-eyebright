@@ -6,7 +6,7 @@ claude-board --port N    — другой порт, по умолчанию 8770
 claude-board --no-open   — не открывать браузер
 claude-board --background — запустить без окна, если ещё не запущена
 claude-board --stop      — закрыть доску, где бы она ни работала
-claude-board --hook      — запускать доску вместе с Claude Code (пишет хук в настройки всех аккаунтов)
+claude-board --autostart — запускать доску при входе в Windows; --autostart off — больше не запускать
 claude-board --json      — один раз собрать данные и вывести текстом
 
 Страница видна только на этом компьютере. Журналы чатов только читаются. Python 3.8+, без пакетов.
@@ -39,6 +39,7 @@ SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
 FORMAT = 5              # of the cache
+RENEW = 75              # the exit code of a board whose program has changed
 
 ASKS = re.compile(r"\b(жду (от )?(вас|тебя|ваш|тво)|жд[её]т (вас|тебя|вашего|твоего)|нуж(ен|на|но|ны) (от )?(ваш|тво|вас\b|тебя\b)"
                   r"|решение за (вами|тобой)|нужны (два|три|четыре) (ответа|решения))", re.I)
@@ -661,53 +662,124 @@ def stamp():
 
 
 def background(port):
-    """Start the server so that it outlives the terminal and the chat it was started from."""
+    """Start the board so that it outlives the terminal and the chat it was started from."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE")}
-    log = Path.home() / ".claude" / "support-kit" / "board.log"
+    options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "env": env, "cwd": str(Path.home()), "close_fds": True}
+    args = [sys.executable, str(Path(__file__).resolve()), "--watch", "--port", str(port)]
+    if not WIN:
+        return subprocess.Popen(args, start_new_session=True, **options)
+    hidden = 0x08000000 | 0x200         # no window, own process group
+    try:
+        return subprocess.Popen(args, creationflags=hidden | 0x01000000, **options)      # out of the job of the parent
+    except OSError:
+        return subprocess.Popen(args, creationflags=hidden, **options)
+
+
+def watch(args, log, pause=10):
+    """Keep the board running: a new program starts at once, a fallen one after a pause, a closed one stays closed."""
     log.parent.mkdir(parents=True, exist_ok=True)
-    args = [sys.executable, str(Path(__file__).resolve()), "--no-open", "--renew", "--port", str(port)]
-    with open(log, "w", encoding="utf-8") as out:
-        options = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out, "env": env, "cwd": str(Path.home()), "close_fds": True}
-        if not WIN:
-            return subprocess.Popen(args, start_new_session=True, **options)
-        hidden = 0x08000000 | 0x200         # no window, own process group
-        try:
-            return subprocess.Popen(args, creationflags=hidden | 0x01000000, **options)      # out of the job of the parent
-        except OSError:
-            return subprocess.Popen(args, creationflags=hidden, **options)
+    log.write_text("", encoding="utf-8")
+    while True:
+        with open(log, "a", encoding="utf-8") as out:
+            code = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, creationflags=0x08000000 if WIN else 0).returncode
+            if code == 0:
+                return
+            if code != RENEW:
+                out.write(f"{datetime.now():%d.%m %H:%M:%S} доска упала, код {code}, запускаю снова\n")
+        if code != RENEW:
+            time.sleep(pause)
+
+
+def powershell(script):
+    # Task Scheduler answers in the language of the system; only the code of the exit matters here.
+    done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; " + script],
+                          capture_output=True, stdin=subprocess.DEVNULL, timeout=60, creationflags=0x08000000)
+    return done.returncode == 0
+
+
+def task_name(port):
+    return "claude-board" if port == 8770 else f"claude-board-{port}"
+
+
+def task_script(port, python, program):
+    """A task of the user, not a service: a service has no desktop to open a chat on, and does not see the WSL of the user."""
+    def q(text):
+        return "'" + str(text).replace("'", "''") + "'"
+    args = f'"{program}" --watch --port {port}'
+    return (f"$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name; "
+            f"$do = New-ScheduledTaskAction -Execute {q(python)} -Argument {q(args)} -WorkingDirectory {q(Path.home())}; "
+            f"$when = New-ScheduledTaskTrigger -AtLogOn -User $me; "
+            f"$how = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero); "
+            f"Register-ScheduledTask -TaskName {q(task_name(port))} -Description {q('Доска агентов: запуск при входе')} -Action $do -Trigger $when -Settings $how -Force | Out-Null")
+
+
+def autostart(port, on):
+    """Windows starts the board itself. A Linux inside Windows needs nothing, a Linux alone keeps the hook of Claude Code."""
+    home = Place("", Path.home())
+    if not WIN and not Path("/mnt/c/Windows/System32/cmd.exe").exists():
+        for file in add_hook(home, hook_command()) if on else drop_hook(home):
+            print(f"{'доска запускается вместе с Claude' if on else 'хук убран'}: {file}")
+        return
+    for file in drop_hook(home):
+        print(f"прежний хук убран: {file}")
+    if not WIN:
+        print("Доска одна на весь компьютер, её запускает Windows: установите её там.")
+        return
+    name = task_name(port)
+    if not on:
+        powershell(f"Get-ScheduledTask | Where-Object TaskName -eq '{name}' | Unregister-ScheduledTask -Confirm:$false")
+        print("Доска больше не запускается при входе в Windows. Закрыть работающую: claude-board --stop")
+        return
+    quiet = Path(sys.executable).with_name("pythonw.exe")
+    if not powershell(task_script(port, quiet if quiet.exists() else sys.executable, Path(__file__).resolve())):
+        sys.exit("Не удалось добавить доску в Планировщик заданий. Запустите её сами: claude-board --background")
+    print("Доска запускается при входе в Windows.")
+    if not running(port):
+        powershell(f"Start-ScheduledTask -TaskName '{name}'")
 
 
 def hook_command():
-    script = Path(__file__).resolve().as_posix()
-    inside = re.match(r"/mnt/([a-z])/(.*)", script)
-    cmd = "/mnt/c/Windows/System32/cmd.exe"
-    if inside and os.path.exists(cmd):      # one board for the whole computer, and it is the one of Windows
-        path = f"{inside[1].upper()}:/{inside[2]}.cmd".replace("/", "\\")
-        return f"cd /mnt/c && {cmd} /c '{path}' --background >/dev/null 2>&1 || true"
-    return f'"{Path(sys.executable).as_posix() if not WIN else "python"}" "{script}" --background >/dev/null 2>&1 || true'
+    return f'"{Path(sys.executable).as_posix()}" "{Path(__file__).resolve().as_posix()}" --background >/dev/null 2>&1 || true'
 
 
-def add_hook(place, command):
-    """Every account starts the board together with Claude Code. Other settings and hooks stay as they are."""
+def change_hook(place, command):
+    """Put our hook into every account, or take it away when there is no command. Other settings and hooks stay as they are."""
     changed = []
     for _, folder in place.settings():
         file = folder / "settings.json"
-        if not folder.is_dir():
+        if not folder.is_dir() or not command and not file.exists():
             continue
         data = json.loads(file.read_text(encoding="utf-8-sig")) if file.exists() else {}
-        groups = data.setdefault("hooks", {}).setdefault("SessionStart", [])
+        groups = data.get("hooks", {}).get("SessionStart", [])
         want = {"type": "command", "command": command, "timeout": 20, "async": True}
         ours = [h for g in groups for h in g.get("hooks", []) if "claude-board" in h.get("command", "")]
-        if ours == [want]:
+        if ours == ([want] if command else []):
             continue
+        left = []
         for g in groups:
-            g["hooks"] = [h for h in g.get("hooks", []) if h not in ours]
-        groups[:] = [g for g in groups if g["hooks"]] + [{"hooks": [want]}]
+            hooks = [h for h in g.get("hooks", []) if h not in ours]
+            if hooks or not g.get("hooks"):
+                left.append({**g, "hooks": hooks} if "hooks" in g else g)
+        if command:
+            left.append({"hooks": [want]})
+        data.setdefault("hooks", {})["SessionStart"] = left
+        if not left:
+            del data["hooks"]["SessionStart"]
+        if not data["hooks"]:
+            del data["hooks"]
         new = file.with_name("settings.json.new")
         new.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(new, file)
         changed.append(str(file))
     return changed
+
+
+def add_hook(place, command):
+    return change_hook(place, command)
+
+
+def drop_hook(place):
+    return change_hook(place, None)
 
 
 def running(port):
@@ -730,8 +802,10 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--stop", action="store_true")
-    parser.add_argument("--hook", action="store_true")
-    parser.add_argument("--renew", action="store_true", help=argparse.SUPPRESS)     # start anew when the program changes
+    parser.add_argument("--autostart", nargs="?", const="on", choices=["on", "off"])
+    parser.add_argument("--watch", action="store_true", help=argparse.SUPPRESS)     # what runs in the background: keeps the board alive
+    parser.add_argument("--watched", action="store_true", help=argparse.SUPPRESS)   # the board under it: ends when the program changes
+    parser.add_argument("--renew", action="store_true", help=argparse.SUPPRESS)     # so a board of an older version starts the new one
     a = parser.parse_args()
     if a.json:
         board = Board()
@@ -739,9 +813,15 @@ def main():
         print(json.dumps(board.data, ensure_ascii=False, indent=1))
         return
     url = f"http://127.0.0.1:{a.port}/"
-    if a.hook:
-        for file in add_hook(Place("", Path.home()), hook_command()):
-            print(f"доска запускается вместе с Claude: {file}")
+    if a.autostart:
+        autostart(a.port, a.autostart == "on")
+        return
+    if a.watch or a.renew:
+        if not running(a.port):
+            console = Path(sys.executable)      # without a window of its own, or every program it starts would open one
+            console = console.with_name("python.exe") if console.name.lower() == "pythonw.exe" else console
+            watch([str(console), str(Path(__file__).resolve()), "--no-open", "--watched", "--port", str(a.port)],
+                  Path.home() / ".claude" / "support-kit" / ("board.log" if a.port == 8770 else f"board-{a.port}.log"))
         return
     if a.stop:
         if not running(a.port):
@@ -778,7 +858,7 @@ def main():
     def work():
         while True:
             began = time.time()
-            if a.renew and stamp() != born:
+            if a.watched and stamp() != born:
                 renew.append(True)
                 return server.shutdown()
             try:
@@ -798,7 +878,7 @@ def main():
         pass
     server.server_close()
     if renew:
-        background(a.port)
+        sys.exit(RENEW)
 
 
 if __name__ == "__main__":
