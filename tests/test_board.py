@@ -271,7 +271,7 @@ class Case(unittest.TestCase):
         waits = {card["id"]: card for card in other.state()["waits"]}
         self.assertEqual(set(waits), {"here", "away"})
         self.assertEqual(waits["here"]["project"], "Garden")
-        self.assertEqual(waits["here"]["place"], other.fixed[0].name)
+        self.assertEqual(next(card["place"] for card in other.data["cards"] if card["id"] == "here"), other.fixed[0].name)
         self.assertEqual(other.prices.path, folder / "prices.json")
         self.assertTrue((folder / "board-cache.json").exists())
         self.assertTrue((folder / "spending.db").exists())
