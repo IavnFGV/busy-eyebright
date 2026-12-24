@@ -35,3 +35,14 @@ jobs:
           if (@(Select-String -Path ~/.claude/settings.json -Pattern 'claude-board').Count) { throw 'the old hook is still there' }
           if (@(Select-String -Path ~/.claude/settings.json -Pattern 'echo hi').Count -ne 1) { throw 'the hook of the user is gone' }
           if (@(Get-ScheduledTask -TaskName claude-board).Count -ne 1) { throw 'one task is expected' }
+      - uses: actions/cache@v6
+        if: runner.os == 'Windows'
+        with:
+          path: runtime
+          key: windows-python-${{ hashFiles('installer/fetch-python.ps1') }}
+      - name: Check embedded Python
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./installer/fetch-python.ps1
+          ./installer/test-python.ps1
