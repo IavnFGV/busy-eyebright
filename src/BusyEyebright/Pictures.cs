@@ -140,7 +140,7 @@ internal static class Pictures
             var whole = new DrawingVisual();
             using (var canvas = whole.RenderOpen())
             {
-                canvas.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, new Rect(root.RenderSize));
+                canvas.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(root.RenderSize) }, null, new Rect(root.RenderSize));
                 canvas.DrawImage(page, place);
             }
             Save(whole, root.RenderSize, Path.Combine(folder, $"{what}-{Name()}.png"));
