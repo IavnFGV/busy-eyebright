@@ -631,14 +631,15 @@ def linux_places():
 class Board:
     def __init__(self, places=None, cache=None, folder=None):
         self.fixed = places
-        self.cache = Path(cache or Path.home() / ".claude" / "support-kit" / "board-cache.json")
-        self.marks = mark.store()
+        folder = Path(folder) if folder is not None else Path.home() / ".claude" / "support-kit"
+        self.cache = Path(cache or folder / "board-cache.json")
+        self.marks = folder / "board.jsonl"
         self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
+        self.sources = {}
         self.places, self.opened = {}, {}
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.popen, self.run = subprocess.Popen, subprocess.run
         self.data = {"ready": False}
-        folder = Path(folder or Path.home() / ".claude" / "support-kit")
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
@@ -655,14 +656,18 @@ class Board:
     def refresh(self):
         now = time.time()
         places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
-        self.lives, self.items = {}, {}
+        self.lives = {}
+        self.items = {}
+        self.sources = {}
         self.places = {place.name: place for place in places}
-        for place in places:
+        for index, place in enumerate(places):
             try:
                 self.names.update(place.accounts())
                 self.lives.update(place.live())
-                for key, item in mark.read(mark.store(place.home)).items():
-                    self.items[key] = {**item, "place": place.name}
+                source = self.marks if index == 0 else mark.store(place.home)
+                for key, item in mark.read(source).items():
+                    self.items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
+                    self.sources[key] = source
                 for path in [*place.transcripts(now - KEEP), *self.codex(place, now)]:
                     chat = self.chats.get(path) or kind_of(path)(path)
                     chat.update()
@@ -821,6 +826,13 @@ class Board:
         limit = dict(zip(("at", "place", "windows"), max(limits))) if limits else None
         return {"ready": True, "now": now, "limit": limit, "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
+    def state(self):
+        with self.lock:
+            data = self.data
+        waits = [{"id": c["id"], "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
+                 for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old")]
+        return {"ready": data["ready"], "waits": waits}
+
     def config(self, name, email, live):
         place = self.places.get(name)
         return place and place.config(live["folder"] if live else place.folder_of(email))
@@ -876,10 +888,7 @@ class Board:
         event = {"id": key, "col": column, "at": time.time()}
         if key not in self.items:
             event.update({k: card[k] for k in ("title", "q", "note", "why", "session", "place") if card.get(k)}, shown=card["project"])
-        mark.write(self.marks, event)
-        # A mark from the Linux side keeps its text there, so the whole card is written here.
-        if key in self.items and self.items[key].get("place") not in (None, "Windows" if WIN else "Linux"):
-            mark.write(self.marks, {**{k: v for k, v in self.items[key].items() if k != "place"}, **event})
+        mark.write(self.sources.get(key, self.marks), event)
         self.items = {**self.items, key: {**self.items.get(key, {}), **event}}
         with self.lock:
             self.data = self.build(time.time())
@@ -920,6 +929,8 @@ def handler(board, port):
                 with board.lock:
                     data = board.data
                 self.send(200, data)
+            elif path == "/api/state":
+                self.send(200, board.state())
             elif path == "/api/spending":
                 try:
                     self.send(200, board.report(dict(urllib.parse.parse_qsl(self.path.partition("?")[2], keep_blank_values=True))))
@@ -971,11 +982,15 @@ def stamp():
     return [os.path.getmtime(f) for f in (__file__, mark.__file__, spending.__file__)]
 
 
-def background(port):
+def data_args(folder):
+    return ["--data", str(folder)] if folder else []
+
+
+def background(port, folder=None):
     """Start the board so that it outlives the terminal and the chat it was started from."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE")}
     options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "env": env, "cwd": str(Path.home()), "close_fds": True}
-    args = [sys.executable, str(Path(__file__).resolve()), "--watch", "--port", str(port)]
+    args = [sys.executable, str(Path(__file__).resolve()), "--watch", "--port", str(port), *data_args(folder)]
     if not WIN:
         return subprocess.Popen(args, start_new_session=True, **options)
     hidden = 0x08000000 | 0x200         # no window, own process group
@@ -1011,11 +1026,13 @@ def task_name(port):
     return "claude-board" if port == 8770 else f"claude-board-{port}"
 
 
-def task_script(port, python, program):
+def task_script(port, python, program, folder=None):
     """A task of the user, not a service: a service has no desktop to open a chat on, and does not see the WSL of the user."""
     def q(text):
         return "'" + str(text).replace("'", "''") + "'"
     args = f'"{program}" --watch --port {port}'
+    if folder:
+        args += " " + subprocess.list2cmdline(data_args(folder))
     return (f"$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name; "
             f"$do = New-ScheduledTaskAction -Execute {q(python)} -Argument {q(args)} -WorkingDirectory {q(Path.home())}; "
             f"$when = New-ScheduledTaskTrigger -AtLogOn -User $me; "
@@ -1023,11 +1040,11 @@ def task_script(port, python, program):
             f"Register-ScheduledTask -TaskName {q(task_name(port))} -Description {q('Доска агентов: запуск при входе')} -Action $do -Trigger $when -Settings $how -Force | Out-Null")
 
 
-def autostart(port, on):
+def autostart(port, on, folder=None):
     """Windows starts the board itself. A Linux inside Windows needs nothing, a Linux alone keeps the hook of Claude Code."""
     home = Place("", Path.home())
     if not WIN and not Path("/mnt/c/Windows/System32/cmd.exe").exists():
-        for file in add_hook(home, hook_command()) if on else drop_hook(home):
+        for file in add_hook(home, hook_command(folder)) if on else drop_hook(home):
             print(f"{'доска запускается вместе с Claude' if on else 'хук убран'}: {file}")
         return
     for file in drop_hook(home):
@@ -1041,15 +1058,17 @@ def autostart(port, on):
         print("Доска больше не запускается при входе в Windows. Закрыть работающую: claude-board --stop")
         return
     quiet = Path(sys.executable).with_name("pythonw.exe")
-    if not powershell(task_script(port, quiet if quiet.exists() else sys.executable, Path(__file__).resolve())):
+    if not powershell(task_script(port, quiet if quiet.exists() else sys.executable, Path(__file__).resolve(), folder)):
         sys.exit("Не удалось добавить доску в Планировщик заданий. Запустите её сами: claude-board --background")
     print("Доска запускается при входе в Windows.")
     if not running(port):
         powershell(f"Start-ScheduledTask -TaskName '{name}'")
 
 
-def hook_command():
-    return f'"{Path(sys.executable).as_posix()}" "{Path(__file__).resolve().as_posix()}" --background >/dev/null 2>&1 || true'
+def hook_command(folder=None):
+    import shlex
+    extra = " --data " + shlex.quote(str(folder)) if folder else ""
+    return f'"{Path(sys.executable).as_posix()}" "{Path(__file__).resolve().as_posix()}" --background{extra} >/dev/null 2>&1 || true'
 
 
 def change_hook(place, command):
@@ -1108,6 +1127,8 @@ def main():
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=8770)
+    parser.add_argument("--data", type=Path)
+    parser.add_argument("--child", action="store_true")
     parser.add_argument("--no-open", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--background", action="store_true")
@@ -1117,21 +1138,25 @@ def main():
     parser.add_argument("--watched", action="store_true", help=argparse.SUPPRESS)   # the board under it: ends when the program changes
     parser.add_argument("--renew", action="store_true", help=argparse.SUPPRESS)     # so a board of an older version starts the new one
     a = parser.parse_args()
+    if a.child and (a.json or a.autostart or a.stop or a.background or a.watch or a.watched or a.renew):
+        parser.error("--child requires a foreground server")
+    if a.data:
+        a.data = a.data.absolute()
     if a.json:
-        board = Board()
+        board = Board(folder=a.data)
         board.refresh()
         print(json.dumps(board.data, ensure_ascii=False, indent=1))
         return
     url = f"http://127.0.0.1:{a.port}/"
     if a.autostart:
-        autostart(a.port, a.autostart == "on")
+        autostart(a.port, a.autostart == "on", a.data)
         return
     if a.watch or a.renew:
         if not running(a.port):
             console = Path(sys.executable)      # without a window of its own, or every program it starts would open one
             console = console.with_name("python.exe") if console.name.lower() == "pythonw.exe" else console
-            watch([str(console), str(Path(__file__).resolve()), "--no-open", "--watched", "--port", str(a.port)],
-                  Path.home() / ".claude" / "support-kit" / ("board.log" if a.port == 8770 else f"board-{a.port}.log"))
+            watch([str(console), str(Path(__file__).resolve()), "--no-open", "--watched", "--port", str(a.port), *data_args(a.data)],
+                  (a.data or Path.home() / ".claude" / "support-kit") / ("board.log" if a.port == 8770 else f"board-{a.port}.log"))
         return
     if a.stop:
         if not running(a.port):
@@ -1142,18 +1167,33 @@ def main():
         return
     if a.background:
         if not running(a.port):
-            background(a.port)
+            background(a.port, a.data)
         return
-    if running(a.port):
+    if not a.child and running(a.port):
         print(f"Доска уже работает: {url}")
         if not a.no_open:
             webbrowser.open(url)
         return
-    board = Board()
+    board = Board(folder=a.data)
     try:
-        server = Server(("127.0.0.1", a.port), handler(board, a.port))
+        server = Server(("127.0.0.1", a.port), None)
+        port = server.server_address[1]
+        server.RequestHandlerClass = handler(board, port)
     except OSError as error:
         sys.exit(f"Порт {a.port} занят ({error}). Другой порт: claude-board --port 8771")
+
+    def follow_parent():
+        try:
+            while os.read(0, 4096):
+                pass
+        finally:
+            server.shutdown()
+
+    if a.child:
+        threading.Thread(target=follow_parent, daemon=True).start()
+        print(json.dumps({"port": port}), flush=True)
+    else:
+        url = f"http://127.0.0.1:{port}/"
 
     born, renew = stamp(), []
 
@@ -1179,11 +1219,12 @@ def main():
 
     threading.Thread(target=work, daemon=True).start()
     threading.Thread(target=care, daemon=True).start()
-    print(f"Доска: {url}\nЗакрыть: Ctrl+C. Первый раз журналы читаются до пары минут.")
-    if not a.no_open:
-        webbrowser.open(url)
+    if not a.child:
+        print(f"Доска: {url}\nЗакрыть: Ctrl+C. Первый раз журналы читаются до пары минут.")
+        if not a.no_open:
+            webbrowser.open(url)
     try:
-        server.serve_forever()
+        server.serve_forever(poll_interval=0.1 if a.child else 0.5)
     except KeyboardInterrupt:
         pass
     server.server_close()

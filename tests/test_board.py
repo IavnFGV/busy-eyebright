@@ -36,7 +36,6 @@ class Case(unittest.TestCase):
         self.now = time.time()
         self.board = board.Board([board.Place("Windows" if board.WIN else "Linux", self.home)], self.home / "cache.json", self.home)
         self.addCleanup(lambda: self.board.ledger.close())
-        self.board.marks = mark.store(self.home)
 
     def chat(self, key, *lines, entry="cli", cwd="D:\\projects\\garden"):
         """lines: (minutes ago, kind, text or tool or error)."""
@@ -243,7 +242,7 @@ class Case(unittest.TestCase):
 
     def test_marks(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Как вам?"))
-        path = mark.store(self.home)
+        path = self.board.marks
         mark.write(path, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Подходит?"], "session": "a"})
         mark.write(path, {"id": "m2", "col": "later", "at": self.now - 400, "project": "garden", "title": "Потом", "session": "a"})
         cards = self.cards()
@@ -253,6 +252,78 @@ class Case(unittest.TestCase):
         self.assertEqual({k: c["col"] for k, c in self.cards().items()}, {"Потом": "later", "a": "ok"})
         self.assertTrue(self.board.move("m2", "ok"))
         self.assertEqual(self.cards()["Потом"]["col"], "ok")
+
+    def test_data_folder(self):
+        folder = self.home / "other board"
+        remote = self.home / "remote"
+        remote.mkdir()
+        other = board.Board([self.board.fixed[0], board.Place("Ubuntu", remote)], folder=folder)
+        self.addCleanup(other.ledger.close)
+        mark.write(mark.store(self.home), {"id": "default", "col": "ask", "title": "Elsewhere", "at": self.now})
+        (folder / "board-projects.json").write_text('{"garden":"Garden"}')
+        mark.write(folder / "board.jsonl", {"id": "here", "col": "ask", "title": "Test", "project": "garden", "at": self.now})
+        remote_file = mark.store(remote)
+        mark.write(remote_file, {"id": "away", "col": "ask", "title": "Remote", "at": self.now})
+        default = mark.store(self.home)
+        original = default.read_bytes()
+        remote_before = remote_file.read_bytes()
+        other.refresh()
+        waits = {card["id"]: card for card in other.state()["waits"]}
+        self.assertEqual(set(waits), {"here", "away"})
+        self.assertEqual(waits["here"]["project"], "Garden")
+        self.assertEqual(waits["here"]["place"], other.fixed[0].name)
+        self.assertEqual(other.prices.path, folder / "prices.json")
+        self.assertTrue((folder / "board-cache.json").exists())
+        self.assertTrue((folder / "spending.db").exists())
+        self.assertTrue(other.move("here", "later"))
+        self.assertEqual(mark.read(folder / "board.jsonl")["here"]["col"], "later")
+        self.assertEqual(remote_file.read_bytes(), remote_before)
+        self.assertEqual(default.read_bytes(), original)
+        local_before = other.marks.read_bytes()
+        self.assertTrue(other.move("away", "later"))
+        self.assertEqual(mark.read(remote_file)["away"]["col"], "later")
+        self.assertEqual(other.marks.read_bytes(), local_before)
+        self.assertEqual(default.read_bytes(), original)
+
+    def test_waits(self):
+        self.assertEqual(self.board.state(), {"ready": False, "waits": []})
+        self.chat("old", (1501, "user", "ok"), (1500, "agent", "Continue?"))
+        self.chat("broken", (21, "user", "ok"), (20, "error", "You've hit your 5-hour limit"))
+        self.chat("new", (9, "user", "ok"), (8, "agent", "Continue?"))
+        cards = self.cards()
+        self.assertTrue(cards["old"]["old"])
+        self.assertEqual(self.board.state(), {"ready": True, "waits": [
+            {"id": cards[key]["id"], "at": cards[key]["at"], "why": why, "project": "garden", "title": cards[key]["title"]}
+            for key, why in [("broken", "stuck"), ("new", "ask")]]})
+        self.assertTrue(self.board.move(cards["new"]["id"], "later"))
+        self.assertTrue(self.board.move(cards["broken"]["id"], "ok"))
+        self.assertEqual(self.board.state()["waits"], [])
+
+    def test_child(self):
+        folder = self.home / "child data"
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+        script = "import runpy, sys; d = runpy.run_path(sys.argv.pop(1)); d['main'].__globals__['linux_places'] = lambda: []; d['main']()"
+        args = [sys.executable, "-c", script, str(ROOT / "bin" / "claude-board"), "--child", "--port", "0", "--data", str(folder)]
+        with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            try:
+                line = []
+                reader = threading.Thread(target=lambda: line.append(child.stdout.readline()), daemon=True)
+                reader.start()
+                reader.join(3)
+                self.assertTrue(line)
+                port = json.loads(line[0])["port"]
+                self.assertGreater(port, 0)
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=2) as response:
+                    self.assertEqual(json.load(response)["waits"], [])
+                child.stdin.close()
+                self.assertEqual(child.wait(timeout=2), 0)
+                self.assertEqual(child.stdout.read(), b"")
+                self.assertTrue((folder / "spending.db").exists())
+                self.assertFalse(mark.store(self.home).parent.exists())
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=2)
 
     def test_cache_and_folders(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
@@ -284,6 +355,8 @@ class Case(unittest.TestCase):
         body = {"id": self.board.data["cards"][0]["id"], "col": "ok"}
         self.assertEqual(ask("/")[0], 200)
         self.assertEqual(json.loads(ask("/api/board")[1])["cards"][0]["col"], "ask")
+        self.assertEqual(ask("/api/state", Origin="https://evil.example")[0], 403)
+        self.assertEqual(json.loads(ask("/api/state")[1]), self.board.state())
         self.assertEqual(ask("/api/board", Host="evil.example")[0], 403)
         self.assertEqual(ask("/api/move", body, Origin="https://evil.example", Content_Type="application/json")[0], 403)
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)

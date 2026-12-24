@@ -16,10 +16,12 @@ powershell -ExecutionPolicy Bypass -File install.ps1     # Windows
 ## Как пользоваться
 
 ```
-claude-board             # открыть доску: http://127.0.0.1:8770
-claude-board --stop      # закрыть
-claude-board --autostart # запускать при входе в Windows (установщик делает это сам), --autostart off – выключить
-claude-board --json      # собрать один раз и вывести текстом
+claude-board              # открыть доску: http://127.0.0.1:8770
+claude-board --stop       # закрыть
+claude-board --autostart  # запускать при входе в Windows (установщик делает это сам), --autostart off – выключить
+claude-board --json       # собрать один раз и вывести текстом
+claude-board --data папка # хранить все данные доски в этой папке
+claude-board --child      # запуск из другой программы: доска закрывается вместе с ней; --port 0 выбирает свободный порт
 ```
 
 - На карточке: проект, аккаунт, чем занят чат или что он спросил, сколько прошло времени. По нажатию: все вопросы, модель, ветка и навыки.
