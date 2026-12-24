@@ -1,0 +1,196 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using BusyGarden.Motion;
+using BusyGarden.Wpf;
+
+namespace BusyEyebright;
+
+/// <summary>--shot: every window in both languages and themes, and app.ico of the program itself. Nothing of the user is in them.</summary>
+internal static class Pictures
+{
+    private const int Outside = -20000;
+
+    /// <summary>What went wrong, for the tests.</summary>
+    internal static Exception? Problem { get; private set; }
+
+    /// <param name="then">The tests go on with the same windows: a process can have only one Application.</param>
+    internal static int Make(string folder, Func<App, BoardWindow, SettingsWindow, Task>? then = null)
+    {
+        AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-pictures");
+        Directory.CreateDirectory(folder);
+        var app = new App(demo: true, updated: false) { Still = true };
+        var code = 0;
+        app.Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                Animations.User = false;
+                var pages = BoardFiles.Find(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)).Pages;
+                using var demo = new BoardDemo(pages, () => Speech.Russian);
+                var (board, settings) = await All(app, folder, demo);
+                if (then != null) await then(app, board, settings);
+                else app.End();
+            }
+            catch (Exception error) { Console.Error.WriteLine(Problem = error); code = 1; }
+            app.Dispatcher.InvokeShutdown();
+        });
+        Dispatcher.Run();
+        return code;
+    }
+
+    private static async Task<(BoardWindow, SettingsWindow)> All(App app, string folder, BoardDemo demo)
+    {
+        var address = (await demo.Address)!;
+        var works = new BoardState(BoardStage.Works, address, false, ["demo-3", "demo-2", "demo-1"]);
+        app.Pretend(works);
+        WriteIcon(Path.Combine(folder, "app.ico"), app.Theme);
+        File.WriteAllBytes(Path.Combine(folder, "flower.png"), Draw(app.Theme, 400));
+        var (board, settings) = app.Aside(Outside); // One for all: another language and theme come into the open windows.
+
+        await Everywhere(async () =>
+        {
+            app.Pretend(works);
+            await Paged("board");
+            (board.Width, board.Height) = (board.MinWidth, board.MinHeight);
+            await Paged("board-narrow");
+            (board.Width, board.Height) = (1240, 820);
+            demo.Quiet = true;
+            app.Pretend(works with { Waiting = [] });
+            await board.Page.Run("load()");
+            await Paged("board-quiet");
+            await Small("quiet");
+            demo.Quiet = false;
+            app.Pretend(works);
+            await board.Page.Run("load()");
+            await Small("waits");
+            foreach (var stage in new[] { BoardStage.Moving, BoardStage.NotMoved, BoardStage.Starting, BoardStage.Failed, BoardStage.Broken })
+            {
+                app.Pretend(new(stage));
+                await Shoot(board, "board-" + stage.ToString().ToLowerInvariant());
+            }
+            app.Pretend(works);
+            await Sections("section");
+            settings.Section = 1;
+            settings.AskReset(true);
+            await Shoot(settings, "reset");
+            settings.AskReset(false);
+        });
+        app.Services.Checker.UseDemoRelease();
+        app.Services.Find();
+        (settings.Width, settings.Height) = (settings.MinWidth, settings.MinHeight);
+        await Everywhere(() => Sections("narrow")); // Also with a new version.
+        return (board, settings);
+
+        string Name() => (Speech.Russian ? "" : "english-") + (app.Theme.Dark ? "dark" : "light");
+
+        async Task Everywhere(Func<Task> shoot)
+        {
+            foreach (var language in new[] { LanguageChoice.Russian, LanguageChoice.English })
+                foreach (var choice in new[] { ThemeChoice.Light, ThemeChoice.Dark })
+                {
+                    app.Theme.Choose(choice);
+                    Speech.Choose(language); // The last: the choices are drawn again after it.
+                    await shoot();
+                }
+        }
+
+        async Task Sections(string what)
+        {
+            foreach (var section in Enumerable.Range(0, settings.Count))
+            {
+                settings.Section = section;
+                await Shoot(settings, $"{what}-{section}");
+            }
+        }
+
+        async Task Small(string state)
+        {
+            var menu = app.Menu!;
+            (menu.Left, menu.Top) = (Outside, 0);
+            menu.Show();
+            app.Hint!.Say(Speech.Text("hint.first"), Speech.Text("hint.first-more"), new System.Drawing.Rectangle(Outside, 0, 24, 24));
+            await Shoot(menu, $"menu-{state}");
+            await Shoot(app.Hint, $"hint-{state}");
+            menu.Hide();
+            app.Hint.Leave();
+        }
+
+        async Task Shoot(Window shown, string what)
+        {
+            await Settle();
+            Save((Visual)VisualTreeHelper.GetChild(shown, 0), new Size(shown.ActualWidth, shown.ActualHeight), Path.Combine(folder, $"{what}-{Name()}.png"));
+        }
+
+        // The page is not a part of the picture of the window, so it is put in its place.
+        async Task Paged(string what)
+        {
+            for (var i = 0; i < 300 && (!board.Page.Ready || board.Page.Loading); i++) await Task.Delay(100);
+            if (!board.Page.Ready) throw new InvalidOperationException("The page has not opened: " + board.Page.Trouble);
+            await Settle();
+            await Task.Delay(700); // Its cards come after it.
+            using var stream = new MemoryStream(await board.Page.Picture());
+            var page = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            var root = (FrameworkElement)VisualTreeHelper.GetChild(board, 0);
+            var place = board.Page.TransformToAncestor(root).TransformBounds(new Rect(board.Page.RenderSize));
+            var whole = new DrawingVisual();
+            using (var canvas = whole.RenderOpen())
+            {
+                canvas.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, new Rect(root.RenderSize));
+                canvas.DrawImage(page, place);
+            }
+            Save(whole, root.RenderSize, Path.Combine(folder, $"{what}-{Name()}.png"));
+        }
+    }
+
+    internal static async Task Settle()
+    {
+        await Task.Delay(100);
+        await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    private static void Save(Visual visual, Size size, string file)
+    {
+        const int scale = 2;
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        File.WriteAllBytes(file, Png(bitmap));
+    }
+
+    private static byte[] Png(BitmapSource bitmap)
+    {
+        using var memory = new MemoryStream();
+        new PngBitmapEncoder { Frames = { BitmapFrame.Create(bitmap) } }.Save(memory);
+        return memory.ToArray();
+    }
+
+    /// <summary>Bright colors: they are seen on a light and on a dark taskbar or page.</summary>
+    private static byte[] Draw(Theme theme, int size)
+    {
+        var flower = theme.Flower;
+        var colors = new EyePainter.Colors(Theme.Color(theme.Pair.Icon.First), Theme.Color(theme.Pair.Icon.Second), Theme.Color(flower.HeroColor!.Icon), Theme.Color(theme.Pair.Icon.First), Theme.Color(flower.Eye!.Ink));
+        var visual = new DrawingVisual();
+        using (var canvas = visual.RenderOpen()) EyePainter.Draw(canvas, new Rect(0, 0, size, size), Eye.Of(flower)!.Draw(EyePose.Calm, size), colors);
+        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        return Png(bitmap);
+    }
+
+    private static void WriteIcon(string file, Theme theme)
+    {
+        int[] sizes = [16, 20, 24, 32, 40, 48, 64, 256];
+        var pictures = sizes.Select(size => Draw(theme, size)).ToArray();
+        using var writer = new BinaryWriter(File.Create(file));
+        writer.Write((short)0); writer.Write((short)1); writer.Write((short)sizes.Length);
+        var offset = 6 + 16 * sizes.Length;
+        for (var i = 0; i < sizes.Length; i++)
+        {
+            writer.Write((byte)sizes[i]); writer.Write((byte)sizes[i]); writer.Write((short)0); // 256 is written as 0.
+            writer.Write((short)1); writer.Write((short)32); writer.Write(pictures[i].Length); writer.Write(offset);
+            offset += pictures[i].Length;
+        }
+        foreach (var picture in pictures) writer.Write(picture);
+    }
+}

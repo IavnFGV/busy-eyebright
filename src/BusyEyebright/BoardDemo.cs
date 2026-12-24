@@ -1,0 +1,152 @@
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace BusyEyebright;
+
+/// <summary>A board inside the program for --demo and --shot. All the chats are made up: it has no way to the logs of the user, and its buttons do nothing.</summary>
+internal sealed class BoardDemo : IBoardRun
+{
+    private const string Stub = "<!DOCTYPE html><meta charset=utf-8><title>Demo</title><body>Demo";
+    private readonly TcpListener listener = new(IPAddress.Loopback, 0);
+    private readonly TaskCompletionSource ended = new();
+    private readonly string pages;
+    private readonly Func<bool> russian;
+
+    /// <param name="pages">The folder with the page of the board.</param>
+    internal BoardDemo(string pages, Func<bool> russian)
+    {
+        (this.pages, this.russian) = (pages, russian);
+        listener.Start();
+        Address = Task.FromResult<Uri?>(new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/"));
+        _ = Task.Run(Listen);
+    }
+
+    /// <summary>For pictures: nobody waits.</summary>
+    internal bool Quiet { get; set; }
+
+    public Task<Uri?> Address { get; }
+    public Task Ended => ended.Task;
+
+    public void Dispose()
+    {
+        listener.Stop();
+        ended.TrySetResult();
+    }
+
+    private async Task Listen()
+    {
+        while (!ended.Task.IsCompleted)
+            try
+            {
+                var client = await listener.AcceptTcpClientAsync();
+                _ = Task.Run(() => Serve(client));
+            }
+            catch (Exception error) when (error is SocketException or ObjectDisposedException or InvalidOperationException) { return; }
+    }
+
+    private async Task Serve(TcpClient client)
+    {
+        using (client)
+            try
+            {
+                client.ReceiveTimeout = 5000;
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
+                var ask = (await reader.ReadLineAsync() ?? "").Split(' ');
+                while (await reader.ReadLineAsync() is { Length: > 0 }) { }
+                if (ask.Length < 2) return;
+                var (kind, body) = Answer(ask[1].Split('?')[0]);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"));
+                if (body != null) await stream.WriteAsync(body);
+            }
+            catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException) { }
+    }
+
+    private (string Kind, byte[]? Body) Answer(string path)
+    {
+        const string json = "application/json; charset=utf-8";
+        byte[]? File(string name) => Path.Combine(pages, name) is var file && System.IO.File.Exists(file) ? System.IO.File.ReadAllBytes(file) : null;
+        byte[] Bytes(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
+        return path switch
+        {
+            "/" => ("text/html; charset=utf-8", File("page.html") ?? Encoding.UTF8.GetBytes(Stub)),
+            "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
+            "/api/board" => (json, Bytes(Chats())),
+            "/api/state" => (json, Bytes(State())),
+            "/api/spending" => (json, Bytes(Spending())),
+            _ when path.StartsWith("/api/") => (json, Bytes(new JsonObject { ["ok"] = true })),
+            _ => ("text/plain", null),
+        };
+    }
+
+    private JsonObject Read()
+    {
+        using var stream = typeof(BoardDemo).Assembly.GetManifestResourceStream($"demo/{(russian() ? "ru" : "en")}.json")!;
+        return JsonNode.Parse(stream)!.AsObject();
+    }
+
+    private static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+    private static bool Waits(JsonNode card) => (string?)card["col"] is "ask" or "stuck";
+
+    private JsonObject State() => new()
+    {
+        ["ready"] = true,
+        ["waits"] = new JsonArray([.. Read()["cards"]!.AsArray().Where(card => !Quiet && Waits(card!)).OrderByDescending(card => (double)card!["ago"]!).Select(card => (JsonNode)new JsonObject
+        {
+            ["id"] = (string)card!["id"]!, ["at"] = Now - (double)card["ago"]!, ["why"] = (string)card["col"]!, ["project"] = (string)card["project"]!, ["title"] = (string)card["title"]!,
+        })]),
+    };
+
+    private JsonObject Chats()
+    {
+        var (all, now, days) = (Read(), Now, new JsonObject());
+        var cards = new JsonArray();
+        foreach (var made in all["cards"]!.AsArray())
+        {
+            if (Quiet && Waits(made!)) continue;
+            var card = made!.DeepClone().AsObject();
+            var (ago, cost, project, codex) = ((double)card["ago"]!, (double)card["cost"]!, (string)card["project"]!, (string)card["agent"]! == "codex");
+            card.Remove("ago");
+            card.Remove("cost");
+            foreach (var (key, value) in new (string, JsonNode?)[]
+            {
+                ("at", now - ago), ("user", now - ago - 600), ("spent", new JsonArray(cost, (long)(cost * 900_000))), ("session", (string)card["id"]!), ("place", "Windows"), ("live", (string)card["col"]! == "now"),
+                ("app", "cli"), ("model", codex ? "gpt-demo" : "claude-demo"), ("skills", new JsonArray()), ("cwd", @"C:\demo"), ("email", card["account"] == null ? null : (string)card["account"]! + "@example.com"),
+            }) card[key] = value;
+            cards.Add(card);
+            if (!days.ContainsKey(project)) days[project] = new JsonArray();
+            foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
+        }
+        return new() { ["ready"] = true, ["now"] = now, ["limit"] = null, ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+    }
+
+    private JsonObject Spending()
+    {
+        var (names, today) = (Read()["projects"]!.AsArray().Select(name => (string)name!).ToArray(), DateTime.Today);
+        double Cost(int project, int day) => Math.Round((5 - project) * (1.2 + Math.Sin(day * 1.7 + project)) * .9, 2);
+        var totals = names.Select((_, i) => Enumerable.Range(0, 7).Sum(day => Cost(i, day))).ToArray();
+        var sum = totals.Sum();
+        JsonArray Rows(params (string Name, double Share)[] rows) => new([.. rows.Select(row => (JsonNode)new JsonArray(row.Name, row.Name, sum * row.Share, (long)(sum * row.Share * 900_000)))]);
+        JsonArray Pairs(params string[] all) => new([.. all.Select(name => (JsonNode)new JsonArray(name, name))]);
+        JsonObject Price(double once) => new() { ["Input"] = once, ["Write"] = once * 1.25, ["WriteHour"] = once * 2, ["Read"] = once / 10, ["Output"] = once * 5 };
+        return new()
+        {
+            ["days"] = 7, ["unit"] = "day", ["now"] = Now, ["first"] = Now - 30 * 86400, ["filling"] = false, ["dollars"] = sum, ["before"] = sum * 1.1, ["tokens"] = (long)(sum * 900_000),
+            ["cached"] = (long)(sum * 810_000), ["helpers"] = sum * .2, ["unpriced"] = new JsonArray(),
+            ["points"] = new JsonArray([.. Enumerable.Range(0, 7).Select(day => (JsonNode)today.AddDays(day - 6).ToString("yyyy-MM-dd"))]),
+            ["series"] = new JsonArray([.. names.Select((name, i) => (JsonNode)new JsonObject { ["name"] = name, ["color"] = i, ["values"] = new JsonArray([.. Enumerable.Range(0, 7).Select(day => (JsonNode)Cost(i, day))]) })]),
+            ["project"] = Rows([.. names.Select((name, i) => (name, totals[i] / sum))]), ["account"] = Rows(("work", .6), ("home", .4)), ["model"] = Rows(("claude-demo", .85), ("gpt-demo", .15)), ["agent"] = Rows(("claude", .85), ("codex", .15)),
+            ["chat"] = new JsonArray(), ["projects"] = Pairs(names), ["accounts"] = Pairs("home", "work"), ["agents"] = Pairs("claude", "codex"),
+            ["prices"] = new JsonObject
+            {
+                ["checked"] = today.ToString("yyyy-MM-dd"), ["changes"] = new JsonArray(),
+                ["rows"] = new JsonArray(new JsonObject { ["Model"] = "claude-demo", ["Usual"] = Price(4) }, new JsonObject { ["Model"] = "gpt-demo", ["Usual"] = Price(2) }),
+            },
+        };
+    }
+}

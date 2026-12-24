@@ -1,0 +1,144 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using BusyGarden.Wpf;
+
+namespace BusyEyebright;
+
+/// <summary>The board of the chats. A large window for work with the ordinary frame of Windows; also a page cannot be shown in a transparent one.</summary>
+internal sealed class BoardWindow : Window
+{
+    private const string WebViewPage = "https://developer.microsoft.com/microsoft-edge/webview2/";
+    private readonly App app;
+    private readonly PageView page = new();
+    private readonly TextBlock state = Block("SectionText"), title = Block("PageText"), about = Block("BodyText"), detail = Block("NoteText");
+    private readonly Button settings = new(), main = new(), other = new();
+    private readonly StackPanel message;
+    private Action? mainAction, otherAction;
+    private bool ending;
+
+    internal BoardWindow(App app)
+    {
+        this.app = app;
+        (Width, Height, MinWidth, MinHeight) = (Math.Min(1240, SystemParameters.WorkArea.Width * .92), Math.Min(820, SystemParameters.WorkArea.Height * .92), 640, 460);
+        (WindowStartupLocation, UseLayoutRounding) = (WindowStartupLocation.CenterScreen, true);
+        SetResourceReference(BackgroundProperty, "Surface");
+        SetResourceReference(ForegroundProperty, "Ink");
+        SetResourceReference(FontFamilyProperty, "TextFont");
+        SetResourceReference(FontSizeProperty, "TextSize");
+        WindowFrame.Follow(this);
+
+        var sign = new FlowerSign { Width = 34, Height = 34, BloomOnHover = true, Stage = app.Eyes.Window, Margin = new Thickness(0, 0, 12, 0) };
+        DockPanel.SetDock(sign, Dock.Left);
+        DockPanel.SetDock(settings, Dock.Right);
+        BusyGarden.Wpf.Sign.SetIcon(settings, "settings");
+        settings.Click += (_, _) => app.ShowSettings(settings);
+        state.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
+        var header = new DockPanel { Margin = new Thickness(20, 8, 14, 8), Children = { sign, settings, state } };
+        DockPanel.SetDock(header, Dock.Top);
+
+        main.SetResourceReference(StyleProperty, "Primary");
+        (main.Padding, other.Margin) = (new Thickness(18, 0, 18, 0), new Thickness(6, 4, 0, 4));
+        (about.Margin, detail.Margin) = (new Thickness(0, 6, 0, 0), new Thickness(0, 8, 0, 0));
+        main.Click += (_, _) => mainAction?.Invoke();
+        other.Click += (_, _) => otherAction?.Invoke();
+        AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Polite);
+        message = new StackPanel
+        {
+            MaxWidth = 520, Margin = new Thickness(24), VerticalAlignment = VerticalAlignment.Center,
+            Children = { title, about, detail, new WrapPanel { Margin = new Thickness(0, 16, 0, 0), Children = { main, other } } },
+        };
+        var scroll = new ScrollViewer { Content = message, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        Content = new DockPanel { Children = { header, new Grid { Children = { scroll, page } } } };
+
+        page.Changed += Tell;
+        page.Failed += error => app.Services.Log("page", error);
+        app.Theme.Changed += ShowState;
+        Speech.Changed += ShowState;
+        IsVisibleChanged += (_, _) => Wake();
+        StateChanged += (_, _) => Wake();
+        Activated += (_, _) => { if (page.Unable) { page.Wake(false); page.Wake(true); ShowState(); } }; // The user may have installed what was missing.
+        Closed += (_, _) =>
+        {
+            app.Theme.Changed -= ShowState;
+            Speech.Changed -= ShowState;
+            page.Stop();
+        };
+        ShowState();
+    }
+
+    internal PageView Page => page;
+
+    internal void ShowState()
+    {
+        Title = Phrases.Name;
+        settings.Content = Speech.Text("menu.settings");
+        var now = app.State;
+        Moves.Words(state, Phrases.State(now));
+        page.Show(now is { Stage: BoardStage.Works, Address: { } address } ? Links.Page(address, Speech.Russian, app.Theme.Dark) : null);
+        Tell();
+    }
+
+    internal void CloseForGood()
+    {
+        ending = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel || ending) return;
+        e.Cancel = true; // The cross only hides the window.
+        Dispatcher.BeginInvoke(Hide);
+    }
+
+    private void Wake() => page.Wake(IsVisible && WindowState != WindowState.Minimized);
+
+    /// <summary>The words that stand in the place of the page while it is not there.</summary>
+    private void Tell()
+    {
+        message.Visibility = page.Ready ? Visibility.Collapsed : Visibility.Visible;
+        if (page.Ready) return;
+        var now = app.State;
+        var again = Speech.Text("board.again");
+        switch (now.Stage)
+        {
+            case BoardStage.Moving:
+                Say(Speech.Text("board.moving"), Speech.Text("board.moving-more"));
+                break;
+            case BoardStage.NotMoved:
+                Say(Speech.Text("board.not-moved"), Speech.Text("board.not-moved-more"), app.Problem, (again, app.Adopt), (Speech.Text("board.without-old"), app.StartWithoutOld));
+                break;
+            case BoardStage.Broken:
+                Say(Speech.Text("board.broken"), Speech.Text("board.broken-more"), "", (Speech.Text("board.releases"), () => Links.Open($"https://github.com/{app.Services.App.Repo}/releases")));
+                break;
+            case BoardStage.Failed:
+                Say(Speech.Text("board.failed"), Speech.Text("board.failed-more"), "", (again, app.Retry), (Speech.Text("sections.write"), () => app.ShowSettings(other, SettingsWindow.Write)));
+                break;
+            case BoardStage.Works when page.Unable:
+                Say(Speech.Text("page.unable"), Speech.Text("page.unable-more"), "", (Speech.Text("page.browser"), () => Links.Open(now.Address!.AbsoluteUri)), (Speech.Text("page.webview"), () => Links.Open(WebViewPage)));
+                break;
+            default:
+                Say(Speech.Text("board.starting"), Speech.Text("board.starting-more"));
+                break;
+        }
+    }
+
+    private void Say(string words, string more, string small = "", (string Text, Action Act)? first = null, (string Text, Action Act)? second = null)
+    {
+        (title.Text, about.Text, detail.Text) = (words, more, small);
+        detail.Visibility = small == "" ? Visibility.Collapsed : Visibility.Visible;
+        (main.Content, mainAction, main.Visibility) = (first?.Text, first?.Act, first == null ? Visibility.Collapsed : Visibility.Visible);
+        (other.Content, otherAction, other.Visibility) = (second?.Text, second?.Act, second == null ? Visibility.Collapsed : Visibility.Visible);
+    }
+
+    private static TextBlock Block(string style)
+    {
+        var block = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        block.SetResourceReference(StyleProperty, style);
+        return block;
+    }
+}
