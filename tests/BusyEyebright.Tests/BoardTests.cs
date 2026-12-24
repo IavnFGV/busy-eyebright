@@ -171,6 +171,7 @@ public sealed class BoardTests : IDisposable
     [Theory]
     [InlineData("""{"ok": true, "moved": ["board.jsonl"], "backup": null, "problem": null}""", true, "")]
     [InlineData("""{"ok": false, "moved": [], "backup": null, "problem": "Диск полон"}""", false, "Диск полон")]
+    [InlineData("""{"ok": true, "problem": "Проверьте задание"}""", true, "Проверьте задание")]
     [InlineData("предупреждение\r\n{\"ok\": true}\r\n", true, "")]
     [InlineData("", false, "")]
     [InlineData("null", false, "")]

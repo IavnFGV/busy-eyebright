@@ -21,7 +21,7 @@ internal enum BoardStage { Moving, NotMoved, Starting, Works, Failed, Broken }
 
 internal sealed record BoardTimes(TimeSpan Ask, TimeSpan Start, TimeSpan Steady, IReadOnlyList<TimeSpan> Pauses)
 {
-    internal static BoardTimes Usual { get; } = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(40), TimeSpan.FromMinutes(1), [.. new[] { 1, 3, 10, 30, 60 }.Select(s => TimeSpan.FromSeconds(s))]);
+    internal static BoardTimes Usual { get; } = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(40), TimeSpan.FromMinutes(1), [.. new[] { 1, 3, 10, 30, 60 }.Select(s => TimeSpan.FromSeconds(s))]);
 }
 
 /// <summary>Keeps the board alive: starts it, starts it again after a fall with a growing pause, and asks who waits.</summary>

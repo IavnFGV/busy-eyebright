@@ -141,12 +141,7 @@ internal sealed class PageView : Border
             if (e.IsUserInitiated) Open(e.Uri);
         };
         core.LaunchingExternalUriScheme += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated); // Such as codex: they do not come to NavigationStarting.
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-        core.WebResourceRequested += (_, e) =>
-        {
-            if (e.Request.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || Links.Inside(e.Request.Uri, wanted ?? going)) return;
-            e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", "");
-        };
+        // Requests of the page itself to other addresses are forbidden by the policy that the board sends with it.
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.ContextMenuRequested += (_, e) =>

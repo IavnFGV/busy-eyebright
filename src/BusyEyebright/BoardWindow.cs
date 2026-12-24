@@ -15,6 +15,9 @@ internal sealed class BoardWindow : Window
     private readonly TextBlock state = Block("SectionText"), title = Block("PageText"), about = Block("BodyText"), detail = Block("NoteText");
     private readonly Button settings = new(), main = new(), other = new();
     private readonly StackPanel message;
+    private readonly TextBlock noteText = Block("BodyText");
+    private readonly Button noteRead = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border note = new() { Margin = new Thickness(20, 0, 20, 10) };
     private Action? mainAction, otherAction;
     private bool ending;
 
@@ -51,7 +54,13 @@ internal sealed class BoardWindow : Window
             Children = { title, about, detail, new WrapPanel { Margin = new Thickness(0, 16, 0, 0), Children = { main, other } } },
         };
         var scroll = new ScrollViewer { Content = message, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-        Content = new DockPanel { Children = { header, new Grid { Children = { scroll, page } } } };
+        noteRead.Click += (_, _) => app.Forgive();
+        noteText.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(noteRead, Dock.Right);
+        note.SetResourceReference(StyleProperty, "MessageBar");
+        note.Child = new DockPanel { Children = { noteRead, noteText } };
+        DockPanel.SetDock(note, Dock.Top);
+        Content = new DockPanel { Children = { header, note, new Grid { Children = { scroll, page } } } };
 
         page.Changed += Tell;
         page.Failed += error => app.Services.Log("page", error);
@@ -78,6 +87,8 @@ internal sealed class BoardWindow : Window
         var now = app.State;
         Moves.Words(state, Phrases.State(now));
         page.Show(now is { Stage: BoardStage.Works, Address: { } address } ? Links.Page(address, Speech.Russian, app.Theme.Dark) : null);
+        (noteText.Text, noteRead.Content) = (app.Problem, Speech.Text("board.read"));
+        note.Visibility = app.Problem != "" && now.Stage is not (BoardStage.Moving or BoardStage.NotMoved) ? Visibility.Visible : Visibility.Collapsed;
         Tell();
     }
 

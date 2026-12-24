@@ -27,7 +27,7 @@ internal sealed class App(bool demo, bool updated) : Application
     /// <summary>What is known about the board now.</summary>
     internal BoardState State => before ?? board?.State ?? new(BoardStage.Starting);
 
-    /// <summary>Why the old data did not come, in the words of the board.</summary>
+    /// <summary>What the board has said about the old data: why they did not come, or what to look at when they did.</summary>
     internal string Problem { get; private set; } = "";
 
     /// <summary>Only pictures are needed: no icon near the clock.</summary>
@@ -99,21 +99,35 @@ internal sealed class App(bool demo, bool updated) : Application
     internal async void Adopt()
     {
         Tell(new(BoardStage.Moving));
-        var result = await Adoption.Run(() => files.Command("--adopt"), MovePatience);
+        var result = await Adoption.Run(() => files.Command("--adopt", "--lang", Speech.Russian ? "ru" : "en"), MovePatience);
         if (closing) return;
         Services.Log("adopt", result.Done ? null : "NotMoved");
-        if (result.Done)
+        Problem = result.Problem;
+        if (result.Done) // It may have a word for the user all the same.
         {
-            StartWithoutOld();
+            Finish();
+            if (Problem != "" && window is not { IsVisible: true }) Say(Speech.Text("hint.moved"), Problem);
             return;
         }
-        Problem = result.Problem;
         Tell(new(BoardStage.NotMoved));
         if (window is not { IsVisible: true }) Say(Speech.Text("board.not-moved"), Speech.Text("hint.not-moved-more"));
     }
 
-    /// <summary>The old data are here, or the user has decided to do without them.</summary>
+    /// <summary>The user has decided to do without the old data.</summary>
     internal void StartWithoutOld()
+    {
+        Problem = "";
+        Finish();
+    }
+
+    /// <summary>The user has read it.</summary>
+    internal void Forgive()
+    {
+        Problem = "";
+        window?.ShowState();
+    }
+
+    private void Finish()
     {
         Settings.Adopted = true;
         Settings.Save();
@@ -143,8 +157,9 @@ internal sealed class App(bool demo, bool updated) : Application
     }
 
     /// <summary>For pictures: the look, the services and a made-up state.</summary>
-    internal void Pretend(BoardState state)
+    internal void Pretend(BoardState state, string problem = "")
     {
+        Problem = problem;
         if (Theme == null)
         {
             Prepare();

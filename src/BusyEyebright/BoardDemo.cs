@@ -60,7 +60,7 @@ internal sealed class BoardDemo : IBoardRun
                 while (await reader.ReadLineAsync() is { Length: > 0 }) { }
                 if (ask.Length < 2) return;
                 var (kind, body) = Answer(ask[1].Split('?')[0]);
-                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"));
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
                 if (body != null) await stream.WriteAsync(body);
             }
             catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException) { }

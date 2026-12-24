@@ -57,6 +57,8 @@ internal static class Pictures
             (board.Width, board.Height) = (board.MinWidth, board.MinHeight);
             await Paged("board-narrow");
             (board.Width, board.Height) = (1240, 820);
+            app.Pretend(works, Speech.Text("hint.not-moved-more")); // Any words of the board can stand there.
+            await Paged("board-note");
             demo.Quiet = true;
             app.Pretend(works with { Waiting = [] });
             await board.Page.Run("load()");

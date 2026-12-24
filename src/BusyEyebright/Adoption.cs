@@ -8,7 +8,7 @@ namespace BusyEyebright;
 /// <summary>Brings the data of the board from before the program. The board itself does it, here it is only asked once.</summary>
 internal static class Adoption
 {
-    /// <param name="Problem">Words of the board for the user; empty when it could not even say them.</param>
+    /// <param name="Problem">Words of the board for the user. They may come with success too, and be empty after a failure.</param>
     internal sealed record Result(bool Done, string Problem = "");
 
     internal static bool Needed(AppSettings settings) => !settings.Adopted && !File.Exists(AppFolder.Of("board.jsonl"));
