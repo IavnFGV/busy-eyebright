@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python check.py
+      - run: python -m unittest discover -s tests
+      - name: Install twice, the second time changes nothing
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.claude
+          ./install.sh && ./install.sh
+          test -f ~/.claude/skills/board/SKILL.md && grep -c claude-board ~/.claude/settings.json | grep -x 1
+      - name: Install twice, the second time changes nothing
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force ~/.claude | Out-Null
+          ./install.ps1; ./install.ps1
+          if (-not (Test-Path ~/.claude/skills/board/SKILL.md)) { throw 'the skill is not linked' }
+          if (@(Select-String -Path ~/.claude/settings.json -Pattern 'claude-board').Count -ne 1) { throw 'one hook is expected' }

@@ -1,0 +1,28 @@
+{
+ "Checked": {"Claude": "2026-12-24"},
+ "Prices": [
+  {"Model": "claude-fable-5-2", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 16, "Read": 0.2, "Output": 40}, "Limit": 0, "Long": null},
+  {"Model": "claude-mythos-5-2", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 16, "Read": 0.2, "Output": 40}, "Limit": 0, "Long": null},
+  {"Model": "claude-fable-5-1", "From": "0001-01-01", "Usual": {"Input": 10, "Write": 12.5, "WriteHour": 20, "Read": 0.25, "Output": 50}, "Limit": 0, "Long": null},
+  {"Model": "claude-mythos-5-1", "From": "0001-01-01", "Usual": {"Input": 10, "Write": 12.5, "WriteHour": 20, "Read": 0.25, "Output": 50}, "Limit": 0, "Long": null},
+  {"Model": "claude-fable-5", "From": "0001-01-01", "Usual": {"Input": 10, "Write": 12.5, "WriteHour": 20, "Read": 1, "Output": 50}, "Limit": 0, "Long": null},
+  {"Model": "claude-mythos-5", "From": "0001-01-01", "Usual": {"Input": 10, "Write": 12.5, "WriteHour": 20, "Read": 1, "Output": 50}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-5-6", "From": "0001-01-01", "Usual": {"Input": 4, "Write": 5, "WriteHour": 8, "Read": 0.2, "Output": 20}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-5-5", "From": "0001-01-01", "Usual": {"Input": 4, "Write": 5, "WriteHour": 8, "Read": 0.2, "Output": 20}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-5", "From": "0001-01-01", "Usual": {"Input": 5, "Write": 6.25, "WriteHour": 10, "Read": 0.5, "Output": 25}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-4-8", "From": "0001-01-01", "Usual": {"Input": 5, "Write": 6.25, "WriteHour": 10, "Read": 0.5, "Output": 25}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-4-7", "From": "0001-01-01", "Usual": {"Input": 5, "Write": 6.25, "WriteHour": 10, "Read": 0.5, "Output": 25}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-4-6", "From": "0001-01-01", "Usual": {"Input": 5, "Write": 6.25, "WriteHour": 10, "Read": 0.5, "Output": 25}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-4-5", "From": "0001-01-01", "Usual": {"Input": 5, "Write": 6.25, "WriteHour": 10, "Read": 0.5, "Output": 25}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-4-1", "From": "0001-01-01", "Usual": {"Input": 15, "Write": 18.75, "WriteHour": 30, "Read": 1.5, "Output": 75}, "Limit": 0, "Long": null},
+  {"Model": "claude-opus-4", "From": "0001-01-01", "Usual": {"Input": 15, "Write": 18.75, "WriteHour": 30, "Read": 1.5, "Output": 75}, "Limit": 0, "Long": null},
+  {"Model": "claude-sonnet-5-6", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 4, "Read": 0.1, "Output": 10}, "Limit": 0, "Long": null},
+  {"Model": "claude-sonnet-5-5", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 4, "Read": 0.1, "Output": 10}, "Limit": 0, "Long": null},
+  {"Model": "claude-sonnet-5", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 4, "Read": 0.2, "Output": 10}, "Limit": 0, "Long": null},
+  {"Model": "claude-sonnet-4-6", "From": "0001-01-01", "Usual": {"Input": 3, "Write": 3.75, "WriteHour": 6, "Read": 0.3, "Output": 15}, "Limit": 0, "Long": null},
+  {"Model": "claude-sonnet-4-5", "From": "0001-01-01", "Usual": {"Input": 3, "Write": 3.75, "WriteHour": 6, "Read": 0.3, "Output": 15}, "Limit": 0, "Long": null},
+  {"Model": "claude-sonnet-4", "From": "0001-01-01", "Usual": {"Input": 3, "Write": 3.75, "WriteHour": 6, "Read": 0.3, "Output": 15}, "Limit": 0, "Long": null},
+  {"Model": "claude-haiku-5-5", "From": "0001-01-01", "Usual": {"Input": 0.1, "Write": 0.125, "WriteHour": 0.2, "Read": 0.01, "Output": 0.5}, "Limit": 100000, "Long": {"Input": 0.5, "Write": 0.625, "WriteHour": 1, "Read": 0.05, "Output": 2.5}},
+  {"Model": "claude-haiku-4-5", "From": "0001-01-01", "Usual": {"Input": 1, "Write": 1.25, "WriteHour": 2, "Read": 0.1, "Output": 5}, "Limit": 0, "Long": null}
+ ]
+}

@@ -1,0 +1,805 @@
+#!/usr/bin/env python3
+"""Доска агентов в браузере: кто ждёт ответа, кто застрял, кто работает, что отложено и готово.
+
+claude-board             — открыть доску (если сервер ещё не запущен, запустит его в этом окне)
+claude-board --port N    — другой порт, по умолчанию 8770
+claude-board --no-open   — не открывать браузер
+claude-board --background — запустить без окна, если ещё не запущена
+claude-board --stop      — закрыть доску, где бы она ни работала
+claude-board --hook      — запускать доску вместе с Claude Code (пишет хук в настройки всех аккаунтов)
+claude-board --json      — один раз собрать данные и вывести текстом
+
+Страница видна только на этом компьютере. Журналы чатов только читаются. Python 3.8+, без пакетов.
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
+import mark  # noqa: E402
+import spending  # noqa: E402
+
+WIN = os.name == "nt"
+DAY = 86400
+KEEP = 7 * DAY          # older chats are not read
+SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
+GAP = 600               # a pause that splits the activity line
+SAVE = 300              # the cache is written no more often
+FORMAT = 5              # of the cache
+
+ASKS = re.compile(r"\b(жду (от )?(вас|тебя|ваш|тво)|жд[её]т (вас|тебя|вашего|твоего)|нуж(ен|на|но|ны) (от )?(ваш|тво|вас\b|тебя\b)"
+                  r"|решение за (вами|тобой)|нужны (два|три|четыре) (ответа|решения))", re.I)
+SKILL_FILE = re.compile(r"skills[^\"\s]{0,60}?[\\/]+([\w-]+)[\\/]+SKILL\.md")
+NOT_A_REPLY = ("<", "This session is being continued", "Caveat:")
+
+
+def seconds(stamp):
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+
+
+def text_of(message):
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    return "\n".join(x.get("text", "") for x in content or [] if isinstance(x, dict) and x.get("type") == "text").strip()
+
+
+def plain(text):
+    text = re.sub(r"```.*?(```|$)", "\n", text, flags=re.S)
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return re.sub(r"[*`]|^\s*(#{1,6}|>)\s+", "", text, flags=re.M)
+
+
+def questions(text):
+    """What the end of a reply asks the person; empty when it asks nothing."""
+    text = re.sub(r"^\s*#{1,6}\s.*$", "", text, flags=re.M)      # a heading asks nothing
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", plain(text)) if b.strip()][-3:]
+    found, handed = [], []
+    for block in blocks:
+        for line in block.split("\n"):
+            if line.lstrip().startswith("|"):
+                continue
+            line = re.sub(r"^\s*([-+]|\d+[.)])\s+", "", line)
+            for sentence in re.split(r"(?<=[.?!…])[\"»)]*\s+", line):
+                sentence = sentence.strip()
+                if re.search(r"[^\s?]\?[\"»)]*$", sentence):
+                    found.append(sentence)
+                elif ASKS.search(sentence) and not re.match(r"если\b", sentence, re.I):
+                    handed.append(sentence)
+    return (found or handed)[-4:]
+
+
+def short(text, size=160):
+    text = " ".join(plain(text).split())
+    return text if len(text) <= size else text[:size - 1].rstrip() + "…"
+
+
+def session_of(path):
+    """The chat of a transcript: helpers write to files in the folder of their chat."""
+    parts = Path(path).parts
+    return parts[parts.index("subagents") - 1] if "subagents" in parts else Path(path).stem
+
+
+class Chat:
+    """One transcript, read further from where the last reading stopped."""
+    FIELDS = ("offset", "title", "first", "owner", "entry", "home", "folders", "branch", "model", "seg", "skills", "user", "reply", "error", "tool", "last")
+
+    def __init__(self, path, saved=None, counters=False):
+        self.path, self.counters = path, counters       # counters: only the spending is wanted
+        self.offset = 0
+        self.title = self.first = self.owner = self.entry = self.home = self.branch = self.model = None
+        self.user = 0           # when the person wrote last
+        self.reply = None       # {at, id, text}: the last words of the agent
+        self.error = None       # the text of an error that stopped the chat
+        self.tool = None        # {name, q}: a call without a result yet
+        self.last = 0
+        self.seg, self.skills, self.folders = [], {}, {}
+        self.spent = {}         # requests read just now: [at, model, input, cache for minutes, for an hour, cache read, output, fast, account]
+        for key in self.FIELDS:
+            if saved and key in saved:
+                setattr(self, key, saved[key])
+
+    def place(self):
+        """The project folder: where the chat began, or where it worked most."""
+        return mark.folder(self.home) or max(self.folders, key=self.folders.get, default="")
+
+    def save(self):
+        return {key: getattr(self, key) for key in self.FIELDS}
+
+    def update(self):
+        size = os.path.getsize(self.path)
+        if size < self.offset:
+            self.__init__(self.path, counters=self.counters)
+        if size == self.offset:
+            return
+        with open(self.path, "rb") as file:
+            file.seek(self.offset)
+            for line in file:
+                if not line.endswith(b"\n"):
+                    break
+                self.offset += len(line)
+                # The copies of requests are most of the file and say nothing new.
+                if not line.startswith((b'{"type":"api-request', b'{"type":"file-history')):
+                    if self.counters and b'"usage"' not in line and b'"session-owner"' not in line and b'"ai-title"' not in line:
+                        continue
+                    try:
+                        self.line(json.loads(line))
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        pass
+
+    def line(self, d):
+        kind = d.get("type")
+        if kind == "ai-title":
+            self.title = d.get("aiTitle") or self.title
+        elif kind == "session-owner":
+            self.owner = d.get("accountUuid") or self.owner
+        if kind == "assistant":
+            self.spend(d)
+        if kind in ("user", "assistant") and not d.get("isSidechain"):
+            at = seconds(d["timestamp"])
+            self.last = max(self.last, at)
+            self.entry = self.entry or d.get("entrypoint")
+            self.home = self.home or d.get("cwd")   # resuming works from here only
+            folder = mark.folder(d.get("cwd"))
+            if folder:
+                self.folders[folder] = self.folders.get(folder, 0) + 1
+            self.branch = d.get("gitBranch") or self.branch
+            if self.seg and at - self.seg[-1][1] <= GAP:
+                self.seg[-1][1] = max(self.seg[-1][1], at)
+            else:
+                self.seg.append([at, at])
+            (self.person if kind == "user" else self.agent)(d, at)
+
+    def spend(self, d):
+        message, at = d["message"], seconds(d["timestamp"])
+        use = message.get("usage") or {}
+        cache = use.get("cache_creation")
+        write = (cache.get("ephemeral_5m_input_tokens") or 0, cache.get("ephemeral_1h_input_tokens") or 0) if cache else (use.get("cache_creation_input_tokens") or 0, 0)
+        row = [at, message.get("model") or "", use.get("input_tokens") or 0, *write, use.get("cache_read_input_tokens") or 0, use.get("output_tokens") or 0,
+               use.get("speed") == "fast", self.owner]
+        key = f"{message.get('id') or d.get('uuid')}|{d.get('requestId') or ''}"
+        # While an answer is being written, the log repeats it with a growing number.
+        if sum(row[2:7]) and (key not in self.spent or row[6] > self.spent[key][6]):
+            self.spent[key] = row
+        if d.get("isSidechain"):
+            self.last = max(self.last, at)
+
+    def person(self, d, at):
+        message = d["message"]
+        content = message.get("content")
+        if isinstance(content, list) and any(x.get("type") == "tool_result" for x in content if isinstance(x, dict)):
+            self.tool = None
+            return
+        text = text_of(message)
+        if d.get("isMeta") or not text or text.startswith(NOT_A_REPLY):
+            return
+        self.user, self.error, self.tool = at, None, None
+        self.first = self.first or (None if text.startswith("[Request interrupted") else short(text, 70))
+
+    def agent(self, d, at):
+        message = d["message"]
+        text = text_of(message)
+        if d.get("isApiErrorMessage"):
+            self.error = short(text)
+            return
+        self.error = None
+        if (message.get("model") or "<")[0] != "<":
+            self.model = message["model"]
+        if text:
+            self.reply = {"at": at, "id": d.get("uuid"), "text": text[-6000:]}
+        for x in message.get("content") or []:
+            if isinstance(x, dict) and x.get("type") == "tool_use":
+                name, given = x.get("name"), x.get("input") or {}
+                self.tool = {"name": name}
+                if name == "AskUserQuestion":
+                    self.tool["q"] = [q.get("question") for q in given.get("questions") or []]
+                if name == "Skill":
+                    self.skills[given.get("skill")] = "called"
+                else:
+                    for skill in SKILL_FILE.findall(json.dumps(given, ensure_ascii=False)):
+                        self.skills.setdefault(skill, "read")
+
+
+def state(chat, live, now):
+    """The column of a chat and the words for its card; None when there is nothing to show."""
+    reply = chat.reply or {"at": 0, "id": "", "text": ""}
+    if chat.tool and chat.tool.get("q") and live:
+        return "ask", {"q": chat.tool["q"], "at": chat.last}
+    if live == "waiting":
+        return "ask", {"q": ["Чат ждёт разрешения или выбора. Откройте его, чтобы увидеть, на что."], "at": chat.last}
+    if chat.error:
+        return "stuck", {"note": chat.error, "at": chat.last}
+    if live == "busy":
+        if now - chat.last > SILENT:
+            return "stuck", {"note": "Считается занятым, но ничего не пишет", "at": chat.last}
+        return "now", {"note": short(reply["text"]) if reply["at"] >= chat.user else "Читает ваше сообщение", "at": chat.last}
+    if not live and (chat.tool or chat.user > reply["at"]):
+        return "stuck", {"note": "Чат закрыт посреди работы", "at": chat.last}
+    if reply["at"] > chat.user:
+        q = questions(reply["text"])
+        if q:
+            return "ask", {"q": q, "at": reply["at"]}
+    if now - chat.last < DAY and reply["text"]:
+        return "ok", {"note": short(re.split(r"\n\s*\n", reply["text"])[0]), "at": chat.last}
+    return None
+
+
+def alive_windows(pid):
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x1000, False, int(pid))
+    if not handle:
+        return False
+    code = ctypes.c_ulong()
+    kernel.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+    kernel.CloseHandle(ctypes.c_void_p(handle))
+    return code.value == 259
+
+
+class Place:
+    """One home folder with chats: this computer, or a Linux inside Windows."""
+
+    def __init__(self, name, home, proc=None):
+        self.name, self.home, self.proc = name, Path(home), proc
+
+    def alive(self, pid):
+        if self.proc or not WIN:
+            return os.path.exists(os.path.join(self.proc or "/proc", str(pid))) if (self.proc or os.path.isdir("/proc")) else True
+        return alive_windows(pid)
+
+    def settings(self):
+        """Folders of the accounts: the main one and those of claude-start."""
+        try:
+            more = sorted(p for p in (self.home / ".claude-accounts").iterdir() if p.is_dir())
+        except OSError:
+            more = []
+        return [(self.home / ".claude.json", self.home / ".claude"), *((p / ".claude.json", p) for p in more)]
+
+    def accounts(self):
+        found = {}
+        for file, _ in self.settings():
+            try:
+                owner = json.loads(file.read_text(encoding="utf-8")).get("oauthAccount") or {}
+                found[owner["accountUuid"]] = owner["emailAddress"]
+            except (OSError, ValueError, KeyError):
+                continue
+        return found
+
+    def config(self, folder):
+        """The account folder as programs of this place see it; None for the main account."""
+        if not folder or folder == self.home / ".claude":
+            return None
+        return f"{self.linux_home()}/.claude-accounts/{folder.name}" if self.proc else str(folder)
+
+    def linux_home(self):
+        return "/home/" + self.home.name
+
+    def folder_of(self, email):
+        return next((f for _, f in self.settings()[1:] if f.name == email), None)
+
+    def claude(self, args, cwd, config, window):
+        """What to start so that claude runs here: the arguments and the options of Popen."""
+        # The board may itself be started by a chat: its variables would make the new chat a part of that one.
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE")}
+        if self.proc:
+            script = 'command claude "$@"; exec bash' if window else 'exec claude "$@"'
+            start = ["wsl.exe", "-d", self.name, "-u", self.home.name, "--cd", cwd or "~", "-e", "env",
+                     *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "bash", "-lic", script, "claude", *args]
+            return start, {"env": env}
+        if config:
+            env["CLAUDE_CONFIG_DIR"] = config
+        return [*(["cmd.exe", "/k"] if window else []), "claude", *args], {"env": env, "cwd": cwd or str(self.home)}
+
+    def live(self):
+        found = {}
+        for _, folder in self.settings():
+            for file in (folder / "sessions").glob("*.json"):
+                try:
+                    s = json.loads(file.read_text(encoding="utf-8"))
+                    if self.alive(s["pid"]):
+                        found[s["sessionId"]] = {"status": s.get("status") or "idle", "name": s.get("name"), "folder": folder, "app": s.get("entrypoint"),
+                                                 "job": s.get("jobId") if s.get("kind") == "bg" else None}
+                except (OSError, ValueError, KeyError):
+                    continue
+        return found
+
+    def transcripts(self, since):
+        seen = {}
+        for _, folder in self.settings():
+            for file in (folder / "projects").glob("*/*.jsonl"):
+                try:
+                    at = file.stat().st_mtime
+                except OSError:
+                    continue
+                if at >= since:
+                    seen.setdefault(file.stem, (at, str(file)))
+        found = []
+        for _, path in sorted(seen.values(), reverse=True):
+            found.append(path)
+            helpers = Path(path[:-len(".jsonl")]) / "subagents"
+            if helpers.is_dir():
+                found += [str(f) for f in helpers.rglob("*.jsonl") if f.stat().st_mtime >= since]
+        return found
+
+
+def linux_places():
+    """Only Linux systems that already run: looking into a stopped one would start it."""
+    if not WIN:
+        return []
+    try:
+        out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=10, creationflags=0x08000000).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    places = []
+    for name in out.decode("utf-16-le", "ignore").replace("\0", "").split():
+        root = f"\\\\wsl.localhost\\{name}"
+        for home in Path(root + "\\home").glob("*"):
+            if (home / ".claude").is_dir():
+                places.append(Place(name, home, root + "\\proc"))
+    return places
+
+
+class Board:
+    def __init__(self, places=None, cache=None, folder=None):
+        self.fixed = places
+        self.cache = Path(cache or Path.home() / ".claude" / "support-kit" / "board-cache.json")
+        self.marks = mark.store()
+        self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
+        self.places, self.opened = {}, {}
+        self.popen, self.run = subprocess.Popen, subprocess.run
+        self.data = {"ready": False}
+        folder = Path(folder or Path.home() / ".claude" / "support-kit")
+        self.titles = folder / "board-projects.json"        # names of projects instead of their folders
+        self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
+        self.ledger = spending.Ledger(folder / "spending.db", self.prices)
+        self.lock = threading.Lock()
+        try:
+            saved = json.loads(self.cache.read_text(encoding="utf-8"))
+            if saved.get("format") == FORMAT and not self.ledger.new:
+                self.names = saved["names"]
+                for path, (place, chat) in saved["chats"].items():
+                    self.chats[path], self.where[path] = Chat(path, chat), place
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def refresh(self):
+        now = time.time()
+        places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
+        self.lives, self.items = {}, {}
+        self.places = {place.name: place for place in places}
+        for place in places:
+            try:
+                self.names.update(place.accounts())
+                self.lives.update(place.live())
+                for key, item in mark.read(mark.store(place.home)).items():
+                    self.items[key] = {**item, "place": place.name}
+                for path in place.transcripts(now - KEEP):
+                    chat = self.chats.get(path) or Chat(path)
+                    chat.update()
+                    self.chats[path], self.where[path] = chat, place.name
+            except OSError:
+                continue        # a Linux may stop at any moment
+        for path in [p for p, c in self.chats.items() if c.last and c.last < now - KEEP]:
+            del self.chats[path], self.where[path]
+        self.count(self.chats)
+        with self.lock:
+            self.data = self.build(now)
+        self.keep()
+
+    def count(self, chats):
+        """Put the requests that were just read into the database."""
+        mains = {Path(p).stem: c for p, c in chats.items() if "subagents" not in Path(p).parts}
+        rows, known = [], []
+        for path, chat in chats.items():
+            session = session_of(path)
+            main = mains.get(session)
+            if path.endswith(f"{session}.jsonl"):
+                known.append((session, chat.place(), chat.title or chat.first))
+            for name, row in chat.spent.items():
+                rows.append((name, session, "subagents" in Path(path).parts, [*row[:-1], row[-1] or (main or chat).owner]))
+            chat.spent = {}
+        # A branched chat repeats the requests of the first one: they belong to the older, and it is the one that began earlier.
+        began = {}
+        for _, session, _, row in rows:
+            began[session] = min(began.get(session, row[0]), row[0])
+        self.ledger.add(sorted(rows, key=lambda r: (began[r[1]], r[1])))
+        self.ledger.know(known, self.names)
+
+    def fill(self):
+        """Once for every place: count the logs that are too old for the board."""
+        for place in list(self.places.values()):
+            if self.ledger.meta("filled " + place.name):
+                continue
+            self.filling = True
+            try:
+                files = [str(f) for _, folder in place.settings() for name in ("projects", "projects-own") for f in (folder / name).glob("*/**/*.jsonl")]
+                groups = {}
+                for file in files:
+                    groups.setdefault(session_of(file), []).append(file)
+                for group in groups.values():
+                    chats = {file: Chat(file, counters=True) for file in group}
+                    for chat in chats.values():
+                        chat.update()
+                    self.count(chats)
+                self.ledger.meta("filled " + place.name, spending.today())
+            except OSError:
+                pass            # a Linux may stop at any moment, the next start goes on
+            self.filling = False
+
+    def care(self):
+        """The slow work beside the board: the old logs and the prices of the day."""
+        self.fill()
+        if self.prices.due() and self.prices.check():
+            self.ledger.reprice()
+
+    def report(self, query):
+        days, by = int(query.get("days", 7)), query.get("by", "project")
+        if not 0 <= days <= 3660 or by not in ("project", "account", "model"):
+            raise ValueError("wrong request")
+        return {**self.ledger.report(days, by, query.get("account"), query.get("project"), self.project), "filling": self.filling}
+
+    def keep(self):
+        if time.time() - self.saved < SAVE:
+            return
+        self.saved = time.time()
+        try:
+            self.cache.parent.mkdir(parents=True, exist_ok=True)
+            new = self.cache.with_suffix(".tmp")
+            new.write_text(json.dumps({"format": FORMAT, "names": self.names, "chats": {p: [self.where[p], c.save()] for p, c in self.chats.items()}},
+                                      ensure_ascii=False), encoding="utf-8")
+            os.replace(new, self.cache)
+        except OSError:
+            pass
+
+    def project(self, folder):
+        try:
+            names = json.loads(self.titles.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            names = {}
+        return names.get(folder) or folder or "Общие чаты"
+
+    def build(self, now):
+        cards, days, skills = [], {}, []
+        about = {}
+        spent = self.ledger.of_chats({session_of(p) for p in self.chats})
+        for path, chat in self.chats.items():
+            if "subagents" in Path(path).parts:
+                continue
+            key, live = Path(path).stem, self.lives.get(Path(path).stem)
+            if (chat.entry or "").startswith("sdk") and not live or not chat.last:
+                continue        # started by a program, not by a person
+            email = self.names.get(chat.owner)
+            info = {"session": key, "project": self.project(chat.place()), "account": email and email.split("@")[0], "email": email,
+                    "title": chat.title or (live or {}).get("name") or chat.first or "Чат без названия", "model": chat.model, "place": self.where[path], "cwd": chat.home,
+                    "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
+                    "job": (live or {}).get("job"), "app": (live or {}).get("app"), "config": self.config(self.where[path], email, live)}
+            about[key] = info
+            day = days.setdefault(info["project"], [])
+            day += [s for s in chat.seg if s[1] > now - DAY]
+            if chat.last > now - DAY:
+                skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
+                               "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
+            found = state(chat, live and live["status"], now)
+            if not found:
+                continue
+            column, words = found
+            own = [i for i in self.items.values() if i.get("session") == key and i.get("at", 0) >= chat.user and not i["id"].startswith("s:")]
+            if column in ("ask", "ok") and own:
+                continue        # the chat has said it better itself
+            card = {"id": f"s:{key}:{(chat.reply or {}).get('id') if column in ('ask', 'ok') else int(chat.user)}", "col": column, **info, **words}
+            if card["id"] not in self.items:
+                cards.append(card)
+        for item in self.items.values():
+            info = about.get(item.get("session"), {})
+            card = {**{k: v for k, v in info.items() if k != "title"}, **{k: v for k, v in item.items() if k != "project" and not (k == "place" and info)},
+                    "project": self.project(item["project"]) if item.get("project") is not None else item.get("shown") or info.get("project") or "Общие чаты"}
+            if card.get("col") == "ask" and info.get("user", 0) > item.get("at", 0):
+                continue        # answered in the same chat
+            if card.get("col") == "ok" and item.get("at", 0) < now - DAY:
+                continue
+            cards.append(card)
+        for card in cards:
+            if card["col"] in ("ask", "stuck") and card["id"].startswith("s:"):
+                card["old"] = card["at"] < now - DAY
+                card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
+                                      if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
+        cards.sort(key=lambda c: -c.get("at", 0))
+        return {"ready": True, "now": now, "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+
+    def config(self, name, email, live):
+        place = self.places.get(name)
+        return place and place.config(live["folder"] if live else place.folder_of(email))
+
+    def find(self, session):
+        """Where a chat lives and whether it runs at this very moment."""
+        path = next((p for p in self.chats if Path(p).stem == session and "subagents" not in Path(p).parts), None)
+        place = self.places.get(self.where.get(path))
+        if not place or not re.fullmatch(r"[0-9a-f-]{36}", session):
+            raise ValueError("Доска не видит этот чат. Возможно, Linux сейчас выключен.")
+        chat, live = self.chats[path], place.live().get(session)
+        return place, chat, live, self.config(place.name, self.names.get(chat.owner), live)
+
+    def open(self, session):
+        """Open the chat in a new terminal window. One that is open in a window stays there: two windows spoil its transcript."""
+        place, chat, live, config = self.find(session)
+        if not WIN:
+            raise ValueError("Здесь доска не умеет открывать окна. Скопируйте команду.")
+        if live and not live["job"]:
+            raise ValueError("Этот чат уже открыт в другом окне. Отвечайте там.")
+        if not live and time.time() - self.opened.get(session, 0) < 20:
+            raise ValueError("Чат уже открывается.")
+        if not place.proc and chat.home and not os.path.isdir(chat.home):
+            raise ValueError(f"Папки {chat.home} больше нет.")
+        self.opened[session] = time.time()
+        args, options = place.claude(["attach", live["job"]] if live else ["--resume", session], chat.home, config, True)
+        self.popen(args, creationflags=0x10, **options)      # a new console window
+
+    def stop(self, session):
+        place, chat, live, config = self.find(session)
+        if not live or not live["job"]:
+            raise ValueError("Остановить отсюда можно только чат, который работает в фоне.")
+        args, options = place.claude(["stop", live["job"]], None, config, False)
+        done = self.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=40, creationflags=0x08000000 if WIN else 0, **options)
+        if done.returncode:
+            raise ValueError("Claude не смог остановить чат: " + short((done.stderr or done.stdout).decode("utf-8", "replace")))
+
+    def move(self, key, column):
+        with self.lock:
+            card = next((c for c in self.data.get("cards", []) if c["id"] == key), None)
+        if not card or column not in ("ask", "hand", "later", "ok"):
+            return False
+        event = {"id": key, "col": column, "at": time.time()}
+        if key not in self.items:
+            event.update({k: card[k] for k in ("title", "q", "note", "why", "session", "place") if card.get(k)}, shown=card["project"])
+        mark.write(self.marks, event)
+        # A mark from the Linux side keeps its text there, so the whole card is written here.
+        if key in self.items and self.items[key].get("place") not in (None, "Windows" if WIN else "Linux"):
+            mark.write(self.marks, {**{k: v for k, v in self.items[key].items() if k != "place"}, **event})
+        self.items = {**self.items, key: {**self.items.get(key, {}), **event}}
+        with self.lock:
+            self.data = self.build(time.time())
+        return True
+
+
+def handler(board, port):
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def send(self, code, body, kind="application/json; charset=utf-8"):
+            body = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src data:; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def allowed(self):
+            """Other sites must neither read the board nor press its buttons."""
+            origin = self.headers.get("Origin")
+            if self.headers.get("Host") in hosts and (not origin or origin.split("://")[-1] in hosts):
+                return True
+            self.send(403, {"error": "forbidden"})
+            return False
+
+        def do_GET(self):
+            if not self.allowed():
+                return
+            path = self.path.split("?")[0]
+            if path == "/api/board":
+                with board.lock:
+                    data = board.data
+                self.send(200, data)
+            elif path == "/api/spending":
+                try:
+                    self.send(200, board.report(dict(urllib.parse.parse_qsl(self.path.partition("?")[2], keep_blank_values=True))))
+                except ValueError as error:
+                    self.send(400, {"error": str(error)})
+            elif path == "/":
+                self.send(200, (KIT / "board" / "page.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/Onest.ttf":
+                self.send(200, (KIT / "board" / "Onest.ttf").read_bytes(), "font/ttf")
+            else:
+                self.send(404, {"error": "not found"})
+
+        def do_POST(self):
+            # Read before any refusal: Windows drops the answer when a connection closes with unread data.
+            try:
+                body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10000))
+            except ValueError:
+                body = b""
+            if not self.allowed():
+                return
+            try:
+                given = json.loads(body)
+                if self.headers.get("Content-Type") != "application/json":
+                    raise ValueError("wrong request")
+                if self.path == "/api/move":
+                    if not board.move(given["id"], given["col"]):
+                        raise ValueError("Такой карточки уже нет.")
+                elif self.path == "/api/quit":
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+                elif self.path in ("/api/open", "/api/stop"):
+                    (board.open if self.path == "/api/open" else board.stop)(str(given["session"]))
+                else:
+                    raise ValueError("wrong request")
+            except (ValueError, KeyError, TypeError) as error:
+                return self.send(400, {"ok": False, "error": str(error)})
+            except (OSError, subprocess.SubprocessError) as error:
+                return self.send(500, {"ok": False, "error": f"Не получилось запустить Claude: {error}"})
+            self.send(200, {"ok": True})
+
+    return Handler
+
+
+class Server(ThreadingHTTPServer):
+    # In Windows this option lets two programs listen on one port, and there would be two boards.
+    allow_reuse_address = not WIN
+
+
+def stamp():
+    return [os.path.getmtime(f) for f in (__file__, mark.__file__, spending.__file__)]
+
+
+def background(port):
+    """Start the server so that it outlives the terminal and the chat it was started from."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE")}
+    log = Path.home() / ".claude" / "support-kit" / "board.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    args = [sys.executable, str(Path(__file__).resolve()), "--no-open", "--renew", "--port", str(port)]
+    with open(log, "w", encoding="utf-8") as out:
+        options = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out, "env": env, "cwd": str(Path.home()), "close_fds": True}
+        if not WIN:
+            return subprocess.Popen(args, start_new_session=True, **options)
+        hidden = 0x08000000 | 0x200         # no window, own process group
+        try:
+            return subprocess.Popen(args, creationflags=hidden | 0x01000000, **options)      # out of the job of the parent
+        except OSError:
+            return subprocess.Popen(args, creationflags=hidden, **options)
+
+
+def hook_command():
+    script = Path(__file__).resolve().as_posix()
+    inside = re.match(r"/mnt/([a-z])/(.*)", script)
+    cmd = "/mnt/c/Windows/System32/cmd.exe"
+    if inside and os.path.exists(cmd):      # one board for the whole computer, and it is the one of Windows
+        path = f"{inside[1].upper()}:/{inside[2]}.cmd".replace("/", "\\")
+        return f"cd /mnt/c && {cmd} /c '{path}' --background >/dev/null 2>&1 || true"
+    return f'"{Path(sys.executable).as_posix() if not WIN else "python"}" "{script}" --background >/dev/null 2>&1 || true'
+
+
+def add_hook(place, command):
+    """Every account starts the board together with Claude Code. Other settings and hooks stay as they are."""
+    changed = []
+    for _, folder in place.settings():
+        file = folder / "settings.json"
+        if not folder.is_dir():
+            continue
+        data = json.loads(file.read_text(encoding="utf-8-sig")) if file.exists() else {}
+        groups = data.setdefault("hooks", {}).setdefault("SessionStart", [])
+        want = {"type": "command", "command": command, "timeout": 20, "async": True}
+        ours = [h for g in groups for h in g.get("hooks", []) if "claude-board" in h.get("command", "")]
+        if ours == [want]:
+            continue
+        for g in groups:
+            g["hooks"] = [h for h in g.get("hooks", []) if h not in ours]
+        groups[:] = [g for g in groups if g["hooks"]] + [{"hooks": [want]}]
+        new = file.with_name("settings.json.new")
+        new.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(new, file)
+        changed.append(str(file))
+    return changed
+
+
+def running(port):
+    try:
+        # Windows takes two seconds to say that nobody listens, and a short chat is over by then.
+        socket.create_connection(("127.0.0.1", port), timeout=0.3).close()
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/board", timeout=2) as answer:
+            return "ready" in json.load(answer)
+    except (OSError, ValueError):
+        return False
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=8770)
+    parser.add_argument("--no-open", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--background", action="store_true")
+    parser.add_argument("--stop", action="store_true")
+    parser.add_argument("--hook", action="store_true")
+    parser.add_argument("--renew", action="store_true", help=argparse.SUPPRESS)     # start anew when the program changes
+    a = parser.parse_args()
+    if a.json:
+        board = Board()
+        board.refresh()
+        print(json.dumps(board.data, ensure_ascii=False, indent=1))
+        return
+    url = f"http://127.0.0.1:{a.port}/"
+    if a.hook:
+        for file in add_hook(Place("", Path.home()), hook_command()):
+            print(f"доска запускается вместе с Claude: {file}")
+        return
+    if a.stop:
+        if not running(a.port):
+            print("Доска не запущена.")
+            return
+        urllib.request.urlopen(urllib.request.Request(url + "api/quit", b"{}", {"Content-Type": "application/json"}), timeout=5).close()
+        print("Доска закрыта.")
+        return
+    if a.background:
+        if not running(a.port):
+            background(a.port)
+        return
+    if running(a.port):
+        print(f"Доска уже работает: {url}")
+        if not a.no_open:
+            webbrowser.open(url)
+        return
+    board = Board()
+    try:
+        server = Server(("127.0.0.1", a.port), handler(board, a.port))
+    except OSError as error:
+        sys.exit(f"Порт {a.port} занят ({error}). Другой порт: claude-board --port 8771")
+
+    born, renew = stamp(), []
+
+    def care():
+        while True:
+            time.sleep(10)
+            try:
+                board.care()
+            except Exception as error:  # the board must outlive one bad file
+                print(f"Не удалось посчитать расходы: {error!r}", file=sys.stderr)
+
+    def work():
+        while True:
+            began = time.time()
+            if a.renew and stamp() != born:
+                renew.append(True)
+                return server.shutdown()
+            try:
+                board.refresh()
+            except Exception as error:  # the board must outlive one bad file
+                print(f"Не удалось обновить доску: {error!r}", file=sys.stderr)
+            time.sleep(max(5, 3 * (time.time() - began)))
+
+    threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=care, daemon=True).start()
+    print(f"Доска: {url}\nЗакрыть: Ctrl+C. Первый раз журналы читаются до пары минут.")
+    if not a.no_open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    server.server_close()
+    if renew:
+        background(a.port)
+
+
+if __name__ == "__main__":
+    main()

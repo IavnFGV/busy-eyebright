@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Дела агентов</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Onest;src:url(/Onest.ttf) format("truetype");font-weight:100 900}
+:root{--surface:#FBFAF8;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#2B46C4;--on:#fff;--tint:#2B46C414;--others:#00808C;--warn:#A22830;--warnt:#D1242F14}
+:root[data-theme=dark]{--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#9DB0FF;--on:#0C1433;--tint:#9DB0FF24;--others:#63D6D6;--warn:#FF9B9B;--warnt:#FF6B6B24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1720px;margin:0 auto;padding:20px 20px 60px}
+h1{font-size:20px;line-height:27px;margin:0}h2{font-size:17px;line-height:23px;margin:32px 0 4px}h3{font-size:15px;line-height:22px;margin:0}
+.note{font-size:13px;line-height:18px;color:var(--muted)}p{margin:0}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+header .note{flex:1;min-width:200px}
+button,.btn{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 14px;cursor:pointer}
+button:hover{background:var(--line)}
+button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}button.primary:hover{filter:brightness(1.1)}
+button.quiet{border-color:transparent;color:var(--muted);font-size:13px;padding:6px 8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{display:flex;gap:4px;margin-top:16px;border-bottom:1px solid var(--line)}
+nav button{border:0;border-radius:9px 9px 0 0;border-bottom:2px solid transparent;color:var(--muted)}
+nav button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+section[role=tabpanel][hidden]{display:none}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px!important}
+.own{display:flex;gap:8px;margin-top:10px!important}.own input,.find{flex:1;min-width:0;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:6px 12px;min-height:36px}
+.scroll{overflow-x:auto}
+.time{min-width:720px;margin-top:12px}
+.lane{display:grid;grid-template-columns:160px 1fr;align-items:center;height:30px}
+.track{position:relative;height:30px;border-bottom:1px solid var(--line)}
+.track i{position:absolute;top:9px;height:12px;border-radius:3px;background:var(--accent);min-width:3px}
+.track b{position:absolute;top:3px;width:24px;margin-left:-12px;text-align:center;font-weight:600;color:var(--warn);line-height:24px;background:var(--surface);border-radius:12px;box-shadow:inset 0 0 0 1.5px var(--warn);height:24px;font-size:13px}
+.hours{position:relative;height:20px}.hours span{position:absolute;transform:translateX(-50%);font-size:13px;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}.filters button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
+table{border-collapse:collapse;width:100%;min-width:760px;margin-top:12px}th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted);font-weight:400}
+code{font:13px/18px Consolas,ui-monospace,monospace}
+.maybe{color:var(--warn)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px);opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
+@media(max-width:640px){nav button{flex:1;padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.filters select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 10px}
+.board{display:grid;grid-template-columns:repeat(6,minmax(232px,1fr));gap:12px;overflow-x:auto;align-items:start;padding-bottom:12px}
+.col{background:var(--line);background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px;min-width:0}
+.col h2{margin:0 4px}.col>.note{margin:-6px 4px 2px}.col .n{font-weight:400;color:var(--muted)}.col .empty{margin:8px 4px}
+.card{display:grid;gap:4px;text-align:left;background:var(--raised);border-radius:9px;padding:10px 12px;width:100%;overflow-wrap:anywhere}.card:hover{background:var(--raised);border-color:var(--accent)}
+.card.ex{border-style:dashed}.card>*{min-width:0}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.acc{font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}.acc.a2,.acc.a3{color:var(--others);font-weight:600}
+.say{background:var(--tint);border-radius:6px;padding:6px 8px;margin-top:2px}.say.bad{background:var(--warnt)}.bad{color:var(--warn)}
+.foot{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px;line-height:18px;color:var(--muted);margin-top:2px}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0;width:min(560px,calc(100% - 24px))}dialog::backdrop{background:#0006}
+.in{padding:18px 20px;display:grid;gap:10px}.in h2{margin:0}.in .big{font-weight:600}.in ol{margin:0;padding-left:22px;font-weight:600}
+.acts{margin-top:0!important}.own{margin-top:0!important}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:13px;line-height:18px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:640px){.board{grid-template-columns:repeat(6,84vw);scroll-snap-type:x mandatory}.col{scroll-snap-align:start}}
+details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--muted)}details.more>div{display:grid;gap:8px}
+.sums table,table.num{min-width:0;width:100%}.sums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px 32px;margin:24px 0}
+.sums td:nth-child(n+2),.sums th:nth-child(n+2),.num td:nth-child(n+2),.num th:nth-child(n+2){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+:root{--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;--s4:#ee7fac;--s5:#008a17;--s6:#8d8780}[data-theme=dark]{--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;--s4:#e24d8b;--s5:#0aac23;--s6:#8d8780}
+.tiles{display:flex;flex-wrap:wrap;gap:20px 48px;align-items:flex-end;margin:16px 0 28px}.tiles div{display:grid;gap:2px}.tiles b{font-size:20px;line-height:1.3}.tiles div:first-child b{font-size:48px;line-height:1.1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;margin:8px 0;color:var(--muted)}.legend i,.tip i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}.tip i{height:3px;vertical-align:4px}
+#chart{position:relative}#chart svg{display:block;width:100%}#chart text{fill:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}#chart .hit{fill:transparent;outline:none}#chart g:hover .hit,#chart .hit:focus{fill:var(--tint)}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-size:13px;max-width:260px;box-shadow:0 4px 16px #0003}.tip p{display:flex;gap:12px;justify-content:space-between}.tip span{color:var(--muted)}
+#cbody.wait{opacity:.5}
+.lost{background:var(--warnt);color:var(--warn);border-radius:9px;padding:8px 12px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Дела агентов</h1><p class="note" id="sum">Читаю журналы чатов. Первый раз это занимает до пары минут.</p><button class="quiet" id="theme"></button></header>
+<p class="lost" id="lost" hidden>Доска не отвечает. Запустите claude-board ещё раз, страница обновится сама.</p>
+<nav role="tablist" aria-label="Разделы">
+<button role="tab" data-tab="now">Доска</button><button role="tab" data-tab="day">Сутки</button><button role="tab" data-tab="costs">Расходы</button><button role="tab" data-tab="skills">Навыки</button></nav>
+<section role="tabpanel" id="now"><div class="filters"><select id="fp" aria-label="Проект"></select><select id="fa" aria-label="Аккаунт"></select></div><div class="board" id="board" tabindex="0" aria-label="Доска"></div></section>
+<section role="tabpanel" id="day" hidden><h2>Кто когда работал</h2><p class="note">Последние сутки. Полоса – чат что-то делал, «?» – задал вопрос, на который ещё нет ответа.</p><div class="scroll"><div class="time" id="time"></div></div></section>
+<section role="tabpanel" id="costs" hidden><div class="filters"><select id="per" aria-label="За какое время"><option value="1">24 часа</option><option value="7" selected>7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="0">Всё время</option></select><select id="cp" aria-label="Проект"></select><select id="ca" aria-label="Аккаунт"></select><select id="by" aria-label="Чем красить столбцы"><option value="project">По проектам</option><option value="account">По аккаунтам</option><option value="model">По моделям</option></select></div>
+<div id="cbody"><p class="note" id="cnote">Считаю расходы.</p><div class="tiles" id="tiles"></div>
+<h2 id="ch"></h2><div class="legend" id="legend"></div><div id="chart"></div>
+<details class="more"><summary>Те же числа таблицей</summary><div class="scroll"><table class="num" id="ctable"></table></div></details>
+<div class="sums" id="csums"></div>
+<h2>Цены</h2><p class="note" id="pnote"></p><div class="scroll"><table class="num" id="prices"></table></div><div id="changes"></div></div></section>
+<section role="tabpanel" id="skills" hidden><h2>Какие навыки брали чаты</h2><p class="note">Последние сутки. Почему навык не взят, журнал не говорит.</p><div class="scroll"><table><thead><tr><th>Проект<th>Чат<th>Вызвал<th>Прочитал файлом</thead><tbody id="sk"></tbody></table></div></section>
+</div><dialog id="panel"></dialog><div id="toast" role="status"></div>
+<script>
+const COLS=[['ask','Ждёт ответа','Агент остановился на вопросе'],['stuck','Застряло','Лимит, ошибка или долгое молчание'],['now','В работе','Чат сейчас что-то делает'],['hand','Проверить вам','Агент сам этого не может'],['later','Отложено','Никто не занят'],['ok','Готово','За последние сутки']];
+const $=s=>document.querySelector(s), el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+let D={cards:[],skills:[],days:{},now:0},seen='',fp='',fa='',tt;
+const ago=t=>{const m=Math.max(0,Math.round((D.now-t)/60)),h=Math.floor(m/60);return m<2?'только что':m<60?m+' мин':h<48?h+' ч'+(h<10&&m%60?' '+m%60+' мин':''):Math.floor(h/24)+' дн'};
+const toast=x=>{$('#toast').textContent=x;$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),3000)};
+const usd=x=>x>0&&x<.01?'< $0.01':'$'+x.toLocaleString('ru',{minimumFractionDigits:2,maximumFractionDigits:2});
+const tok=x=>x>=1e9?(x/1e9).toLocaleString('ru',{maximumFractionDigits:1})+' млрд':x>=1e6?(x/1e6).toLocaleString('ru',{maximumFractionDigits:1})+' млн':x>=1e3?Math.round(x/1e3)+' тыс.':String(x);
+let S,cwait;
+const day=(p,long)=>{const u=S.unit,d=new Date(u=='hour'?p+':00':u=='day'?p+'T12:00':p+'-15T12:00');return u=='hour'?(long?d.toLocaleDateString('ru',{day:'numeric',month:'long'})+', ':'')+String(d.getHours()).padStart(2,'0')+':00':u=='day'?d.toLocaleDateString('ru',long?{weekday:'long',day:'numeric',month:'long'}:{day:'numeric',month:'short'}):d.toLocaleDateString('ru',{month:long?'long':'short',year:'numeric'})};
+async function costs(){const q=new URLSearchParams({days:$('#per').value,by:$('#by').value});if($('#cp').value&&$('#cp').value!='*')q.set('project',$('#cp').value=='-'?'':$('#cp').value);if($('#ca').value&&$('#ca').value!='*')q.set('account',$('#ca').value=='-'?'':$('#ca').value);
+ const mine=cwait=Symbol();$('#cbody').classList.add('wait');try{const x=await fetch('/api/spending?'+q),d=await x.json();if(mine!=cwait)return;if(!x.ok)throw 0;S=d;spent()}catch{if(mine==cwait)$('#cnote').textContent='Не удалось посчитать расходы. Попробую ещё раз через минуту.'}finally{if(mine==cwait)$('#cbody').classList.remove('wait')}}
+function spent(){for(const [id,all,vals] of [['#cp','Все проекты',S.projects],['#ca','Все аккаунты',S.accounts]]){const v=$(id).value||'*';$(id).replaceChildren(new Option(all,'*'),...vals.map(([k,n])=>new Option(n,k||'-')));$(id).value=v;if($(id).selectedIndex<0)$(id).value='*'}
+ const sum=S.points.map((_,i)=>S.series.reduce((a,s)=>a+s.values[i],0)),top=Math.max(0,...sum),n=S.unit=='hour'?1:Math.max(1,Math.round((S.now-Math.max(S.first,new Date(S.points[0]+(S.unit=='month'?'-01':'')+'T00:00')/1e3))/86400+.5));
+ $('#cnote').textContent='Столько стоили бы те же запросы по ценам API. Это не счёт: вы платите за подписку, а здесь видно, на что уходит лимит.'+(S.unpriced.length?' Нет цены для: '+S.unpriced.join(', ')+'.':'')+(S.filling?' История ещё собирается, суммы вырастут.':'');
+ const tile=(a,b,c)=>{const d=el('div');d.append(el('span','note',a),el('b','',b));if(c)d.append(el('span','note',c));return d},diff=S.before?Math.round((S.dollars/S.before-1)*100):null;
+ $('#tiles').replaceChildren(tile($('#per').selectedOptions[0].text,usd(S.dollars),diff==null?'':diff==0?'столько же, сколько до этого':Math.abs(diff)+' % '+(diff>0?'больше':'меньше')+', чем за такой же срок до этого'),
+  ...(S.unit=='hour'?[]:[tile('В среднем за день',usd(S.dollars/n))]),tile({hour:'Самый дорогой час',day:'Самый дорогой день',month:'Самый дорогой месяц'}[S.unit],usd(top),top?day(S.points[sum.indexOf(top)],1):''),tile('Токены',tok(S.tokens),S.tokens?Math.round(S.cached/S.tokens*100)+' % из кэша, он дешевле':''),tile('Помощники чатов',usd(S.helpers),S.dollars?Math.round(S.helpers/S.dollars*100)+' % расхода':''));
+ $('#ch').textContent={hour:'Расход по часам',day:'Расход по дням',month:'Расход по месяцам'}[S.unit];
+ $('#legend').replaceChildren(...(S.series.length>1?S.series:[]).map(s=>{const x=el('span'),i=el('i');i.style.background=`var(--s${s.color})`;x.append(i,s.name);return x}));plot(sum,top);
+ const T=$('#ctable'),row=(k,c)=>{const t=el('tr');c.forEach(v=>t.append(el(k,'',v)));return t};T.replaceChildren(row('th',[{hour:'Час',day:'День',month:'Месяц'}[S.unit],'Всего',...S.series.map(s=>s.name)]),...S.points.map((p,i)=>row('td',[day(p,1),usd(sum[i]),...S.series.map(s=>usd(s.values[i]))])).reverse());
+ $('#csums').replaceChildren(...[['project','Проект'],['account','Аккаунт'],['model','Модель'],['chat','Самые дорогие чаты']].map(([k,n])=>{const b=el('div','scroll'),t=el('table'),y=el('tbody'),hd=el('thead');hd.append(row('th',[n,'Стоимость','Доля','Токены']));
+  for(const [,name,d,c,p] of S[k]){const x=row('td',[name,usd(d),S.dollars?Math.round(d/S.dollars*100)+' %':'–',tok(c)]);if(p)x.firstChild.append(el('br'),el('span','note',p));y.append(x)}t.append(hd,y);b.append(t);return b}));
+ const P=S.prices,ru=d=>new Date(d+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),late=(S.now*1e3-new Date(P.checked+'T00:00'))/864e5>3;
+ $('#pnote').textContent='Долларов за миллион токенов. '+(late?'С '+ru(P.checked)+' проверить цены не получается, считаю по последним известным.':'Проверены '+ru(P.checked)+', доска сверяет их с сайтом Anthropic раз в день.');
+ const two=(p,k)=>usd(p.Usual[k])+(p.Long?' / '+usd(p.Long[k]):'');$('#prices').replaceChildren(row('th',['Модель','Вопрос','Запись в кэш','Чтение кэша','Ответ']),...P.rows.map(p=>{const x=row('td',[p.Model,two(p,'Input'),two(p,'WriteHour'),two(p,'Read'),two(p,'Output')]);if(p.Long)x.firstChild.append(el('br'),el('span','note','вторая цена – для запросов длиннее '+tok(p.Limit)));return x}));
+ $('#changes').replaceChildren(el('p','note',P.changes.length?'Изменения цен:':'Пока ни одна цена не менялась. Когда изменится, здесь появится запись, а старые расходы останутся по старой цене.'),...P.changes.map(c=>el('p','',`${ru(c.day)}: ${c.model}, вопрос ${usd(c.before.Input)} → ${usd(c.after.Input)}, ответ ${usd(c.before.Output)} → ${usd(c.after.Output)}`)))}
+function plot(sum,top){const W=Math.max(300,$('#chart').clientWidth),H=260,L=56,B=26,T=12,ns='http://www.w3.org/2000/svg',mk=(t,a)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);return e};
+ const raw=(top||1)/4,pow=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].find(x=>x*pow>=raw)*pow,max=step*Math.ceil((top||1)/step),y=v=>T+(H-T-B)*(1-v/max),n=S.points.length,w=(W-L)/n,bw=Math.min(24,Math.max(2,w*.7)),svg=mk('svg',{viewBox:`0 0 ${W} ${H}`,height:H,role:'group','aria-label':$('#ch').textContent}),tip=el('div','tip');tip.hidden=true;
+ for(let v=0;v<=max+step/2;v+=step){svg.append(mk('line',{x1:L,x2:W,y1:y(v),y2:y(v),stroke:'var(--line)'}));const t=mk('text',{x:L-8,y:y(v)+4,'text-anchor':'end'});t.textContent='$'+v.toLocaleString('ru',{maximumFractionDigits:step<1?2:step<5&&step%1?1:0});svg.append(t)}
+ const every=Math.ceil(n/Math.max(1,Math.floor((W-L)/64)));
+ S.points.forEach((p,i)=>{const g=mk('g',{}),x=L+w*i+(w-bw)/2;let base=0;const parts=S.series.filter(s=>s.values[i]>0),show=()=>{tip.replaceChildren(el('b','',usd(sum[i])),el('span','',' '+day(p,1)),...parts.slice().reverse().map(s=>{const q=el('p'),a=el('span'),k=el('i');k.style.background=`var(--s${s.color})`;a.append(k,s.name);q.append(a,el('b','',usd(s.values[i])));return q}));tip.hidden=false;const m=L+w*i+w/2,tw=tip.offsetWidth;tip.style.left=Math.max(0,m+16+tw>W?m-16-tw:m+16)+'px'};
+  const hit=mk('rect',{class:'hit',x:L+w*i,y:T,width:w,height:H-T-B,tabindex:0,role:'img','aria-label':day(p,1)+': '+usd(sum[i])+'. '+parts.map(s=>s.name+' '+usd(s.values[i])).join(', ')});g.append(hit);
+  parts.forEach((s,j)=>{const lo=y(base),hi=y(base+s.values[i]),h=Math.max(.5,lo-hi-(j?2:0)),b=lo-(j?2:0),e=j==parts.length-1?Math.min(4,bw/2,h):0;base+=s.values[i];g.append(mk('path',{d:`M${x} ${b}V${b-h+e}Q${x} ${b-h} ${x+e} ${b-h}H${x+bw-e}Q${x+bw} ${b-h} ${x+bw} ${b-h+e}V${b}Z`,fill:`var(--s${s.color})`,'pointer-events':'none'}))});
+  hit.addEventListener('pointerenter',show);hit.addEventListener('focus',show);hit.addEventListener('pointerleave',()=>tip.hidden=true);hit.addEventListener('blur',()=>tip.hidden=true);svg.append(g);
+  if(i%every==0&&(n-i>=every*.6||n<=every)){const t=mk('text',{x:L+w*i+w/2,y:H-6,'text-anchor':'middle'});t.textContent=day(p);svg.append(t)}});$('#chart').replaceChildren(svg,tip)}
+const order=()=>[...new Set(D.cards.map(c=>c.account).filter(Boolean))].sort();
+function card(c){const b=el('button','card');b.onclick=()=>open(c);
+ const h=el('span','top');h.append(el('strong','',c.project));if(c.account)h.append(el('span','acc a'+(order().indexOf(c.account)%3+1),c.account));b.append(h,el('span','',c.title));
+ if(c.col=='ask'&&c.q?.length){b.append(el('span','say',c.q.at(-1)));if(c.q.length>1)b.append(el('span','note','и ещё вопросов: '+(c.q.length-1)))}
+ else if(c.note)b.append(el('span',c.col=='stuck'?'say bad':'note',c.note));
+ if(c.since)b.append(el('span','note','Позже в проекте был другой чат'));
+ const f=el('span','foot');f.append(el('span','',(c.col=='ask'?'ждёт ':'')+ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.job)f.append(el('span','','в фоне'));else if(c.user!=null&&!c.live&&c.col!='ok')f.append(el('span','','чат закрыт'));b.append(f);return b}
+function draw(){const L=D.cards.filter(c=>(!fp||c.project==fp)&&(!fa||c.account==fa)),left=$('#board').scrollLeft,open=[...document.querySelectorAll('details.more[open]')].map(d=>d.dataset.k);
+ $('#board').replaceChildren(...COLS.map(([k,n,d])=>{const x=L.filter(c=>c.col==k&&!c.old),o=L.filter(c=>c.col==k&&c.old),s=el('section','col'),h=el('h2','',n+' ');h.append(el('span','n',x.length));s.append(h,el('p','note',d),...x.map(card));if(!x.length)s.append(el('p','note empty','Пусто'));
+  if(o.length){const m=el('details','more'),w=el('div');m.dataset.k=k;m.open=open.includes(k);w.append(...o.map(card));m.append(el('summary','','Старше суток: '+o.length),w);s.append(m)}return s}));$('#board').scrollLeft=left;
+ for(const [id,all,vals,cur] of [['#fp','Все проекты',[...new Set(D.cards.map(c=>c.project))].sort(),fp],['#fa','Все аккаунты',order(),fa]]){$(id).replaceChildren(new Option(all,''),...vals.map(v=>new Option(v,v)));$(id).value=cur}
+ const n=k=>D.cards.filter(c=>c.col==k&&!c.old).length;$('#sum').textContent=`Ждут ответа: ${n('ask')}. Застряли: ${n('stuck')}. Работают: ${n('now')}.`;document.title=(n('ask')+n('stuck')?`(${n('ask')+n('stuck')}) `:'')+'Дела агентов';
+ lanes();$('#sk').replaceChildren(...D.skills.map(s=>{const r=el('tr'),c=el('td','',s.title);c.append(el('br'),el('span','note',ago(s.at)));r.append(el('td','',s.project),c,el('td','',s.called.join(', ')||'–'),el('td','',s.read.join(', ')||'–'));return r}))}
+function lanes(){const A=D.now-86400,x=t=>(t-A)/864,h=el('div','lane'),hs=el('div','hours');h.append(el('span'));const f=new Date((A+3600)*1000);f.setMinutes(0,0,0);while(f.getHours()%3)f.setHours(f.getHours()+1);
+ for(let t=f/1000;t<D.now-1800;t+=10800){const s=el('span','',String(new Date(t*1000).getHours()).padStart(2,'0')+':00');s.style.left=x(t)+'%';hs.append(s)}h.append(hs);
+ $('#time').replaceChildren(h,...Object.entries(D.days).sort((a,b)=>Math.max(...b[1].map(s=>s[1]))-Math.max(...a[1].map(s=>s[1]))).map(([n,ss])=>{const l=el('div','lane'),t=el('div','track');for(const [a,b] of ss){const i=el('i');i.style.left=x(Math.max(a,A))+'%';i.style.width=Math.max(0,x(b)-x(Math.max(a,A)))+'%';t.append(i)}
+  for(const c of D.cards.filter(c=>c.col=='ask'&&c.project==n&&c.at>A)){const b=el('b','','?');b.style.left=Math.min(x(c.at)+1.5,99)+'%';b.title=(c.q||[c.title]).join('\n');t.append(b)}l.append(el('span','',n),t);return l}))}
+const command=c=>(c.cwd?c.place=='Windows'?`cd "${c.cwd}"; `:`cd '${c.cwd}' && `:'')+(c.config?c.place=='Windows'?`$env:CLAUDE_CONFIG_DIR="${c.config}"; `:`CLAUDE_CONFIG_DIR='${c.config}' `:'')+(c.place=='Windows'?'':'command ')+'claude '+(c.job?'attach '+c.job:'--resume '+c.session);
+async function ask(what,c,b){b.disabled=true;try{const r=await fetch('/api/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:c.session})}),d=await r.json();if(!r.ok)throw Error(d.error);$('#panel').close();toast(what=='open'?'Открываю чат в новом окне терминала':'Чат остановлен, разговор сохранён');load()}catch(e){b.disabled=false;say(c,e instanceof TypeError?'Доска не отвечает. Запустите claude-board ещё раз.':e.message)}}
+const say=(c,x)=>{const p=$('#err');p.textContent=x;p.hidden=false};
+const app=c=>c.app=='claude-vscode'?'в VS Code':c.app=='claude-desktop'?'в приложении Claude':'в окне терминала '+c.place;
+async function move(c,to){try{const r=await fetch('/api/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:c.id,col:to})});if(!r.ok)throw 0;$('#panel').close();await load();toast('Перенесено: '+COLS.find(x=>x[0]==to)[1])}catch{toast('Не удалось перенести. Обновите страницу и повторите.')}}
+function open(c){const P=$('#panel'),b=el('div','in'),h=el('div','top');h.append(el('h2','',c.project));const x=el('button','quiet','Закрыть');x.onclick=()=>P.close();h.append(x);b.append(h,el('p','',c.title));if(c.note)b.append(el('p',c.col=='stuck'?'bad':'note',c.note));
+ if(c.q?.length){const o=el(c.q.length>1?'ol':'p',c.q.length>1?'':'big');if(c.q.length>1)c.q.forEach(q=>o.append(el('li','',q)));else o.textContent=c.q[0];b.append(o)}
+ if(c.why||c.advice)b.append(el('p','note',[c.why,c.advice&&'Агент советует: '+c.advice].filter(Boolean).join(' ')));if(c.since)b.append(el('p','note','Позже в проекте был другой чат: «'+c.since+'». Возможно, вопрос уже решён.'));
+ const m=el('div','acts'),add=(t,f,k)=>{const o=el('button',k||'',t);o.onclick=f;m.append(o)};
+ const free=c.user!=null&&(c.job||!c.live);
+ if(free){add('Открыть чат',e=>ask('open',c,e.target),'primary');add('Скопировать команду',()=>{const s=command(c);navigator.clipboard.writeText(s).then(()=>toast('Скопировано. Вставьте в терминал '+c.place),()=>say(c,s))})}
+ if(c.job)add('Остановить',e=>{const o=e.target;if(o.dataset.sure)return ask('stop',c,o);o.dataset.sure=1;o.textContent='Точно остановить?'});
+ if(c.job)b.append(el('p','note','Чат работает в фоне. Окно можно закрыть в любой момент, он продолжит.'));
+ else if(c.live)b.append(el('p','note','Чат открыт '+app(c)+', отвечайте там.'+(c.app=='cli'||!c.app?' Чтобы заходить в него с доски, напишите в нём /bg: он уйдёт в фон и продолжит работу.':'')));
+ const er=el('p','bad');er.id='err';er.hidden=true;er.setAttribute('role','alert');b.append(er);
+ if(c.col!='now'){if(c.col!='ok')add('Готово',()=>move(c,'ok'));if(c.col!='later'&&c.col!='ok')add('Отложить',()=>move(c,'later'));if(c.col=='later'||c.col=='ok')add('Вернуть в «Ждёт ответа»',()=>move(c,'ask'),'quiet')}b.append(m);
+ const dl=el('dl'),r=(a,v)=>{if(v)dl.append(el('dt','',a),el('dd','',v))};r('Аккаунт',c.email);r('Модель',c.model);if(c.spent)r('Расход',usd(c.spent[0])+' по ценам API, токенов: '+tok(c.spent[1]));r('Где',c.place);r('Папка',c.cwd);r('Ветка',c.branch);r('Последнее слово',ago(c.at)+(ago(c.at)=='только что'?'':' назад'));r('Навыки',c.skills?.join(', '));b.append(dl);P.replaceChildren(b);P.showModal()}
+$('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
+for(const i of ['#per','#cp','#ca','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};
+async function load(){try{const d=await(await fetch('/api/board')).json();$('#lost').hidden=true;if(!d.ready)return;D=d;const k=JSON.stringify([d.cards,d.skills]);if(k!=seen||Date.now()-drawn>60000){if($('#board').contains(document.activeElement)&&document.activeElement!=$('#board')&&k==seen)return;seen=k;drawn=Date.now();draw()}}catch{$('#lost').hidden=false}}
+let drawn=0;
+function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='costs')costs()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+const theme=d=>{document.documentElement.dataset.theme=d?'dark':'light';$('#theme').textContent=d?'Светлая тема':'Тёмная тема'};
+theme(localStorage.theme?localStorage.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches);
+$('#theme').onclick=()=>{const d=document.documentElement.dataset.theme!='dark';localStorage.theme=d?'dark':'light';theme(d)};
+tab(['now','day','costs','skills'].includes(location.hash.slice(2))?location.hash.slice(2):'now');load();setInterval(load,5000);
+</script>
+</body></html>
