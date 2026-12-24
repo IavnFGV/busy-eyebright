@@ -38,12 +38,15 @@ KEEP = 7 * DAY          # older chats are not read
 SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
-FORMAT = 5              # of the cache
+FORMAT = 6              # of the cache
+WALK = 120              # all the folders of Codex are looked through no more often, a Linux answers slowly
 RENEW = 75              # the exit code of a board whose program has changed
 
 ASKS = re.compile(r"\b(жду (от )?(вас|тебя|ваш|тво)|жд[её]т (вас|тебя|вашего|твоего)|нуж(ен|на|но|ны) (от )?(ваш|тво|вас\b|тебя\b)"
                   r"|решение за (вами|тобой)|нужны (два|три|четыре) (ответа|решения))", re.I)
 SKILL_FILE = re.compile(r"skills[^\"\s]{0,60}?[\\/]+([\w-]+)[\\/]+SKILL\.md")
+CODEX_LINE = re.compile(rb'\{"timestamp":"([^"]+)",(?:"ordinal":\d+,)?"type":"(\w+)","payload":\{(?:"type":"(\w+)")?')
+CODEX_TALK = (b'"item":{"type":"UserMessage"', b'"item":{"type":"AgentMessage"')
 NOT_A_REPLY = ("<", "This session is being continued", "Caveat:")
 
 
@@ -98,6 +101,8 @@ class Chat:
     """One transcript, read further from where the last reading stopped."""
     FIELDS = ("offset", "title", "first", "owner", "entry", "home", "folders", "branch", "model", "seg", "skills", "user", "reply", "error", "tool", "last")
 
+    agent_name = "claude"
+
     def __init__(self, path, saved=None, counters=False):
         self.path, self.counters = path, counters       # counters: only the spending is wanted
         self.offset = 0
@@ -112,6 +117,19 @@ class Chat:
         for key in self.FIELDS:
             if saved and key in saved:
                 setattr(self, key, saved[key])
+
+    @property
+    def session(self):
+        return session_of(self.path)
+
+    @property
+    def helper(self):
+        return "subagents" in Path(self.path).parts
+
+    @property
+    def main(self):
+        """The session of the chat that pays for this one."""
+        return self.session
 
     def place(self):
         """The project folder: where the chat began, or where it worked most."""
@@ -132,14 +150,17 @@ class Chat:
                 if not line.endswith(b"\n"):
                     break
                 self.offset += len(line)
-                # The copies of requests are most of the file and say nothing new.
-                if not line.startswith((b'{"type":"api-request', b'{"type":"file-history')):
-                    if self.counters and b'"usage"' not in line and b'"session-owner"' not in line and b'"ai-title"' not in line:
-                        continue
-                    try:
+                try:
+                    if self.wanted(line):
                         self.line(json.loads(line))
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        pass
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+
+    def wanted(self, line):
+        # The copies of requests are most of the file and say nothing new.
+        if line.startswith((b'{"type":"api-request', b'{"type":"file-history')):
+            return False
+        return not self.counters or b'"usage"' in line or b'"session-owner"' in line or b'"ai-title"' in line
 
     def line(self, d):
         kind = d.get("type")
@@ -158,11 +179,14 @@ class Chat:
             if folder:
                 self.folders[folder] = self.folders.get(folder, 0) + 1
             self.branch = d.get("gitBranch") or self.branch
-            if self.seg and at - self.seg[-1][1] <= GAP:
-                self.seg[-1][1] = max(self.seg[-1][1], at)
-            else:
-                self.seg.append([at, at])
+            self.active(at)
             (self.person if kind == "user" else self.agent)(d, at)
+
+    def active(self, at):
+        if self.seg and at - self.seg[-1][1] <= GAP:
+            self.seg[-1][1] = max(self.seg[-1][1], at)
+        else:
+            self.seg.append([at, at])
 
     def spend(self, d):
         message, at = d["message"], seconds(d["timestamp"])
@@ -212,6 +236,189 @@ class Chat:
                 else:
                     for skill in SKILL_FILE.findall(json.dumps(given, ensure_ascii=False)):
                         self.skills.setdefault(skill, "read")
+
+
+class Codex(Chat):
+    """One log of Codex. The terminal, the app, the editor and `codex exec` write them alike; docs/codex.md tells how."""
+    FIELDS = (*Chat.FIELDS, "id", "parent", "forked", "source", "turn", "total", "records", "fast", "limit", "later")
+    agent_name = "codex"
+
+    def __init__(self, path, saved=None, counters=False):
+        self.id = Path(path).stem[-36:]
+        self.parent = None      # the chat that started this helper
+        self.forked = 0         # when the chat was made of a copy of another one
+        self.source = ""
+        self.turn = False       # a turn has begun and not ended
+        self.total = None       # the running sum of tokens: a line with the same sum is a repeat
+        self.records = False    # the log has a line for every request, the sums are not needed
+        self.fast = False
+        self.limit = None       # {at, windows: [[minutes, used percent, when it starts anew]]}
+        self.later = []         # questions asked without stopping the work
+        super().__init__(path, saved, counters)
+        self.owner = "codex"
+
+    @property
+    def session(self):
+        return self.id
+
+    @property
+    def helper(self):
+        """Started by a program or another agent, not by a person."""
+        return self.source in ("subagent", "exec", "mcp") or (self.entry or "").startswith("codex_exec")
+
+    @property
+    def main(self):
+        return self.parent or self.id
+
+    @property
+    def app(self):
+        """Where the person talks to it when that is not a terminal."""
+        entry = (self.entry or "").lower()
+        return None if entry.startswith(("codex-tui", "codex_cli")) else "codex-vscode" if "vscode" in entry else "codex-desktop" if "desktop" in entry else "codex-other"
+
+    def place(self):
+        last = re.split(r"[\\/]", (self.home or "").rstrip("\\/"))[-1]
+        return "new-chat" if re.fullmatch(r"new-chat(-\d+)?", last) else super().place()
+
+    def wanted(self, line):
+        """Most of a log is what the tools have printed: it is left out by the first words of the line."""
+        head = CODEX_LINE.match(line)
+        if not head:
+            return True
+        kind, inner = head[2], head[3]
+        if kind == b"response_item":
+            self.seen(seconds(head[1].decode()))
+            if self.counters:
+                return False
+            if inner in (b"function_call", b"custom_tool_call"):
+                return b"request_user_input" in line or b"SKILL.md" in line
+            return bool(self.tool) and inner in (b"function_call_output", b"custom_tool_call_output")
+        if kind == b"event_msg":
+            if inner == b"item_completed":
+                self.seen(seconds(head[1].decode()))
+                return any(word in line[:600] for word in (CODEX_TALK[:1] if self.counters and not self.first else () if self.counters else CODEX_TALK))
+            return inner in (b"token_count", b"task_started", b"task_complete", b"turn_aborted", b"thread_settings_applied")
+        return kind in (b"session_meta", b"turn_context", b"token_usage_record")
+
+    def copied(self, at):
+        """A helper may begin with the history of its parent, written anew in the first moment."""
+        return at <= self.forked
+
+    def seen(self, at):
+        if not self.copied(at):
+            self.last = max(self.last, at)
+            self.active(at)
+
+    def line(self, d):
+        kind, p, at = d["type"], d["payload"], seconds(d["timestamp"])
+        if kind == "session_meta":
+            return self.meta(p, at)
+        if kind == "turn_context":
+            self.model = p.get("model") or self.model
+            self.home = (p.get("cwd") or self.home or "").replace("\\\\?\\", "", 1)
+            return
+        if kind == "token_usage_record":
+            self.records, self.total = True, p.get("thread_token_usage")
+            return self.request(at, p["response_id"], p["usage"], p.get("model"))
+        inner = p.get("type")
+        if inner == "thread_settings_applied":
+            self.fast = p["thread_settings"].get("service_tier") in ("fast", "priority")
+            return
+        self.seen(at)
+        if inner == "token_count":
+            self.count(p, at)
+        elif inner == "item_completed" and p["item"]["type"] == "UserMessage":
+            text = "\n".join(x.get("text") or "" for x in p["item"].get("content") or []).strip()
+            self.first = self.first or short(text, 70) or None
+            if not self.copied(at):
+                self.user, self.later = at, []
+        elif self.copied(at):
+            return
+        elif inner == "item_completed" and p["item"]["type"] == "AgentMessage":
+            text = "\n".join(x.get("text") or "" for x in p["item"].get("content") or []).strip()
+            if text:
+                self.reply = {"at": at, "id": p.get("turn_id"), "text": text[-6000:]}
+        elif inner == "task_started":
+            self.turn, self.user, self.error, self.tool = True, at, None, None
+        elif inner in ("task_complete", "turn_aborted"):
+            self.turn, self.tool = False, None
+            error = p.get("error")
+            if error:
+                self.error = "Кончился лимит Codex" if error.get("codex_error_info") == "usage_limit_exceeded" else short(error.get("message") or "Codex остановился из-за ошибки")
+            elif p.get("last_agent_message"):
+                self.reply = {"at": at, "id": p.get("turn_id"), "text": p["last_agent_message"][-6000:]}
+        elif inner in ("function_call", "custom_tool_call"):
+            self.call(p)
+        elif self.tool and p.get("call_id") == self.tool.get("call"):
+            self.tool = None
+
+    def meta(self, p, at):
+        source = p.get("source")
+        if isinstance(source, dict):
+            spawn = source.get("subagent")
+            spawn = spawn.get("thread_spawn") if isinstance(spawn, dict) else None
+            self.parent, self.source = (spawn or {}).get("parent_thread_id"), "subagent"
+        else:
+            self.source = source or ""
+        self.entry, self.home = p.get("originator") or "", (p.get("cwd") or "").replace("\\\\?\\", "", 1)
+        self.branch = (p.get("git") or {}).get("branch")
+        if p.get("forked_from_id") and not p.get("history_base"):       # with a base the history is not copied but named
+            self.forked = at + 1
+
+    def call(self, p):
+        given = p.get("arguments") or p.get("input") or ""
+        if "request_user_input" in (p.get("name") or ""):
+            asked = [q.get("question") or q.get("title") for q in json.loads(given).get("questions") or []]
+            if p["name"].endswith("_async"):
+                self.later = [q for q in asked if q] or self.later
+            elif any(asked):
+                self.tool = {"name": p["name"], "q": [q for q in asked if q], "call": p.get("call_id")}
+        else:
+            for skill in SKILL_FILE.findall(given):
+                self.skills.setdefault(skill, "read")
+
+    def count(self, p, at):
+        info, limits = p.get("info") or {}, p.get("rate_limits") or {}
+        windows = [[w["window_minutes"], w["used_percent"], w.get("resets_at")] for w in (limits.get("primary"), limits.get("secondary")) if w and w.get("window_minutes")]
+        if windows and limits.get("limit_id") in (None, "codex") and not self.copied(at):
+            self.limit = {"at": at, "windows": windows}
+        # Older logs have only the running sum, and repeat it. The growth is named beside it.
+        total = info.get("total_token_usage")
+        if total and total != self.total and not self.records:
+            self.request(at, f"{self.id}|{json.dumps(total, sort_keys=True)}", info["last_token_usage"], None)
+            self.total = total
+
+    def request(self, at, name, use, model):
+        read, write = use.get("cached_input_tokens") or 0, use.get("cache_write_input_tokens") or 0
+        row = [at, model or self.model or "", max(0, (use.get("input_tokens") or 0) - read - write), write, 0, read, use.get("output_tokens") or 0, self.fast, "codex"]
+        if sum(row[2:7]) and not self.copied(at):
+            self.spent["codex|" + name] = row
+
+
+def kind_of(path):
+    return Codex if Path(path).name.startswith("rollout-") else Chat
+
+
+def codex_state(chat, live, now):
+    """As state(), by the marks that are in the logs of Codex. A turn that was stopped by the person is not a trouble."""
+    reply = chat.reply or {"at": 0, "id": "", "text": ""}
+    if chat.turn and now - chat.last > SILENT and not (chat.tool and live):
+        return "stuck", {"note": "Начал работу, но давно ничего не пишет", "at": chat.last}
+    if chat.tool:
+        return "ask", {"q": chat.tool["q"], "at": chat.last}
+    if chat.error:
+        return "stuck", {"note": chat.error, "at": chat.last}
+    if chat.turn:
+        return "now", {"note": short(reply["text"]) if reply["at"] >= chat.user else "Читает ваше сообщение", "at": chat.last}
+    if chat.later:
+        return "ask", {"q": chat.later[-4:], "at": chat.last}
+    if reply["at"] > chat.user:
+        q = questions(reply["text"])
+        if q:
+            return "ask", {"q": q, "at": reply["at"]}
+        if now - chat.last < DAY:
+            return "ok", {"note": short(re.split(r"\n\s*\n", reply["text"])[0]), "at": chat.last}
+    return None
 
 
 def state(chat, live, now):
@@ -292,18 +499,18 @@ class Place:
     def folder_of(self, email):
         return next((f for _, f in self.settings()[1:] if f.name == email), None)
 
-    def claude(self, args, cwd, config, window):
-        """What to start so that claude runs here: the arguments and the options of Popen."""
+    def claude(self, args, cwd, config, window, program="claude"):
+        """What to start so that claude or codex runs here: the arguments and the options of Popen."""
         # The board may itself be started by a chat: its variables would make the new chat a part of that one.
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE")}
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE") and (not k.upper().startswith("CODEX_") or k.upper() == "CODEX_HOME")}
         if self.proc:
-            script = 'command claude "$@"; exec bash' if window else 'exec claude "$@"'
+            script = f'command {program} "$@"; exec bash' if window else f'exec {program} "$@"'
             start = ["wsl.exe", "-d", self.name, "-u", self.home.name, "--cd", cwd or "~", "-e", "env",
-                     *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "bash", "-lic", script, "claude", *args]
+                     *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "bash", "-lic", script, program, *args]
             return start, {"env": env}
         if config:
             env["CLAUDE_CONFIG_DIR"] = config
-        return [*(["cmd.exe", "/k"] if window else []), "claude", *args], {"env": env, "cwd": cwd or str(self.home)}
+        return [*(["cmd.exe", "/k"] if window else []), program, *args], {"env": env, "cwd": cwd or str(self.home)}
 
     def live(self):
         found = {}
@@ -336,6 +543,54 @@ class Place:
                 found += [str(f) for f in helpers.rglob("*.jsonl") if f.stat().st_mtime >= since]
         return found
 
+    def codex_logs(self, since, known, full):
+        """Logs of Codex written lately. They lie by the day a chat began, and an old chat may go on: once in a while all are looked at,
+        in between only the fresh ones and the folders of the last days."""
+        root = self.home / ".codex" / "sessions"
+        if full:
+            files = root.glob("*/*/*/rollout-*.jsonl")
+        else:
+            days = [root / time.strftime("%Y/%m/%d", time.localtime(time.time() + shift)) for shift in (-DAY, 0, DAY)]
+            files = {*map(Path, known), *(f for day in days for f in day.glob("rollout-*.jsonl"))}
+        found = []
+        for file in files:
+            try:
+                at = file.stat().st_mtime
+            except OSError:
+                continue
+            if at >= since:
+                found.append((at, str(file)))
+        return [path for _, path in sorted(found, reverse=True)]
+
+    def codex_titles(self):
+        """Names of the chats: the last line about a chat is right."""
+        found = {}
+        try:
+            for line in (self.home / ".codex" / "session_index.jsonl").read_text(encoding="utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                    found[row["id"]] = row["thread_name"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+        except OSError:
+            pass
+        return found
+
+    def codex_open(self, session):
+        """Codex holds a lock on a chat it has open. True is certain, False only says that no lock is seen."""
+        file = self.home / ".codex" / "thread-writer-locks" / f"{session}.lock"
+        if self.proc:
+            return False        # the locks of a Linux are not seen from Windows
+        try:
+            if WIN:
+                file.read_bytes()
+                return False
+            return any(line.split()[5].endswith(f":{file.stat().st_ino}") for line in Path("/proc/locks").read_text().splitlines() if "->" not in line)
+        except PermissionError:
+            return WIN
+        except (OSError, IndexError):
+            return False
+
 
 def linux_places():
     """Only Linux systems that already run: looking into a stopped one would start it."""
@@ -349,7 +604,7 @@ def linux_places():
     for name in out.decode("utf-16-le", "ignore").replace("\0", "").split():
         root = f"\\\\wsl.localhost\\{name}"
         for home in Path(root + "\\home").glob("*"):
-            if (home / ".claude").is_dir():
+            if (home / ".claude").is_dir() or (home / ".codex").is_dir():
                 places.append(Place(name, home, root + "\\proc"))
     return places
 
@@ -361,6 +616,7 @@ class Board:
         self.marks = mark.store()
         self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
         self.places, self.opened = {}, {}
+        self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.popen, self.run = subprocess.Popen, subprocess.run
         self.data = {"ready": False}
         folder = Path(folder or Path.home() / ".claude" / "support-kit")
@@ -373,7 +629,7 @@ class Board:
             if saved.get("format") == FORMAT and not self.ledger.new:
                 self.names = saved["names"]
                 for path, (place, chat) in saved["chats"].items():
-                    self.chats[path], self.where[path] = Chat(path, chat), place
+                    self.chats[path], self.where[path] = kind_of(path)(path, chat), place
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
@@ -388,8 +644,8 @@ class Board:
                 self.lives.update(place.live())
                 for key, item in mark.read(mark.store(place.home)).items():
                     self.items[key] = {**item, "place": place.name}
-                for path in place.transcripts(now - KEEP):
-                    chat = self.chats.get(path) or Chat(path)
+                for path in [*place.transcripts(now - KEEP), *self.codex(place, now)]:
+                    chat = self.chats.get(path) or kind_of(path)(path)
                     chat.update()
                     self.chats[path], self.where[path] = chat, place.name
             except OSError:
@@ -401,45 +657,66 @@ class Board:
             self.data = self.build(now)
         self.keep()
 
+    def codex(self, place, now):
+        known = [p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "codex"]
+        full = now - self.walked.get(place.name, 0) > WALK
+        found = place.codex_logs(now - KEEP, known, full)
+        if full:
+            self.walked[place.name] = now
+        self.codex_names.update(place.codex_titles())
+        for path in set(known) - set(found) if found else ():       # put into the archive or deleted; nothing at all is a Linux that has stopped
+            del self.chats[path], self.where[path]
+        return found
+
     def count(self, chats):
         """Put the requests that were just read into the database."""
-        mains = {Path(p).stem: c for p, c in chats.items() if "subagents" not in Path(p).parts}
+        mains = {c.session: c for c in chats.values() if c.main == c.session and (c.agent_name == "codex" or not c.helper)}
+        above = {c.id: c.parent for c in chats.values() if c.agent_name == "codex" and c.parent}
         rows, known = [], []
-        for path, chat in chats.items():
-            session = session_of(path)
+        for chat in chats.values():
+            session = chat.main
+            for _ in range(9):          # a helper of a helper belongs to the chat of the person
+                session = above.get(session, session)
             main = mains.get(session)
-            if path.endswith(f"{session}.jsonl"):
-                known.append((session, chat.place(), chat.title or chat.first))
+            if main is chat:
+                known.append((session, chat.place(), self.codex_names.get(session) or chat.title or chat.first, chat.agent_name))
             for name, row in chat.spent.items():
-                rows.append((name, session, "subagents" in Path(path).parts, [*row[:-1], row[-1] or (main or chat).owner]))
+                rows.append((name, session, chat.helper, [*row[:-1], row[-1] or (main or chat).owner]))
             chat.spent = {}
         # A branched chat repeats the requests of the first one: they belong to the older, and it is the one that began earlier.
         began = {}
         for _, session, _, row in rows:
             began[session] = min(began.get(session, row[0]), row[0])
         self.ledger.add(sorted(rows, key=lambda r: (began[r[1]], r[1])))
-        self.ledger.know(known, self.names)
+        self.ledger.know(known, {**self.names, "codex": "Codex"})
 
     def fill(self):
         """Once for every place: count the logs that are too old for the board."""
         for place in list(self.places.values()):
-            if self.ledger.meta("filled " + place.name):
-                continue
-            self.filling = True
-            try:
-                files = [str(f) for _, folder in place.settings() for name in ("projects", "projects-own") for f in (folder / name).glob("*/**/*.jsonl")]
-                groups = {}
-                for file in files:
-                    groups.setdefault(session_of(file), []).append(file)
-                for group in groups.values():
-                    chats = {file: Chat(file, counters=True) for file in group}
-                    for chat in chats.values():
-                        chat.update()
-                    self.count(chats)
-                self.ledger.meta("filled " + place.name, spending.today())
-            except OSError:
-                pass            # a Linux may stop at any moment, the next start goes on
-            self.filling = False
+            for done, groups in (("filled " + place.name, self.old_claude), ("filled codex " + place.name, self.old_codex)):
+                if self.ledger.meta(done):
+                    continue
+                self.filling = True
+                try:
+                    for group in groups(place):
+                        chats = {file: kind_of(file)(file, counters=True) for file in group}
+                        for chat in chats.values():
+                            chat.update()
+                        self.count(chats)
+                    self.ledger.meta(done, spending.today())
+                except OSError:
+                    pass            # a Linux may stop at any moment, the next start goes on
+                self.filling = False
+
+    def old_claude(self, place):
+        groups = {}
+        for file in [str(f) for _, folder in place.settings() for name in ("projects", "projects-own") for f in (folder / name).glob("*/**/*.jsonl")]:
+            groups.setdefault(session_of(file), []).append(file)
+        return groups.values()
+
+    def old_codex(self, place):
+        """All at once: a helper lies beside its chat, not under it."""
+        return [[str(f) for name in ("sessions", "archived_sessions") for f in (place.home / ".codex" / name).glob("**/rollout-*.jsonl")]]
 
     def care(self):
         """The slow work beside the board: the old logs and the prices of the day."""
@@ -449,9 +726,9 @@ class Board:
 
     def report(self, query):
         days, by = int(query.get("days", 7)), query.get("by", "project")
-        if not 0 <= days <= 3660 or by not in ("project", "account", "model"):
+        if not 0 <= days <= 3660 or by not in ("project", "account", "model", "agent"):
             raise ValueError("wrong request")
-        return {**self.ledger.report(days, by, query.get("account"), query.get("project"), self.project), "filling": self.filling}
+        return {**self.ledger.report(days, by, query.get("account"), query.get("project"), self.project, agent=query.get("agent")), "filling": self.filling}
 
     def keep(self):
         if time.time() - self.saved < SAVE:
@@ -471,30 +748,32 @@ class Board:
             names = json.loads(self.titles.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             names = {}
-        return names.get(folder) or folder or "Общие чаты"
+        return names.get(folder) or ("Без проекта" if folder == "new-chat" else folder) or "Общие чаты"
 
     def build(self, now):
         cards, days, skills = [], {}, []
         about = {}
-        spent = self.ledger.of_chats({session_of(p) for p in self.chats})
+        spent = self.ledger.of_chats({c.main for c in self.chats.values()})
         for path, chat in self.chats.items():
-            if "subagents" in Path(path).parts:
+            if chat.helper:
                 continue
-            key, live = Path(path).stem, self.lives.get(Path(path).stem)
+            key, codex = chat.session, chat.agent_name == "codex"
+            place = self.places.get(self.where[path])
+            live = ({"status": "open", "app": chat.app} if place and place.codex_open(key) else None) if codex else self.lives.get(key)
             if (chat.entry or "").startswith("sdk") and not live or not chat.last:
                 continue        # started by a program, not by a person
             email = self.names.get(chat.owner)
-            info = {"session": key, "project": self.project(chat.place()), "account": email and email.split("@")[0], "email": email,
-                    "title": chat.title or (live or {}).get("name") or chat.first or "Чат без названия", "model": chat.model, "place": self.where[path], "cwd": chat.home,
+            info = {"session": key, "agent": chat.agent_name, "project": self.project(chat.place()), "account": email and email.split("@")[0], "email": email,
+                    "title": self.codex_names.get(key) or chat.title or (live or {}).get("name") or chat.first or "Чат без названия", "model": chat.model, "place": self.where[path], "cwd": chat.home,
                     "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
-                    "job": (live or {}).get("job"), "app": (live or {}).get("app"), "config": self.config(self.where[path], email, live)}
+                    "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": None if codex else self.config(self.where[path], email, live)}
             about[key] = info
             day = days.setdefault(info["project"], [])
             day += [s for s in chat.seg if s[1] > now - DAY]
             if chat.last > now - DAY:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
-            found = state(chat, live and live["status"], now)
+            found = codex_state(chat, bool(live), now) if codex else state(chat, live and live["status"], now)
             if not found:
                 continue
             column, words = found
@@ -519,7 +798,9 @@ class Board:
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
         cards.sort(key=lambda c: -c.get("at", 0))
-        return {"ready": True, "now": now, "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        limits = [(c.limit["at"], self.where[p], c.limit["windows"]) for p, c in self.chats.items() if c.agent_name == "codex" and c.limit]
+        limit = dict(zip(("at", "place", "windows"), max(limits))) if limits else None
+        return {"ready": True, "now": now, "limit": limit, "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def config(self, name, email, live):
         place = self.places.get(name)
@@ -527,11 +808,15 @@ class Board:
 
     def find(self, session):
         """Where a chat lives and whether it runs at this very moment."""
-        path = next((p for p in self.chats if Path(p).stem == session and "subagents" not in Path(p).parts), None)
+        path = next((p for p, c in self.chats.items() if c.session == session and not c.helper), None)
         place = self.places.get(self.where.get(path))
         if not place or not re.fullmatch(r"[0-9a-f-]{36}", session):
             raise ValueError("Доска не видит этот чат. Возможно, Linux сейчас выключен.")
-        chat, live = self.chats[path], place.live().get(session)
+        chat = self.chats[path]
+        if chat.agent_name == "codex":
+            chat.update()
+            return place, chat, {"job": None} if place.codex_open(session) or chat.turn and time.time() - chat.last < SILENT else None, None
+        live = place.live().get(session)
         return place, chat, live, self.config(place.name, self.names.get(chat.owner), live)
 
     def open(self, session):
@@ -541,12 +826,18 @@ class Board:
             raise ValueError("Здесь доска не умеет открывать окна. Скопируйте команду.")
         if live and not live["job"]:
             raise ValueError("Этот чат уже открыт в другом окне. Отвечайте там.")
+        codex = chat.agent_name == "codex"
+        if codex and chat.app:
+            raise ValueError("Этот чат начат не в терминале. Откройте его там, где начали.")
         if not live and time.time() - self.opened.get(session, 0) < 20:
             raise ValueError("Чат уже открывается.")
         if not place.proc and chat.home and not os.path.isdir(chat.home):
             raise ValueError(f"Папки {chat.home} больше нет.")
         self.opened[session] = time.time()
-        args, options = place.claude(["attach", live["job"]] if live else ["--resume", session], chat.home, config, True)
+        if codex:
+            args, options = place.claude(["resume", session], chat.home, None, True, "codex")
+        else:
+            args, options = place.claude(["attach", live["job"]] if live else ["--resume", session], chat.home, config, True)
         self.popen(args, creationflags=0x10, **options)      # a new console window
 
     def stop(self, session):
@@ -646,7 +937,7 @@ def handler(board, port):
             except (ValueError, KeyError, TypeError) as error:
                 return self.send(400, {"ok": False, "error": str(error)})
             except (OSError, subprocess.SubprocessError) as error:
-                return self.send(500, {"ok": False, "error": f"Не получилось запустить Claude: {error}"})
+                return self.send(500, {"ok": False, "error": f"Не получилось запустить чат: {error}"})
             self.send(200, {"ok": True})
 
     return Handler

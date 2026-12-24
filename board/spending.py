@@ -1,7 +1,7 @@
-"""What Claude Code spends, counted by the prices of the API: the prices with their history, and a small database of requests.
+"""What Claude Code and Codex spend, counted by the prices of the API: the prices with their history, and a small database of requests.
 
 Only counters, times, names of models and titles of chats are kept, so the sums stay when Claude Code deletes its old logs.
-The prices come with the kit; changes are found once a day on the official page. Python 3.8+, no packages.
+The prices come with the kit; changes are found once a day on the official pages. Python 3.8+, no packages.
 """
 import hashlib
 import json
@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
-PAGE = "https://platform.claude.com/docs/en/about-claude/pricing.md"
+PAGES = {"Claude": "https://platform.claude.com/docs/en/about-claude/pricing.md", "OpenAI": "https://developers.openai.com/api/docs/pricing.md"}
 SHIPPED = Path(__file__).resolve().parent / "prices.json"
 ALWAYS = "0001-01-01"           # the price was there before the first check
 FEWEST, WILDEST = 3, 10         # a page that has become something else must not spoil the sums
@@ -55,17 +55,55 @@ def parse(page):
     return list(found.values())
 
 
+def parse_openai(page):
+    """The tables "Standard" and "Fast": | gpt-6.2-sol | $2.00 | $10.00 | ... |, and the row of the category Codex. A dash is no price."""
+    found, names, section = {}, [], ""
+    for line in page.split("\n"):
+        line = line.strip()
+        if line.startswith("### "):
+            section = line[4:].split()[0]
+        if len(line) < 3 or line[0] != "|" or line[-1] != "|":
+            names = []
+            continue
+        cells = [c.strip() for c in line[1:-1].split("|")]
+        if "Model" in cells:
+            names = [c.lower() for c in cells]
+            continue
+        row = dict(zip(names, cells))
+        codex = row.get("category") == "Codex"
+        if not row.get("model") or not (codex or section in ("Standard", "Fast") and "category" not in row):
+            continue
+
+        def rates(kind):
+            numbers = [re.search(r"\$(\d+(?:\.\d+)?)", row.get(kind + c, "")) for c in ("input", "30m write", "12h write", "cached input", "output")]
+            return {k: n and float(n[1]) for k, n in zip(RATES, numbers)}
+        model = row["model"].split("(")[0].strip()
+        usual, long = (rates("short context "), rates("long context ")) if "short context input" in row else (rates(""), {"Input": None})
+        if any(usual[k] is None for k in ("Input", "Read", "Output")):
+            continue
+        if model in found:
+            times = usual["Input"] / found[model]["Usual"]["Input"]
+            if round(times, 2) != 2 and (codex or section == "Fast"):
+                found[model]["Fast"] = round(times, 2)
+        elif codex or section == "Standard":
+            found[model] = {"Model": model, "From": ALWAYS, "Usual": usual, "Limit": 272000 if long["Input"] else 0, "Long": long if long["Input"] else None}
+    return list(found.values())
+
+
+READ = {"Claude": parse, "OpenAI": parse_openai}
+
+
 class Prices:
     """Dollars for a million tokens. What was spent before a change stays counted by the old price."""
 
     def __init__(self, own, shipped=SHIPPED):
-        self.path, self.own, self.checked, self.tried = Path(own), [], "", 0
+        self.path, self.own, self.tried = Path(own), [], {}
         first = json.loads(Path(shipped).read_text(encoding="utf-8"))
-        self.first, self.checked = first["Prices"], first["Checked"]["Claude"]
+        self.first, self.checked = first["Prices"], dict(first["Checked"])
         try:
             kept = json.loads(self.path.read_text(encoding="utf-8"))
-            self.own, self.checked = kept["Prices"], max(self.checked, kept["Checked"]["Claude"])
-        except (OSError, ValueError, KeyError, TypeError):
+            self.own, self.checked = kept["Prices"], {who: max(day, kept["Checked"].get(who, "")) for who, day in self.checked.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass                # the next check finds them again
         self.index()
 
@@ -87,12 +125,15 @@ class Prices:
         day = datetime.fromtimestamp(at).strftime("%Y-%m-%d")
         price = known[max((d for d in known if d <= day), default=min(known))]
         rates = price["Long"] if price["Long"] and given + write + hour + read > price["Limit"] else price["Usual"]
-        # The fast mode costs twice as much, the cache too.
-        return sum(n * rates[k] for n, k in zip((given, write, hour, read, out), RATES)) / 1e6 * (2 if fast else 1)
+        used = [(n, rates[k]) for n, k in zip((given, write, hour, read, out), RATES) if n]
+        if any(rate is None for _, rate in used):
+            return None
+        # The fast mode costs twice as much, the cache too; a few models have their own number.
+        return sum(n * rate for n, rate in used) / 1e6 * (price.get("Fast", 2) if fast else 1)
 
-    def learn(self, page, day):
+    def learn(self, page, day, who="Claude"):
         """Take in a page. The list of new prices, None when the page could not be understood."""
-        found = parse(page)
+        found = READ[who](page)
         if len(found) < FEWEST:
             return None
         news = []
@@ -101,30 +142,33 @@ class Prices:
             last = known and known[max(known)]
             if last and {**last, "From": ""} == {**price, "From": ""}:
                 continue
-            if last and any(not last["Usual"][k] / WILDEST <= price["Usual"][k] <= last["Usual"][k] * WILDEST for k in RATES):
+            if last and any(last["Usual"][k] and price["Usual"][k] and not last["Usual"][k] / WILDEST <= price["Usual"][k] <= last["Usual"][k] * WILDEST for k in RATES):
                 continue
             news.append({**price, "From": day if last else ALWAYS})
         fresh = {(p["Model"], p["From"]) for p in news}
         self.own = [p for p in self.own if (p["Model"], p["From"]) not in fresh] + news
-        self.checked = day
+        self.checked = {**self.checked, who: day}
         self.index()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps({"Checked": {"Claude": day}, "Prices": self.own}, indent=1), encoding="utf-8")
+        new.write_text(json.dumps({"Checked": self.checked, "Prices": self.own}, indent=1), encoding="utf-8")
         os.replace(new, self.path)
         return news
 
     def due(self):
-        return self.checked < today() and time.time() - self.tried > TRY_AGAIN
+        return [who for who, day in self.checked.items() if day < today() and time.time() - self.tried.get(who, 0) > TRY_AGAIN]
 
     def check(self):
-        self.tried = time.time()
-        try:
-            request = urllib.request.Request(PAGE, headers={"User-Agent": "claude-board"})
-            with urllib.request.urlopen(request, timeout=20) as answer:
-                return self.learn(answer.read(3_000_000).decode("utf-8", "replace"), today())
-        except (OSError, ValueError):
-            return None
+        news = []
+        for who in self.due():
+            self.tried[who] = time.time()
+            try:
+                request = urllib.request.Request(PAGES[who], headers={"User-Agent": "claude-board"})
+                with urllib.request.urlopen(request, timeout=20) as answer:
+                    news += self.learn(answer.read(3_000_000).decode("utf-8", "replace"), today(), who) or []
+            except (OSError, ValueError):
+                continue
+        return news
 
     def table(self, used):
         """The prices of today of the models in use, and every change that has been found."""
@@ -138,7 +182,7 @@ class Prices:
         for model, known in self.models.items():
             days = sorted(known)
             changes += [{"model": model, "day": b, "before": known[a]["Usual"], "after": known[b]["Usual"]} for a, b in zip(days, days[1:])]
-        return {"checked": self.checked, "rows": list(rows.values()), "changes": sorted(changes, key=lambda c: c["day"], reverse=True)}
+        return {"checked": min(self.checked.values()), "rows": list(rows.values()), "changes": sorted(changes, key=lambda c: c["day"], reverse=True)}
 
 
 class Ledger:
@@ -154,6 +198,7 @@ class Ledger:
             CREATE INDEX IF NOT EXISTS spent_at ON spent(at);
             CREATE INDEX IF NOT EXISTS spent_session ON spent(session);
             CREATE TABLE IF NOT EXISTS chat(session TEXT PRIMARY KEY, project TEXT, title TEXT);
+            CREATE TABLE IF NOT EXISTS source(session TEXT PRIMARY KEY, agent TEXT);
             CREATE TABLE IF NOT EXISTS account(id TEXT PRIMARY KEY, email TEXT);
             CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value TEXT);""")
         self.new = self.meta("made") is None        # the logs have to be read from their beginning
@@ -188,9 +233,11 @@ class Ledger:
                                  for name, session, helper, row in rows))
 
     def know(self, chats, accounts):
+        """chats: (session, project, title, agent). The agents have a table of their own, so an older board can still open the file."""
         with self.lock, self.db:
             self.db.executemany("""INSERT INTO chat VALUES(?,?,?) ON CONFLICT(session) DO UPDATE SET project=excluded.project, title=COALESCE(excluded.title,title)
-                WHERE project IS NOT excluded.project OR (excluded.title IS NOT NULL AND title IS NOT excluded.title)""", chats)
+                WHERE project IS NOT excluded.project OR (excluded.title IS NOT NULL AND title IS NOT excluded.title)""", [c[:3] for c in chats])
+            self.db.executemany("INSERT OR IGNORE INTO source VALUES(?,?)", [(c[0], c[3]) for c in chats if c[3] != "claude"])
             self.db.executemany("INSERT OR REPLACE INTO account VALUES(?,?)", accounts.items())
 
     def of_chats(self, sessions):
@@ -199,7 +246,7 @@ class Ledger:
             return {s: [d or 0, t] for s, d, t in self.db.execute(
                 f"SELECT session,SUM(dollars),SUM(input+write+hour+read+output) FROM spent WHERE session IN ({','.join('?' * len(sessions))}) GROUP BY session", list(sessions))}
 
-    def report(self, days, by="project", account=None, project=None, label=lambda folder: folder, now=None):
+    def report(self, days, by="project", account=None, project=None, label=lambda folder: folder, now=None, agent=None):
         """Everything the page shows for a period. days: 1 is the last 24 hours, 0 is all the time."""
         now = now or time.time()
         midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -207,10 +254,11 @@ class Ledger:
             first = self.db.execute("SELECT MIN(at) FROM spent").fetchone()[0] or now
             since = now - 86400 if days == 1 else (midnight - timedelta(days=days - 1)).timestamp() if days else first
             unit = "hour" if days == 1 else "day" if now - max(since, first if not days else 0) < 125 * 86400 else "month"
-            columns = {"project": "COALESCE(chat.project,'')", "account": "COALESCE(account.email,'')", "model": "spent.model"}
-            source = " FROM spent LEFT JOIN chat USING(session) LEFT JOIN account ON account.id=spent.account WHERE at>=? AND at<?"
+            columns = {"project": "COALESCE(chat.project,'')", "account": "COALESCE(account.email,'')", "model": "spent.model", "agent": "COALESCE(source.agent,'claude')"}
+            tables = " FROM spent LEFT JOIN chat USING(session) LEFT JOIN source USING(session) LEFT JOIN account ON account.id=spent.account"
+            source = tables + " WHERE at>=? AND at<?"
             chosen = []
-            for name, value in (("account", account), ("project", project)):
+            for name, value in (("account", account), ("project", project), ("agent", agent)):
                 if value is not None:
                     source += f" AND {columns[name]}=?"
                     chosen.append(value)
@@ -219,7 +267,7 @@ class Ledger:
             def ask(what, tail="", start=since, end=now + 60):
                 return self.db.execute(f"SELECT {what}{source}{tail}", (start, end, *chosen)).fetchall()
 
-            name = {"project": label, "account": lambda e: e.split("@")[0] or "Неизвестно", "model": lambda m: m}
+            name = {"project": label, "account": lambda e: e.split("@")[0] or "Неизвестно", "model": lambda m: m, "agent": lambda a: a.capitalize()}
             dollars, count, cached, helpers = (x or 0 for x in ask(f"SUM(dollars),{tokens},SUM(read),SUM(CASE WHEN helper THEN dollars END)")[0])
             result = {"days": days, "unit": unit, "first": first, "now": now, "dollars": dollars, "tokens": count, "cached": cached, "helpers": helpers, "before": None}
             if days and since - (now - since) >= first:
@@ -230,7 +278,7 @@ class Ledger:
                               ask(f"spent.session,chat.title,chat.project,SUM(dollars),{tokens}", " GROUP BY spent.session ORDER BY 4 DESC LIMIT 15")]
             result["unpriced"] = [m for m, in ask("DISTINCT spent.model", " AND dollars IS NULL")]
             # The colour belongs to the name: its place among all the time, whatever is chosen now.
-            order = [k for k, in self.db.execute(f"SELECT {columns[by]} FROM spent LEFT JOIN chat USING(session) LEFT JOIN account ON account.id=spent.account GROUP BY 1 ORDER BY SUM(dollars) DESC")]
+            order = [k for k, in self.db.execute(f"SELECT {columns[by]}{tables} GROUP BY 1 ORDER BY SUM(dollars) DESC")]
             form = {"hour": "%Y-%m-%dT%H", "day": "%Y-%m-%d", "month": "%Y-%m"}[unit]
             points, step = [], datetime.fromtimestamp(since)
             while step.timestamp() <= now:
@@ -247,6 +295,7 @@ class Ledger:
                     line["values"][place[point]] += d or 0
             result["points"], result["series"] = points, [series[c] for c in sorted(series)]
             result["accounts"] = [[e, name["account"](e)] for e, in self.db.execute("SELECT DISTINCT COALESCE(account.email,'') FROM spent LEFT JOIN account ON account.id=spent.account ORDER BY 1")]
+            result["agents"] = [[a, a.capitalize()] for a, in self.db.execute(f"SELECT DISTINCT {columns['agent']}{tables} ORDER BY 1")]
             result["projects"] = sorted(([p, label(p)] for p, in self.db.execute("SELECT DISTINCT COALESCE(chat.project,'') FROM spent LEFT JOIN chat USING(session)")), key=lambda x: x[1].lower())
             result["prices"] = self.prices.table([m for m, in self.db.execute("SELECT DISTINCT model FROM spent ORDER BY model")])
             return result
