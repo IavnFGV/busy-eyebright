@@ -259,6 +259,13 @@ class Case(unittest.TestCase):
         self.assertTrue(self.board.move("m2", "ok"))
         self.assertEqual(self.cards()["Потом"]["col"], "ok")
 
+    def test_strange_marks_do_not_stop_the_board(self):
+        with open(self.board.marks, "a", encoding="utf-8") as out:
+            out.write('{"id":"x1","at":1,"title":"No column"}\n{"id":"x2","col":"later","at":1}\n{"id":"x3","col":"later","at":"soon","title":"T"}\n[1]\nnot json\n')
+        mark.write(self.board.marks, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Да?"]})
+        self.assertEqual(list(self.cards()), ["Макет"])
+        self.assertEqual([w["id"] for w in self.board.state()["waits"]], ["m1"])
+
     def test_data_folder(self):
         folder = self.home / "other board"
         remote = self.home / "remote"

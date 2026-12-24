@@ -24,13 +24,14 @@ internal sealed class BoardWindow : Window
     internal BoardWindow(App app)
     {
         this.app = app;
-        (Width, Height, MinWidth, MinHeight) = (Math.Min(1240, SystemParameters.WorkArea.Width * .92), Math.Min(820, SystemParameters.WorkArea.Height * .92), 640, 460);
+        (Width, Height, MinWidth, MinHeight) = (Math.Min(1240, SystemParameters.WorkArea.Width * .92), Math.Min(820, SystemParameters.WorkArea.Height * .92), 760, 460);
         (WindowStartupLocation, UseLayoutRounding) = (WindowStartupLocation.CenterScreen, true);
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
         SetResourceReference(FontFamilyProperty, "TextFont");
         SetResourceReference(FontSizeProperty, "TextSize");
         WindowFrame.Follow(this);
+        if (!app.Still) Place();
 
         var sign = new FlowerSign { Width = 34, Height = 34, BloomOnHover = true, Stage = app.Eyes.Window, Margin = new Thickness(0, 0, 12, 0) };
         DockPanel.SetDock(sign, Dock.Left);
@@ -80,6 +81,29 @@ internal sealed class BoardWindow : Window
 
     internal PageView Page => page;
 
+    private void Place()
+    {
+        if (app.Settings.BoardPlace is [var left, var top, var width, var height] && Seen(new Rect(left, top, Math.Max(width, MinWidth), Math.Max(height, MinHeight))) is { } at)
+            (WindowStartupLocation, Left, Top, Width, Height) = (WindowStartupLocation.Manual, at.Left, at.Top, at.Width, at.Height);
+        // After the window has its place, or it would cover another screen.
+        if (app.Settings.BoardMaximized) SourceInitialized += (_, _) => WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>Null when the screen it was on is gone: the header has to be in reach.</summary>
+    internal static Rect? Seen(Rect place)
+    {
+        var screens = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var header = Rect.Intersect(screens, new Rect(place.X, place.Y, place.Width, 40));
+        return !header.IsEmpty && header.Width >= 200 && header.Height >= 20 ? place : null;
+    }
+
+    private void Remember()
+    {
+        if (app.Still || !IsVisible || WindowState == WindowState.Minimized || RestoreBounds is not { IsEmpty: false } at) return;
+        (app.Settings.BoardMaximized, app.Settings.BoardPlace) = (WindowState == WindowState.Maximized, [at.Left, at.Top, at.Width, at.Height]);
+        app.Settings.Save();
+    }
+
     internal void ShowState()
     {
         Title = Phrases.Name;
@@ -101,6 +125,7 @@ internal sealed class BoardWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        Remember();
         if (e.Cancel || ending) return;
         e.Cancel = true; // The cross only hides the window.
         Dispatcher.BeginInvoke(Hide);

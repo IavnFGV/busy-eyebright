@@ -14,6 +14,12 @@ public sealed class AppSettings
     /// <summary>Look for a new version once a day.</summary>
     public bool CheckUpdates { get; set; } = true;
 
+    /// <summary>The window of the board opens over the whole screen until the user makes it smaller.</summary>
+    public bool BoardMaximized { get; set; } = true;
+
+    /// <summary>Left, top, width and height of that window when it is not over the whole screen.</summary>
+    public double[]? BoardPlace { get; set; }
+
     /// <summary>The data of the board from before the program are already here. Not a choice, so a reset keeps it.</summary>
     public bool Adopted { get; set; }
 

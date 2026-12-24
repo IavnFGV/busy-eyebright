@@ -55,6 +55,21 @@ public sealed class Tests
         File.Delete(AppFolder.Of("settings.broken.json"));
     }
 
+    [Fact]
+    public void BoardOpensOverTheWholeScreenAndRemembersItsPlace()
+    {
+        Assert.True(new AppSettings().BoardMaximized);
+        Assert.Null(new AppSettings().BoardPlace);
+        Assert.True(new AppSettings { BoardMaximized = false, BoardPlace = [10, 20, 900, 600] }.Save());
+        var kept = AppSettings.Load();
+        File.Delete(AppFolder.Of("settings.json"));
+        Assert.False(kept.BoardMaximized);
+        Assert.Equal([10, 20, 900, 600], kept.BoardPlace!);
+        var here = new Rect(SystemParameters.VirtualScreenLeft + 10, SystemParameters.VirtualScreenTop + 10, 900, 600);
+        Assert.Equal(here, BoardWindow.Seen(here));
+        Assert.Null(BoardWindow.Seen(new Rect(SystemParameters.VirtualScreenLeft - 5000, 0, 900, 600))); // That screen is not here any more.
+    }
+
     [Theory]
     [InlineData("Dark", ThemeChoice.Dark)]
     [InlineData("77", ThemeChoice.System)]

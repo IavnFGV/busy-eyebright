@@ -43,7 +43,7 @@ code{font:13px/18px Consolas,ui-monospace,monospace}
 @media(max-width:640px){nav button{flex:1;padding:6px 4px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .filters select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 10px}
-.board{display:grid;grid-template-columns:repeat(6,minmax(232px,1fr));gap:12px;overflow-x:auto;align-items:start;padding-bottom:12px}
+.board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;overflow-x:auto;align-items:start;padding-bottom:12px}
 .col{background:var(--line);background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px;min-width:0}
 .col h2{margin:0 4px}.col>.note{margin:-6px 4px 2px}.col .n{font-weight:400;color:var(--muted)}.col .empty{margin:8px 4px}
 .card{display:grid;gap:4px;text-align:left;background:var(--raised);border-radius:9px;padding:10px 12px;width:100%;overflow-wrap:anywhere}.card:hover{background:var(--raised);border-color:var(--accent)}
@@ -56,6 +56,7 @@ code{font:13px/18px Consolas,ui-monospace,monospace}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0;width:min(560px,calc(100% - 24px))}dialog::backdrop{background:#0006}
 .in{padding:18px 20px;display:grid;gap:10px}.in h2{margin:0}.in .big{font-weight:600}.in ol{margin:0;padding-left:22px;font-weight:600}
 .acts{margin-top:0!important}.own{margin-top:0!important}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:13px;line-height:18px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+@media(min-width:641px) and (max-width:1160px){.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:640px){.board{grid-template-columns:repeat(6,84vw);scroll-snap-type:x mandatory}.col{scroll-snap-align:start}}
 details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--muted)}details.more>div{display:grid;gap:8px}
 .sums table,table.num{min-width:0;width:100%}.sums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px 32px;margin:24px 0}

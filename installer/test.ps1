@@ -17,7 +17,8 @@ if ((Get-Version $setup) -eq (Get-Version $next)) { throw 'Two different builds 
 
 # Someone lives here: these refusals have no switch.
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-function Find-Task { @(Get-ScheduledTask | Where-Object TaskName -eq 'claude-board') }
+# The comma keeps one answer in its list: Windows PowerShell does not count a single process or task.
+function Find-Task { , @(Get-ScheduledTask | Where-Object TaskName -eq 'claude-board') }
 function Test-Port($Port) { @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue).Count -gt 0 }
 if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1D4C52-9A37-4B0F-8D26-73C5E0B1F9A4}_is1') { throw 'The program is installed on this computer. The test would replace it.' }
 if (Get-ItemProperty $runKey -Name BusyEyebright -ErrorAction SilentlyContinue) { throw 'Autostart is already taken.' }
@@ -73,7 +74,7 @@ function Test-Link($Link, $Target) {
     $item -and $item.LinkType -and [IO.Path]::GetFullPath("$($item.Target)").TrimEnd('\') -eq $Target
 }
 # The board that belongs to the window: Python from the installed folder.
-function Find-Board { @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.ExecutablePath -eq "$app\app\python\python.exe" -and $_.CommandLine -match '--child' }) }
+function Find-Board { , @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.ExecutablePath -eq "$app\app\python\python.exe" -and $_.CommandLine -match '--child' }) }
 function Wait-Board($What) {
     [void](Wait-For { (Find-Board).Count } 60)
     $boards = Find-Board
@@ -140,7 +141,7 @@ $env:USERPROFILE = $env:HOME = $homeFolder
 $env:LOCALAPPDATA = "$work\data"
 try {
     # The old board as install.ps1 left it: data, links, a hook of an even older version, a task and a running program.
-    $mark = '{"id":"trial1","at":1790000000,"kind":"later","title":"Old mark","project":"garden"}' + "`n"
+    $mark = '{"id":"trial1","at":1790000000,"col":"later","title":"Old mark","project":"garden"}' + "`n"
     $titles = '{"garden":"Trial garden"}'
     Write-Text "$oldData\board.jsonl" $mark
     Write-Text "$oldData\board-projects.json" $titles
@@ -278,6 +279,6 @@ finally {
         $oldBoard.Kill()
         foreach ($child in $children) { Stop-Process -Id $child.ProcessId -Force -ErrorAction SilentlyContinue }
     }
-    if ($ourTask) { Find-Task | Unregister-ScheduledTask -Confirm:$false }
+    if ($ourTask) { (Find-Task) | Unregister-ScheduledTask -Confirm:$false }
     foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
 }

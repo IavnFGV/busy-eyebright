@@ -58,7 +58,8 @@ def read(path):
             items.setdefault(event["id"], {}).update(event)
         except (ValueError, KeyError, TypeError):
             continue
-    return items
+    # One line of another program or a half of an item must not stop the whole board.
+    return {i: x for i, x in items.items() if x.get("col") in NAMES and isinstance(x.get("at"), (int, float)) and isinstance(x.get("title"), str)}
 
 
 def write(path, event):

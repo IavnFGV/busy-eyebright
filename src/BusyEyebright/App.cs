@@ -251,7 +251,7 @@ internal sealed class App(bool demo, bool updated) : Application
         if (tray == null || closing) return; // A second copy may ask before this one is ready.
         hint?.Leave();
         window ??= MakeBoard();
-        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window); // Also over the whole screen, if it was.
         window.Show();
         window.Activate();
     }
