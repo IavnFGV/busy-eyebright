@@ -14,6 +14,8 @@ import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from texts import say
+
 PAGES = {"Claude": "https://platform.claude.com/docs/en/about-claude/pricing.md", "OpenAI": "https://developers.openai.com/api/docs/pricing.md"}
 SHIPPED = Path(__file__).resolve().parent / "prices.json"
 ALWAYS = "0001-01-01"           # the price was there before the first check
@@ -267,14 +269,14 @@ class Ledger:
             def ask(what, tail="", start=since, end=now + 60):
                 return self.db.execute(f"SELECT {what}{source}{tail}", (start, end, *chosen)).fetchall()
 
-            name = {"project": label, "account": lambda e: e.split("@")[0] or "Неизвестно", "model": lambda m: m, "agent": lambda a: a.capitalize()}
+            name = {"project": label, "account": lambda e: e.split("@")[0] or say("board.unknown"), "model": lambda m: m, "agent": lambda a: a.capitalize()}
             dollars, count, cached, helpers = (x or 0 for x in ask(f"SUM(dollars),{tokens},SUM(read),SUM(CASE WHEN helper THEN dollars END)")[0])
             result = {"days": days, "unit": unit, "first": first, "now": now, "dollars": dollars, "tokens": count, "cached": cached, "helpers": helpers, "before": None}
             if days and since - (now - since) >= first:
                 result["before"] = ask("SUM(dollars)", start=since - (now - since), end=since)[0][0] or 0
             for part, column in columns.items():
                 result[part] = [[key, name[part](key), d or 0, t] for key, d, t in ask(f"{column},SUM(dollars),{tokens}", f" GROUP BY {column} ORDER BY 2 DESC,3 DESC")]
-            result["chat"] = [[s, title or "Чат без названия", d or 0, t, label(folder or "")] for s, title, folder, d, t in
+            result["chat"] = [[s, title or say("board.untitled"), d or 0, t, label(folder or "")] for s, title, folder, d, t in
                               ask(f"spent.session,chat.title,chat.project,SUM(dollars),{tokens}", " GROUP BY spent.session ORDER BY 4 DESC LIMIT 15")]
             result["unpriced"] = [m for m, in ask("DISTINCT spent.model", " AND dollars IS NULL")]
             # The colour belongs to the name: its place among all the time, whatever is chosen now.
@@ -290,7 +292,7 @@ class Ledger:
             place, series = {p: i for i, p in enumerate(points)}, {}
             for point, key, d in ask(f"strftime('{form}',at,'unixepoch','localtime'),{columns[by]},SUM(dollars)", " GROUP BY 1,2"):
                 color = order.index(key) if order.index(key) < SERIES else SERIES
-                line = series.setdefault(color, {"color": color, "name": name[by](key) if color < SERIES else "Прочие", "values": [0] * len(points)})
+                line = series.setdefault(color, {"color": color, "name": name[by](key) if color < SERIES else say("board.others"), "values": [0] * len(points)})
                 if point in place:
                     line["values"][place[point]] += d or 0
             result["points"], result["series"] = points, [series[c] for c in sorted(series)]

@@ -32,8 +32,17 @@ def folder(cwd):
     return rest[0][:-3] if rest[0].endswith("-wt") else rest[0]
 
 
+def data():
+    """Where the board of this computer keeps its files: in Windows the folder of the app once the marks have moved there, else the old one."""
+    local = os.environ.get("LOCALAPPDATA") if os.name == "nt" else None
+    if local and (Path(local) / "busy-eyebright" / "board.jsonl").is_file():
+        return Path(local) / "busy-eyebright"
+    return Path.home() / ".claude" / "support-kit"
+
+
 def store(home=None):
-    return Path(home or Path.home()) / ".claude" / "support-kit" / "board.jsonl"
+    """The marks of this computer, or of another home: a Linux inside Windows always keeps its own."""
+    return (Path(home) / ".claude" / "support-kit" if home else data()) / "board.jsonl"
 
 
 def read(path):
