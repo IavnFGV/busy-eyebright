@@ -1,0 +1,238 @@
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using BusyGarden.Wpf;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)] // The folder of settings is one for all.
+
+namespace BusyEyebright.Tests;
+
+/// <summary>Only on GitHub: the windows are opened outside the screen, but such a window could still take the keyboard from the person at the computer.</summary>
+internal sealed class OnGitHubFactAttribute : FactAttribute
+{
+    public OnGitHubFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") Skip = "Windows are checked on GitHub only";
+    }
+}
+
+public sealed class Tests
+{
+    /// <summary>The tests never touch the settings and the data of the person who runs them.</summary>
+    [ModuleInitializer]
+    internal static void Setup() => AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-tests-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void SettingsAreKept()
+    {
+        Assert.True(AppSettings.Load().CheckUpdates);
+        Assert.True(new AppSettings { CheckUpdates = false, Language = "English", Pair = "berry", Adopted = true }.Save());
+        var read = AppSettings.Load();
+        Assert.Equal((false, true, "English", "berry", true), (read.CheckUpdates, read.Animation, read.Language, read.Pair, read.Adopted));
+        File.Delete(AppFolder.Of("settings.json"));
+    }
+
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("null")]
+    [InlineData("")]
+    [InlineData("""{ "Theme": 3 }""")]
+    public void BrokenSettingsAreKeptAside(string text)
+    {
+        Directory.CreateDirectory(AppFolder.Path);
+        File.WriteAllText(AppFolder.Of("settings.json"), text);
+        Assert.True(AppSettings.Load().CheckUpdates);
+        Assert.True(new AppSettings().Save());
+        Assert.Equal(text, File.ReadAllText(AppFolder.Of("settings.broken.json")));
+        File.Delete(AppFolder.Of("settings.json"));
+        File.Delete(AppFolder.Of("settings.broken.json"));
+    }
+
+    [Theory]
+    [InlineData("Dark", ThemeChoice.Dark)]
+    [InlineData("77", ThemeChoice.System)]
+    [InlineData("Purple", ThemeChoice.System)]
+    [InlineData(null, ThemeChoice.System)]
+    public void UnknownChoiceIsTheUsualOne(string? name, ThemeChoice choice) => Assert.Equal(choice, AppSettings.Choice<ThemeChoice>(name));
+
+    [Theory]
+    [InlineData("http://127.0.0.1:9000/?app=1#!day", true)]
+    [InlineData("http://127.0.0.1:9001/", false)]
+    [InlineData("https://127.0.0.1:9000/", false)]
+    [InlineData("http://localhost:9000/", false)]
+    [InlineData("http://127.0.0.1:9000@example.com/", false)]
+    [InlineData("http://user@127.0.0.1:9000/", false)]
+    [InlineData("http://127.0.0.1.example.com:9000/", false)]
+    [InlineData("file:///C:/Windows/win.ini", false)]
+    [InlineData("about:blank", false)]
+    [InlineData("", false)]
+    public void OnlyTheBoardOpensInside(string address, bool inside)
+    {
+        Assert.Equal(inside, Links.Inside(address, new Uri("http://127.0.0.1:9000/")));
+        Assert.False(Links.Inside(address, null));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/IavnFGV/busy-eyebright", true)]
+    [InlineData("http://127.0.0.1:9000/", true)]
+    [InlineData("codex://threads/1", true)]
+    [InlineData("CODEX://threads/1", true)]
+    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("ms-settings:display", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData(@"C:\Windows\System32\calc.exe", false)]
+    [InlineData(@"\\server\share\a.exe", false)]
+    [InlineData("calc.exe", false)]
+    public void OnlyKnownLinksLeaveTheWindow(string address, bool allowed)
+    {
+        Assert.Equal(allowed, Links.Outside(address));
+        if (!allowed) Assert.False(Links.Open(address));
+    }
+
+    [Fact]
+    public void PageKnowsTheLanguageAndTheTheme()
+    {
+        var board = new Uri("http://127.0.0.1:9000/");
+        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=ru&theme=dark", Links.Page(board, true, true).AbsoluteUri);
+        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light", Links.Page(board, false, false).AbsoluteUri);
+    }
+
+    /// <summary>Every key of the code is in both dictionaries, and nothing there is left over.</summary>
+    [Fact]
+    public void DictionariesAndCodeHaveTheSameKeys()
+    {
+        var folder = Path.Combine(Home(), "..", "..", "src", "BusyEyebright");
+        HashSet<string> Read(string language) =>
+            [.. JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(folder, "texts", language + ".json")))!.Keys];
+        var code = string.Concat(Directory.GetFiles(folder, "*.cs").Select(File.ReadAllText));
+        var used = Regex.Matches(code, @"\bSpeech\.Text\(""([^""]+)""").Select(match => match.Groups[1].Value).ToArray();
+        Assert.Equal(Regex.Count(code, @"\bSpeech\.Text\("), used.Length); // A key made in the code cannot be checked.
+        var russian = Read("ru");
+        Assert.Equal(russian.Order(), Read("en").Order());
+        Assert.Equal(russian.Order(), used.Distinct().Order());
+    }
+
+    private static string Home([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
+
+    [Fact]
+    public void JournalHasOnlyWordsOfTheProgramAndThePlaceOfAnError()
+    {
+        var services = new Services(true, () => true);
+        services.Log("board");
+        services.Log("board", "board_fell");
+        try { throw new IOException(@"C:\Users\somebody\secret.txt"); }
+        catch (IOException error) { services.Log("crash", error); }
+        var journal = File.ReadAllText(AppFolder.Of("events.jsonl"));
+        Assert.Contains("board_fell", journal);
+        Assert.Contains("System.IO.IOException", journal);
+        Assert.DoesNotContain("secret", journal);
+    }
+
+    /// <summary>Every window, the menu and the hint in both languages and themes, and then the life of the same windows.</summary>
+    [OnGitHubFact]
+    public void AllWindowsAreDrawnAndLive()
+    {
+        var (path, folder, code) = (AppFolder.Path, Path.Combine(AppFolder.Path, "pictures"), -1);
+        Exception? problem = null; // Or the test would only say that something is wrong.
+        var thread = new Thread(() => code = Pictures.Make(folder, async (app, board, settings) =>
+        {
+            try { await Live(app, board, settings); }
+            catch (Exception error) { problem = error; }
+        }));
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        AppFolder.Path = path;
+        Assert.True(problem == null, problem?.ToString());
+        Assert.True(code == 0, Pictures.Problem?.ToString());
+        Assert.Equal(1 + 4 * (4 + 4 + 5 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
+    }
+
+    private static async Task Live(App app, BoardWindow board, SettingsWindow settings)
+    {
+        // Another language comes into the open windows, nothing stays in the old one.
+        Speech.Choose(LanguageChoice.English);
+        foreach (var section in Enumerable.Range(0, settings.Count))
+        {
+            settings.Section = section;
+            await Pictures.Settle();
+            var words = new Window[] { settings, board }.SelectMany(window => Parts<TextBlock>(window).Select(block => block.Text).Append(window.Title).Concat(Parts<FrameworkElement>(window)
+                .Where(part => part.Name is not ("PART_Close" or "PART_Hide")).Select(AutomationProperties.GetName))); // Busy Garden does not change these two.
+            Assert.Empty(words.Where(text => Regex.IsMatch(text, "[А-Яа-яЁё]") && text != "Русский").Distinct());
+        }
+
+        // The page cannot leave the board or ask anybody else.
+        await Until(() => board.Page.Ready);
+        List<string> opened = []; // A script from outside counts as a click, so the links must not go to the real browser.
+        board.Page.Open = address => { opened.Add(address); return true; };
+        foreach (var script in new[] { "location.href='https://example.com/'", "location.href='codex://threads/demo'" })
+        {
+            var before = opened.Count;
+            await board.Page.Run(script);
+            for (var i = 0; i < 60 && opened.Count == before; i++) await Task.Delay(50);
+            await Task.Delay(300); // Not twice.
+        }
+        Assert.Equal(["https://example.com/", "codex://threads/demo"], opened);
+        Assert.StartsWith("\"http://127.0.0.1:", await board.Page.Run("location.href"));
+        var stranger = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        stranger.Start();
+        var port = ((System.Net.IPEndPoint)stranger.LocalEndpoint).Port;
+        await board.Page.Run($"fetch('http://127.0.0.1:{port}/',{{mode:'no-cors'}}).finally(()=>window.asked='yes')");
+        for (var i = 0; i < 100 && await board.Page.Run("window.asked") != "\"yes\""; i++) await Task.Delay(50);
+        Assert.Equal("\"yes\"", await board.Page.Run("window.asked"));
+        Assert.False(stranger.Pending(), "The page has reached another address");
+        stranger.Stop();
+
+        // The usual settings come back, and what is not a choice stays.
+        settings.Section = 1;
+        (app.Settings.CheckUpdates, app.Settings.Pair, app.Settings.Theme, app.Settings.Animation, app.WithWindows, app.Settings.Adopted) = (false, "berry", "Dark", false, true, true);
+        Press("Reset settings");
+        await Pictures.Settle();
+        Press("Cancel");
+        Assert.False(app.Settings.CheckUpdates);
+        Press("Reset settings");
+        await Pictures.Settle();
+        Press("Reset");
+        Assert.Equal(JsonSerializer.Serialize(new AppSettings { Adopted = true }), JsonSerializer.Serialize(AppSettings.Load()));
+        Assert.Equal((ThemeChoice.System, LanguageChoice.System, false), (app.Theme.Choice, Speech.Choice, app.WithWindows));
+        Animations.User = false;
+
+        // The cross hides both windows, the page comes back with the window; the exit closes everything.
+        board.Close();
+        settings.Close();
+        await Pictures.Settle();
+        Assert.False(board.IsVisible || settings.IsVisible);
+        Speech.Choose(LanguageChoice.Russian);
+        board.Show();
+        await Until(() => board.Page.Ready);
+        Assert.Equal("Очанка", board.Title);
+        app.End();
+        Assert.Empty(app.Windows);
+
+        void Press(string name) => Parts<Button>(settings).Single(button => button.IsVisible && button.Content as string == name)
+            .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        static async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 200 && !done(); i++) await Task.Delay(50);
+            Assert.True(done());
+        }
+    }
+
+    internal static IEnumerable<T> Parts<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T part) yield return part;
+            foreach (var inner in Parts<T>(child)) yield return inner;
+        }
+    }
+}
