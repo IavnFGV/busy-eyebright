@@ -1,0 +1,11 @@
+# Чужие библиотеки
+
+В установщике лежит .NET 10 Desktop Runtime от Microsoft, лицензия MIT, без изменений. Текст лицензии и список входящих в него частей: [dotnet/runtime](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT), [dotnet/wpf](https://github.com/dotnet/wpf/blob/main/LICENSE.TXT), [THIRD-PARTY-NOTICES](https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT).
+
+Там же лежит [Python](https://www.python.org/) 3.14, официальная сборка для встраивания, без изменений. Лицензия PSF License Agreement, вместе с лицензиями входящих в Python библиотек она лежит рядом с программой: `app/licenses/Python-LICENSE.txt`.
+
+Страницу доски показывает [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/): в установщике лежит его библиотека, сам WebView2 уже есть в Windows. Лицензия Microsoft лежит рядом с программой: `app/licenses/WebView2-LICENSE.txt`.
+
+Шрифт [Onest](https://github.com/googlefonts/onest) и сделанный из него шрифт названий Busy Garden Petal из [Делового сада](https://github.com/IavnFGV/busy-garden), лицензия у обоих SIL Open Font License 1.1. Её текст лежит рядом с программой: `app/licenses/Onest-OFL.txt` и `app/service/board/OFL.txt`.
+
+Установщик собран программой [Inno Setup](https://jrsoftware.org/isinfo.php).

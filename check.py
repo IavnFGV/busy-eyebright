@@ -11,7 +11,7 @@ if "name: board" not in head or "description: " not in head:
 secret = re.compile(r"sk-ant-|gh[pousr]_[A-Za-z0-9]{20}|github_pat_|-----BEGIN|[\w.+-]+@(?!example\.com|anthropic\.com)[\w-]+\.(com|ru|net|org)|C:[\\/]+Users[\\/]+\w\w|/home/(?!a/)[a-z]\w+/")
 for name in subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines():
     file = root / name
-    if file.suffix in (".ttf", ".png", ".ico") or name in ("check.py", "board/OFL.txt") or not file.exists():
+    if file.suffix in (".ttf", ".png", ".ico") or name in ("check.py", "board/OFL.txt") or not file.is_file():
         continue
     for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
         if secret.search(line):
