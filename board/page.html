@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Дела агентов</title>
+<title>Busy Eyebright</title>
 <link rel="icon" href="data:,">
 <style>
 @font-face{font-family:Onest;src:url(/Onest.ttf) format("truetype");font-weight:100 900}
 :root{--surface:#FBFAF8;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#2B46C4;--on:#fff;--tint:#2B46C414;--others:#00808C;--warn:#A22830;--warnt:#D1242F14}
-:root[data-theme=dark]{--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#9DB0FF;--on:#0C1433;--tint:#9DB0FF24;--others:#63D6D6;--warn:#FF9B9B;--warnt:#FF6B6B24}
+:root{color-scheme:light}:root[data-theme=dark]{color-scheme:dark;--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#9DB0FF;--on:#0C1433;--tint:#9DB0FF24;--others:#63D6D6;--warn:#FF9B9B;--warnt:#FF6B6B24}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .wrap{max-width:1720px;margin:0 auto;padding:20px 20px 60px}
@@ -71,51 +71,59 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 </head>
 <body>
 <div class="wrap">
-<header><h1>Дела агентов</h1><p class="note" id="sum">Читаю журналы чатов. Первый раз это занимает до пары минут.</p><button class="quiet" id="theme"></button></header>
-<p class="lost" id="lost" hidden>Доска не отвечает. Запустите claude-board ещё раз, страница обновится сама.</p>
-<nav role="tablist" aria-label="Разделы">
-<button role="tab" data-tab="now">Доска</button><button role="tab" data-tab="day">Сутки</button><button role="tab" data-tab="costs">Расходы</button><button role="tab" data-tab="skills">Навыки</button></nav>
-<section role="tabpanel" id="now"><div class="filters"><select id="fp" aria-label="Проект"></select><select id="fg" aria-label="Агент" hidden></select><select id="fa" aria-label="Аккаунт"></select></div><p class="note lim" hidden></p><div class="board" id="board" tabindex="0" aria-label="Доска"></div></section>
-<section role="tabpanel" id="day" hidden><h2>Кто когда работал</h2><p class="note">Последние сутки. Полоса – чат что-то делал, «?» – задал вопрос, на который ещё нет ответа.</p><div class="scroll"><div class="time" id="time"></div></div></section>
-<section role="tabpanel" id="costs" hidden><div class="filters"><select id="per" aria-label="За какое время"><option value="1">24 часа</option><option value="7" selected>7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="0">Всё время</option></select><select id="cp" aria-label="Проект"></select><select id="cg" aria-label="Агент" hidden></select><select id="ca" aria-label="Аккаунт"></select><select id="by" aria-label="Чем красить столбцы"><option value="project">По проектам</option><option value="account">По аккаунтам</option><option value="model">По моделям</option><option value="agent">По агентам</option></select></div><p class="note lim" hidden></p>
-<div id="cbody"><p class="note" id="cnote">Считаю расходы.</p><div class="tiles" id="tiles"></div>
+<header><h1 data-t="title"></h1><p class="note" id="sum" data-t="reading"></p><button class="quiet" id="theme"></button></header>
+<p class="lost" id="lost" hidden></p>
+<nav role="tablist" data-a="sections">
+<button role="tab" data-tab="now" data-t="tab_now"></button><button role="tab" data-tab="day" data-t="tab_day"></button><button role="tab" data-tab="costs" data-t="tab_costs"></button><button role="tab" data-tab="skills" data-t="tab_skills"></button></nav>
+<section role="tabpanel" id="now"><div class="filters"><select id="fp" data-a="project"></select><select id="fg" data-a="agent" hidden></select><select id="fa" data-a="account"></select></div><p class="note lim" hidden></p><div class="board" id="board" tabindex="0" data-a="tab_now"></div></section>
+<section role="tabpanel" id="day" hidden><h2 data-t="day_head"></h2><p class="note" data-t="day_note"></p><div class="scroll"><div class="time" id="time"></div></div></section>
+<section role="tabpanel" id="costs" hidden><div class="filters"><select id="per" data-a="period"><option value="1" data-t="period_1"></option><option value="7" selected data-t="period_7"></option><option value="30" data-t="period_30"></option><option value="90" data-t="period_90"></option><option value="0" data-t="period_0"></option></select><select id="cp" data-a="project"></select><select id="cg" data-a="agent" hidden></select><select id="ca" data-a="account"></select><select id="by" data-a="color_by"><option value="project" data-t="by_project"></option><option value="account" data-t="by_account"></option><option value="model" data-t="by_model"></option><option value="agent" data-t="by_agent"></option></select></div><p class="note lim" hidden></p>
+<div id="cbody"><p class="note" id="cnote" data-t="counting"></p><div class="tiles" id="tiles"></div>
 <h2 id="ch"></h2><div class="legend" id="legend"></div><div id="chart"></div>
-<details class="more"><summary>Те же числа таблицей</summary><div class="scroll"><table class="num" id="ctable"></table></div></details>
+<details class="more"><summary data-t="as_table"></summary><div class="scroll"><table class="num" id="ctable"></table></div></details>
 <div class="sums" id="csums"></div>
-<h2>Цены</h2><p class="note" id="pnote"></p><div class="scroll"><table class="num" id="prices"></table></div><div id="changes"></div></div></section>
-<section role="tabpanel" id="skills" hidden><h2>Какие навыки брали чаты</h2><p class="note">Последние сутки. Почему навык не взят, журнал не говорит.</p><div class="scroll"><table><thead><tr><th>Проект<th>Чат<th>Вызвал<th>Прочитал файлом</thead><tbody id="sk"></tbody></table></div></section>
+<h2 data-t="prices"></h2><p class="note" id="pnote"></p><div class="scroll"><table class="num" id="prices"></table></div><div id="changes"></div></div></section>
+<section role="tabpanel" id="skills" hidden><h2 data-t="skills_head"></h2><p class="note" data-t="skills_note"></p><div class="scroll"><table><thead><tr><th data-t="project"><th data-t="chat"><th data-t="called"><th data-t="read_file"></thead><tbody id="sk"></tbody></table></div></section>
 </div><dialog id="panel"></dialog><div id="toast" role="status"></div>
 <script>
-const COLS=[['ask','Ждёт ответа','Агент остановился на вопросе'],['stuck','Застряло','Лимит, ошибка или долгое молчание'],['now','В работе','Чат сейчас что-то делает'],['hand','Проверить вам','Агент сам этого не может'],['later','Отложено','Никто не занят'],['ok','Готово','За последние сутки']];
+const TEXTS="%TEXTS%",ASKED=new URLSearchParams(location.search),APP=ASKED.get('app')=='1';
+const LANG=['ru','en'].includes(ASKED.get('lang'))?ASKED.get('lang'):/^ru\b/i.test(navigator.language||'')?'ru':'en',LOC=LANG=='ru'?'ru':'en-GB';
+const tr=(k,v={})=>TEXTS[LANG][k].replace(/\{(\w+)\}/g,(_,n)=>v[n]);
+const COLS=['ask','stuck','now','hand','later','ok'].map(k=>[k,tr('col_'+k),tr('col_'+k+'_note')]);
 const $=s=>document.querySelector(s), el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const LOST=APP?'lost_app':'lost';
+document.documentElement.lang=LANG;document.title=tr('title');
+for(const e of document.querySelectorAll('[data-t]'))e.textContent=tr(e.dataset.t);for(const e of document.querySelectorAll('[data-a]'))e.setAttribute('aria-label',tr(e.dataset.a));
+$('#lost').textContent=tr(LOST);$('h1').hidden=APP;
 let D={cards:[],skills:[],days:{},now:0},seen='',fp='',fa='',fg='',tt;
 const AGENT={claude:'Claude',codex:'Codex'};
-const ago=t=>{const m=Math.max(0,Math.round((D.now-t)/60)),h=Math.floor(m/60);return m<2?'только что':m<60?m+' мин':h<48?h+' ч'+(h<10&&m%60?' '+m%60+' мин':''):Math.floor(h/24)+' дн'};
+const ago=t=>{const m=Math.max(0,Math.round((D.now-t)/60)),h=Math.floor(m/60);return m<2?tr('just_now'):m<60?tr('minutes',{n:m}):h<48?tr('hours',{n:h})+(h<10&&m%60?' '+tr('minutes',{n:m%60}):''):tr('days',{n:Math.floor(h/24)})};
 const toast=x=>{$('#toast').textContent=x;$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),3000)};
-const usd=x=>x>0&&x<.01?'< $0.01':'$'+x.toLocaleString('ru',{minimumFractionDigits:2,maximumFractionDigits:2});
-const tok=x=>x>=1e9?(x/1e9).toLocaleString('ru',{maximumFractionDigits:1})+' млрд':x>=1e6?(x/1e6).toLocaleString('ru',{maximumFractionDigits:1})+' млн':x>=1e3?Math.round(x/1e3)+' тыс.':String(x);
+const usd=x=>x>0&&x<.01?'< $0.01':'$'+x.toLocaleString(LOC,{minimumFractionDigits:2,maximumFractionDigits:2});
+const tok=x=>{const n=v=>({n:v.toLocaleString(LOC,{maximumFractionDigits:1})});return x>=1e9?tr('billions',n(x/1e9)):x>=1e6?tr('millions',n(x/1e6)):x>=1e3?tr('thousands',n(Math.round(x/1e3))):String(x)};
+const pct=n=>tr('percent',{n});
 let S,cwait;
-const day=(p,long)=>{const u=S.unit,d=new Date(u=='hour'?p+':00':u=='day'?p+'T12:00':p+'-15T12:00');return u=='hour'?(long?d.toLocaleDateString('ru',{day:'numeric',month:'long'})+', ':'')+String(d.getHours()).padStart(2,'0')+':00':u=='day'?d.toLocaleDateString('ru',long?{weekday:'long',day:'numeric',month:'long'}:{day:'numeric',month:'short'}):d.toLocaleDateString('ru',{month:long?'long':'short',year:'numeric'})};
-async function costs(){const q=new URLSearchParams({days:$('#per').value,by:$('#by').value});if($('#cp').value&&$('#cp').value!='*')q.set('project',$('#cp').value=='-'?'':$('#cp').value);if($('#ca').value&&$('#ca').value!='*')q.set('account',$('#ca').value=='-'?'':$('#ca').value);if($('#cg').value&&$('#cg').value!='*')q.set('agent',$('#cg').value);
- const mine=cwait=Symbol();$('#cbody').classList.add('wait');try{const x=await fetch('/api/spending?'+q),d=await x.json();if(mine!=cwait)return;if(!x.ok)throw 0;S=d;spent()}catch{if(mine==cwait)$('#cnote').textContent='Не удалось посчитать расходы. Попробую ещё раз через минуту.'}finally{if(mine==cwait)$('#cbody').classList.remove('wait')}}
-function spent(){for(const [id,all,vals] of [['#cp','Все проекты',S.projects],['#ca','Все аккаунты',S.accounts],['#cg','Все агенты',S.agents]]){const v=$(id).value||'*';$(id).replaceChildren(new Option(all,'*'),...vals.map(([k,n])=>new Option(n,k||'-')));$(id).value=v;if($(id).selectedIndex<0)$(id).value='*'}$('#cg').hidden=S.agents.length<2;
+const day=(p,long)=>{const u=S.unit,d=new Date(u=='hour'?p+':00':u=='day'?p+'T12:00':p+'-15T12:00');return u=='hour'?(long?d.toLocaleDateString(LOC,{day:'numeric',month:'long'})+', ':'')+String(d.getHours()).padStart(2,'0')+':00':u=='day'?d.toLocaleDateString(LOC,long?{weekday:'long',day:'numeric',month:'long'}:{day:'numeric',month:'short'}):d.toLocaleDateString(LOC,{month:long?'long':'short',year:'numeric'})};
+async function costs(){const q=new URLSearchParams({lang:LANG,days:$('#per').value,by:$('#by').value});if($('#cp').value&&$('#cp').value!='*')q.set('project',$('#cp').value=='-'?'':$('#cp').value);if($('#ca').value&&$('#ca').value!='*')q.set('account',$('#ca').value=='-'?'':$('#ca').value);if($('#cg').value&&$('#cg').value!='*')q.set('agent',$('#cg').value);
+ const mine=cwait=Symbol();$('#cbody').classList.add('wait');try{const x=await fetch('/api/spending?'+q),d=await x.json();if(mine!=cwait)return;if(!x.ok)throw 0;S=d;spent()}catch{if(mine==cwait)$('#cnote').textContent=tr('not_counted')}finally{if(mine==cwait)$('#cbody').classList.remove('wait')}}
+function spent(){for(const [id,all,vals] of [['#cp',tr('all_projects'),S.projects],['#ca',tr('all_accounts'),S.accounts],['#cg',tr('all_agents'),S.agents]]){const v=$(id).value||'*';$(id).replaceChildren(new Option(all,'*'),...vals.map(([k,n])=>new Option(n,k||'-')));$(id).value=v;if($(id).selectedIndex<0)$(id).value='*'}$('#cg').hidden=S.agents.length<2;
  const sum=S.points.map((_,i)=>S.series.reduce((a,s)=>a+s.values[i],0)),top=Math.max(0,...sum),n=S.unit=='hour'?1:Math.max(1,Math.round((S.now-Math.max(S.first,new Date(S.points[0]+(S.unit=='month'?'-01':'')+'T00:00')/1e3))/86400+.5));
- $('#cnote').textContent='Столько стоили бы те же запросы по ценам API. Это не счёт: вы платите за подписку, а здесь видно, на что уходит лимит.'+(S.unpriced.length?' Нет цены для: '+S.unpriced.join(', ')+'.':'')+(S.filling?' История ещё собирается, суммы вырастут.':'');
+ $('#cnote').textContent=tr('costs_note')+(S.unpriced.length?' '+tr('unpriced',{models:S.unpriced.join(', ')}):'')+(S.filling?' '+tr('filling'):'');
  const tile=(a,b,c)=>{const d=el('div');d.append(el('span','note',a),el('b','',b));if(c)d.append(el('span','note',c));return d},diff=S.before?Math.round((S.dollars/S.before-1)*100):null;
- $('#tiles').replaceChildren(tile($('#per').selectedOptions[0].text,usd(S.dollars),diff==null?'':diff==0?'столько же, сколько до этого':Math.abs(diff)+' % '+(diff>0?'больше':'меньше')+', чем за такой же срок до этого'),
-  ...(S.unit=='hour'?[]:[tile('В среднем за день',usd(S.dollars/n))]),tile({hour:'Самый дорогой час',day:'Самый дорогой день',month:'Самый дорогой месяц'}[S.unit],usd(top),top?day(S.points[sum.indexOf(top)],1):''),tile('Токены',tok(S.tokens),S.tokens?Math.round(S.cached/S.tokens*100)+' % из кэша, он дешевле':''),tile('Помощники чатов',usd(S.helpers),S.dollars?Math.round(S.helpers/S.dollars*100)+' % расхода':''));
- $('#ch').textContent={hour:'Расход по часам',day:'Расход по дням',month:'Расход по месяцам'}[S.unit];
+ $('#tiles').replaceChildren(tile($('#per').selectedOptions[0].text,usd(S.dollars),diff==null?'':diff==0?tr('same'):tr(diff>0?'more':'less',{n:Math.abs(diff)})),
+  ...(S.unit=='hour'?[]:[tile(tr('average'),usd(S.dollars/n))]),tile(tr('top_'+S.unit),usd(top),top?day(S.points[sum.indexOf(top)],1):''),tile(tr('tokens'),tok(S.tokens),S.tokens?tr('cached',{n:Math.round(S.cached/S.tokens*100)}):''),tile(tr('helpers'),usd(S.helpers),S.dollars?tr('helpers_share',{n:Math.round(S.helpers/S.dollars*100)}):''));
+ $('#ch').textContent=tr('chart_'+S.unit);
  $('#legend').replaceChildren(...(S.series.length>1?S.series:[]).map(s=>{const x=el('span'),i=el('i');i.style.background=`var(--s${s.color})`;x.append(i,s.name);return x}));plot(sum,top);
- const T=$('#ctable'),row=(k,c)=>{const t=el('tr');c.forEach(v=>t.append(el(k,'',v)));return t};T.replaceChildren(row('th',[{hour:'Час',day:'День',month:'Месяц'}[S.unit],'Всего',...S.series.map(s=>s.name)]),...S.points.map((p,i)=>row('td',[day(p,1),usd(sum[i]),...S.series.map(s=>usd(s.values[i]))])).reverse());
- $('#csums').replaceChildren(...[['project','Проект'],['account','Аккаунт'],['model','Модель'],...(S.agents.length>1?[['agent','Агент']]:[]),['chat','Самые дорогие чаты']].map(([k,n])=>{const b=el('div','scroll'),t=el('table'),y=el('tbody'),hd=el('thead');hd.append(row('th',[n,'Стоимость','Доля','Токены']));
-  for(const [,name,d,c,p] of S[k]){const x=row('td',[name,usd(d),S.dollars?Math.round(d/S.dollars*100)+' %':'–',tok(c)]);if(p)x.firstChild.append(el('br'),el('span','note',p));y.append(x)}t.append(hd,y);b.append(t);return b}));
- const P=S.prices,ru=d=>new Date(d+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),late=(S.now*1e3-new Date(P.checked+'T00:00'))/864e5>3;
- $('#pnote').textContent='Долларов за миллион токенов. '+(late?'С '+ru(P.checked)+' проверить цены не получается, считаю по последним известным.':'Проверены '+ru(P.checked)+', доска сверяет их с сайтами Anthropic и OpenAI раз в день.');
- const two=(p,k)=>p.Usual[k]==null?'–':usd(p.Usual[k])+(p.Long?' / '+usd(p.Long[k]):''),kept=p=>p.Model.startsWith('claude')?'WriteHour':'Write';$('#prices').replaceChildren(row('th',['Модель','Вопрос','Запись в кэш','Чтение кэша','Ответ']),...P.rows.map(p=>{const x=row('td',[p.Model,two(p,'Input'),two(p,kept(p)),two(p,'Read'),two(p,'Output')]);if(p.Long)x.firstChild.append(el('br'),el('span','note','вторая цена – для запросов длиннее '+tok(p.Limit)));return x}));
- $('#changes').replaceChildren(el('p','note',P.changes.length?'Изменения цен:':'Пока ни одна цена не менялась. Когда изменится, здесь появится запись, а старые расходы останутся по старой цене.'),...P.changes.map(c=>el('p','',`${ru(c.day)}: ${c.model}, вопрос ${usd(c.before.Input)} → ${usd(c.after.Input)}, ответ ${usd(c.before.Output)} → ${usd(c.after.Output)}`)))}
+ const T=$('#ctable'),row=(k,c)=>{const t=el('tr');c.forEach(v=>t.append(el(k,'',v)));return t};T.replaceChildren(row('th',[tr(S.unit),tr('total'),...S.series.map(s=>s.name)]),...S.points.map((p,i)=>row('td',[day(p,1),usd(sum[i]),...S.series.map(s=>usd(s.values[i]))])).reverse());
+ $('#csums').replaceChildren(...[['project',tr('project')],['account',tr('account')],['model',tr('model')],...(S.agents.length>1?[['agent',tr('agent')]]:[]),['chat',tr('top_chats')]].map(([k,n])=>{const b=el('div','scroll'),t=el('table'),y=el('tbody'),hd=el('thead');hd.append(row('th',[n,tr('cost'),tr('share'),tr('tokens')]));
+  for(const [,name,d,c,p] of S[k]){const x=row('td',[name,usd(d),S.dollars?pct(Math.round(d/S.dollars*100)):'–',tok(c)]);if(p)x.firstChild.append(el('br'),el('span','note',p));y.append(x)}t.append(hd,y);b.append(t);return b}));
+ const P=S.prices,on=d=>new Date(d+'T12:00').toLocaleDateString(LOC,{day:'numeric',month:'long',year:'numeric'}),late=(S.now*1e3-new Date(P.checked+'T00:00'))/864e5>3;
+ $('#pnote').textContent=tr('prices_note')+' '+tr(late?'prices_late':'prices_checked',{day:on(P.checked)});
+ const two=(p,k)=>p.Usual[k]==null?'–':usd(p.Usual[k])+(p.Long?' / '+usd(p.Long[k]):''),kept=p=>p.Model.startsWith('claude')?'WriteHour':'Write';$('#prices').replaceChildren(row('th',['model','input','cache_write','cache_read','output'].map(k=>tr(k))),...P.rows.map(p=>{const x=row('td',[p.Model,two(p,'Input'),two(p,kept(p)),two(p,'Read'),two(p,'Output')]);if(p.Long)x.firstChild.append(el('br'),el('span','note',tr('long_price',{n:tok(p.Limit)})));return x}));
+ $('#changes').replaceChildren(el('p','note',tr(P.changes.length?'changes':'no_changes')),...P.changes.map(c=>el('p','',tr('change',{day:on(c.day),model:c.model,in1:usd(c.before.Input),in2:usd(c.after.Input),out1:usd(c.before.Output),out2:usd(c.after.Output)}))))}
 function plot(sum,top){const W=Math.max(300,$('#chart').clientWidth),H=260,L=56,B=26,T=12,ns='http://www.w3.org/2000/svg',mk=(t,a)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);return e};
  const raw=(top||1)/4,pow=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].find(x=>x*pow>=raw)*pow,max=step*Math.ceil((top||1)/step),y=v=>T+(H-T-B)*(1-v/max),n=S.points.length,w=(W-L)/n,bw=Math.min(24,Math.max(2,w*.7)),svg=mk('svg',{viewBox:`0 0 ${W} ${H}`,height:H,role:'group','aria-label':$('#ch').textContent}),tip=el('div','tip');tip.hidden=true;
- for(let v=0;v<=max+step/2;v+=step){svg.append(mk('line',{x1:L,x2:W,y1:y(v),y2:y(v),stroke:'var(--line)'}));const t=mk('text',{x:L-8,y:y(v)+4,'text-anchor':'end'});t.textContent='$'+v.toLocaleString('ru',{maximumFractionDigits:step<1?2:step<5&&step%1?1:0});svg.append(t)}
+ for(let v=0;v<=max+step/2;v+=step){svg.append(mk('line',{x1:L,x2:W,y1:y(v),y2:y(v),stroke:'var(--line)'}));const t=mk('text',{x:L-8,y:y(v)+4,'text-anchor':'end'});t.textContent='$'+v.toLocaleString(LOC,{maximumFractionDigits:step<1?2:step<5&&step%1?1:0});svg.append(t)}
  const every=Math.ceil(n/Math.max(1,Math.floor((W-L)/64)));
  S.points.forEach((p,i)=>{const g=mk('g',{}),x=L+w*i+(w-bw)/2;let base=0;const parts=S.series.filter(s=>s.values[i]>0),show=()=>{tip.replaceChildren(el('b','',usd(sum[i])),el('span','',' '+day(p,1)),...parts.slice().reverse().map(s=>{const q=el('p'),a=el('span'),k=el('i');k.style.background=`var(--s${s.color})`;a.append(k,s.name);q.append(a,el('b','',usd(s.values[i])));return q}));tip.hidden=false;const m=L+w*i+w/2,tw=tip.offsetWidth;tip.style.left=Math.max(0,m+16+tw>W?m-16-tw:m+16)+'px'};
   const hit=mk('rect',{class:'hit',x:L+w*i,y:T,width:w,height:H-T-B,tabindex:0,role:'img','aria-label':day(p,1)+': '+usd(sum[i])+'. '+parts.map(s=>s.name+' '+usd(s.values[i])).join(', ')});g.append(hit);
@@ -123,20 +131,20 @@ function plot(sum,top){const W=Math.max(300,$('#chart').clientWidth),H=260,L=56,
   hit.addEventListener('pointerenter',show);hit.addEventListener('focus',show);hit.addEventListener('pointerleave',()=>tip.hidden=true);hit.addEventListener('blur',()=>tip.hidden=true);svg.append(g);
   if(i%every==0&&(n-i>=every*.6||n<=every)){const t=mk('text',{x:L+w*i+w/2,y:H-6,'text-anchor':'middle'});t.textContent=day(p);svg.append(t)}});$('#chart').replaceChildren(svg,tip)}
 const order=()=>[...new Set(D.cards.map(c=>c.account).filter(Boolean))].sort();
-const clock=t=>{const d=new Date(t*1e3),h=d.toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});return d.toDateString()==new Date(D.now*1e3).toDateString()?'в '+h:d.toLocaleDateString('ru',{day:'numeric',month:'long'})+' в '+h};
-function limit(){const l=D.limit;for(const p of document.querySelectorAll('.lim')){p.hidden=!l;if(!l)continue;p.replaceChildren('Лимит Codex. ');for(const [m,used,to] of l.windows){const n=m==300?'5 часов':m==10080?'Неделя':m%1440?Math.round(m/60)+' ч':m/1440+' дн',left=Math.max(0,Math.round(100-used));p.append(n+': ');if(to&&to<D.now)p.append('уже обновился. ');else p.append(el('b',left<10?'bad':'','осталось '+left+' %'),to?', обновится '+clock(to)+'. ':'. ')}p.append('Верно на '+clock(l.at).replace(/^в /,'')+', '+l.place+'.')}}
+const clock=(t,today,other,v)=>{const d=new Date(t*1e3),time=d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'});return tr(d.toDateString()==new Date(D.now*1e3).toDateString()?today:other,{...v,time,day:d.toLocaleDateString(LOC,{day:'numeric',month:'long'})})};
+function limit(){const l=D.limit;for(const p of document.querySelectorAll('.lim')){p.hidden=!l;if(!l)continue;p.replaceChildren(tr('limit')+' ');for(const [m,used,to] of l.windows){const n=m==300?tr('five_hours'):m==10080?tr('week'):m%1440?tr('hours',{n:Math.round(m/60)}):tr('days',{n:m/1440}),left=Math.max(0,Math.round(100-used));p.append(n+': ');if(to&&to<D.now)p.append(tr('limit_renewed')+' ');else p.append(el('b',left<10?'bad':'',tr('limit_left',{n:left})),to?', '+tr('limit_renews',{when:clock(to,'today_at','day_at')})+' ':'. ')}p.append(clock(l.at,'limit_seen_today','limit_seen',{place:l.place}))}}
 function card(c){const b=el('button','card');b.onclick=()=>open(c);
  const h=el('span','top');h.append(el('strong','',c.project));if(c.agent=='codex')h.append(el('span','acc cx','Codex'));else if(c.account)h.append(el('span','acc a'+(order().indexOf(c.account)%3+1),c.account));b.append(h,el('span','',c.title));
- if(c.col=='ask'&&c.q?.length){b.append(el('span','say',c.q.at(-1)));if(c.q.length>1)b.append(el('span','note','и ещё вопросов: '+(c.q.length-1)))}
+ if(c.col=='ask'&&c.q?.length){b.append(el('span','say',c.q.at(-1)));if(c.q.length>1)b.append(el('span','note',tr('more_questions',{n:c.q.length-1})))}
  else if(c.note)b.append(el('span',c.col=='stuck'?'say bad':'note',c.note));
- if(c.since)b.append(el('span','note','Позже в проекте был другой чат'));
- const f=el('span','foot');f.append(el('span','',(c.col=='ask'?'ждёт ':'')+ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.job)f.append(el('span','','в фоне'));else if(c.user!=null&&!c.live&&c.col!='ok'&&c.agent!='codex')f.append(el('span','','чат закрыт'));b.append(f);return b}
+ if(c.since)b.append(el('span','note',tr('another_chat')));
+ const f=el('span','foot');f.append(el('span','',c.col=='ask'&&ago(c.at)!=tr('just_now')?tr('waits',{ago:ago(c.at)}):ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.job)f.append(el('span','',tr('in_background')));else if(c.user!=null&&!c.live&&c.col!='ok'&&c.agent!='codex')f.append(el('span','',tr('chat_closed')));b.append(f);return b}
 function draw(){const L=D.cards.filter(c=>(!fp||c.project==fp)&&(!fa||c.account==fa)&&(!fg||c.agent==fg)),left=$('#board').scrollLeft,open=[...document.querySelectorAll('details.more[open]')].map(d=>d.dataset.k);
- $('#board').replaceChildren(...COLS.map(([k,n,d])=>{const x=L.filter(c=>c.col==k&&!c.old),o=L.filter(c=>c.col==k&&c.old),s=el('section','col'),h=el('h2','',n+' ');h.append(el('span','n',x.length));s.append(h,el('p','note',d),...x.map(card));if(!x.length)s.append(el('p','note empty','Пусто'));
-  if(o.length){const m=el('details','more'),w=el('div');m.dataset.k=k;m.open=open.includes(k);w.append(...o.map(card));m.append(el('summary','','Старше суток: '+o.length),w);s.append(m)}return s}));$('#board').scrollLeft=left;
- for(const [id,all,vals,cur] of [['#fp','Все проекты',[...new Set(D.cards.map(c=>c.project))].sort(),fp],['#fa','Все аккаунты',order(),fa]]){$(id).replaceChildren(new Option(all,''),...vals.map(v=>new Option(v,v)));$(id).value=cur}
- const G=[...new Set(D.cards.map(c=>c.agent).filter(Boolean))].sort();$('#fg').replaceChildren(new Option('Все агенты',''),...G.map(v=>new Option(AGENT[v]||v,v)));$('#fg').value=fg;$('#fg').hidden=G.length<2&&!fg;limit();
- const n=k=>D.cards.filter(c=>c.col==k&&!c.old).length;$('#sum').textContent=`Ждут ответа: ${n('ask')}. Застряли: ${n('stuck')}. Работают: ${n('now')}.`;document.title=(n('ask')+n('stuck')?`(${n('ask')+n('stuck')}) `:'')+'Дела агентов';
+ $('#board').replaceChildren(...COLS.map(([k,n,d])=>{const x=L.filter(c=>c.col==k&&!c.old),o=L.filter(c=>c.col==k&&c.old),s=el('section','col'),h=el('h2','',n+' ');h.append(el('span','n',x.length));s.append(h,el('p','note',d),...x.map(card));if(!x.length)s.append(el('p','note empty',tr('empty')));
+  if(o.length){const m=el('details','more'),w=el('div');m.dataset.k=k;m.open=open.includes(k);w.append(...o.map(card));m.append(el('summary','',tr('older',{n:o.length})),w);s.append(m)}return s}));$('#board').scrollLeft=left;
+ for(const [id,all,vals,cur] of [['#fp',tr('all_projects'),[...new Set(D.cards.map(c=>c.project))].sort(),fp],['#fa',tr('all_accounts'),order(),fa]]){$(id).replaceChildren(new Option(all,''),...vals.map(v=>new Option(v,v)));$(id).value=cur}
+ const G=[...new Set(D.cards.map(c=>c.agent).filter(Boolean))].sort();$('#fg').replaceChildren(new Option(tr('all_agents'),''),...G.map(v=>new Option(AGENT[v]||v,v)));$('#fg').value=fg;$('#fg').hidden=G.length<2&&!fg;limit();
+ const n=k=>D.cards.filter(c=>c.col==k&&!c.old).length;$('#sum').textContent=tr('summary',{ask:n('ask'),stuck:n('stuck'),now:n('now')});document.title=(n('ask')+n('stuck')?`(${n('ask')+n('stuck')}) `:'')+tr('title');
  lanes();$('#sk').replaceChildren(...D.skills.map(s=>{const r=el('tr'),c=el('td','',s.title);c.append(el('br'),el('span','note',ago(s.at)));r.append(el('td','',s.project),c,el('td','',s.called.join(', ')||'–'),el('td','',s.read.join(', ')||'–'));return r}))}
 function lanes(){const A=D.now-86400,x=t=>(t-A)/864,h=el('div','lane'),hs=el('div','hours');h.append(el('span'));const f=new Date((A+3600)*1000);f.setMinutes(0,0,0);while(f.getHours()%3)f.setHours(f.getHours()+1);
  for(let t=f/1000;t<D.now-1800;t+=10800){const s=el('span','',String(new Date(t*1000).getHours()).padStart(2,'0')+':00');s.style.left=x(t)+'%';hs.append(s)}h.append(hs);
@@ -144,33 +152,35 @@ function lanes(){const A=D.now-86400,x=t=>(t-A)/864,h=el('div','lane'),hs=el('di
   for(const c of D.cards.filter(c=>c.col=='ask'&&c.project==n&&c.at>A)){const b=el('b','','?');b.style.left=Math.min(x(c.at)+1.5,99)+'%';b.title=(c.q||[c.title]).join('\n');t.append(b)}l.append(el('span','',n),t);return l}))}
 const command=c=>{const win=c.place=='Windows',q=x=>"'"+(win?x.replace(/['‘’‚‛]/g,'$&$&'):x.replaceAll("'","'\\''"))+"'";
  return (c.cwd?win?`cd -LiteralPath ${q(c.cwd)}; `:`cd ${q(c.cwd)} && `:'')+(c.config?win?`$env:CLAUDE_CONFIG_DIR=${q(c.config)}; `:`CLAUDE_CONFIG_DIR=${q(c.config)} `:'')+(win?'':'command ')+(c.agent=='codex'?'codex resume '+c.session:'claude '+(c.job?'attach '+c.job:'--resume '+c.session))};
-async function ask(what,c,b){b.disabled=true;try{const r=await fetch('/api/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:c.session})}),d=await r.json();if(!r.ok)throw Error(d.error);$('#panel').close();toast(what=='open'?'Открываю чат в новом окне терминала':'Чат остановлен, разговор сохранён');load()}catch(e){b.disabled=false;say(c,e instanceof TypeError?'Доска не отвечает. Запустите claude-board ещё раз.':e.message)}}
+async function ask(what,c,b){b.disabled=true;try{const r=await fetch('/api/'+what+'?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:c.session})}),d=await r.json();if(!r.ok)throw Error(d.error);$('#panel').close();toast(tr(what=='open'?'opening':'stopped'));load()}catch(e){b.disabled=false;say(c,e instanceof TypeError?tr(LOST):e.message)}}
 const say=(c,x)=>{const p=$('#err');p.textContent=x;p.hidden=false};
-const app=c=>c.app=='claude-vscode'||c.app=='codex-vscode'?'в VS Code':c.app=='codex-desktop'?'в приложении Codex':c.app=='claude-desktop'?'в приложении Claude':'в окне терминала '+c.place;
-async function move(c,to){try{const r=await fetch('/api/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:c.id,col:to})});if(!r.ok)throw 0;$('#panel').close();await load();toast('Перенесено: '+COLS.find(x=>x[0]==to)[1])}catch{toast('Не удалось перенести. Обновите страницу и повторите.')}}
-function open(c){const P=$('#panel'),b=el('div','in'),h=el('div','top');h.append(el('h2','',c.project));const x=el('button','quiet','Закрыть');x.onclick=()=>P.close();h.append(x);b.append(h,el('p','',c.title));if(c.note)b.append(el('p',c.col=='stuck'?'bad':'note',c.note));
+const app=c=>c.app=='claude-vscode'||c.app=='codex-vscode'?tr('in_vscode'):c.app=='codex-desktop'?tr('in_codex'):c.app=='claude-desktop'?tr('in_claude'):tr('in_terminal',{place:c.place});
+async function move(c,to){try{const r=await fetch('/api/move?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:c.id,col:to})});if(!r.ok)throw 0;$('#panel').close();await load();toast(tr('moved',{column:tr('col_'+to)}))}catch{toast(tr('not_moved'))}}
+function open(c){const P=$('#panel'),b=el('div','in'),h=el('div','top');h.append(el('h2','',c.project));const x=el('button','quiet',tr('close'));x.onclick=()=>P.close();h.append(x);b.append(h,el('p','',c.title));if(c.note)b.append(el('p',c.col=='stuck'?'bad':'note',c.note));
  if(c.q?.length){const o=el(c.q.length>1?'ol':'p',c.q.length>1?'':'big');if(c.q.length>1)c.q.forEach(q=>o.append(el('li','',q)));else o.textContent=c.q[0];b.append(o)}
- if(c.why||c.advice)b.append(el('p','note',[c.why,c.advice&&'Агент советует: '+c.advice].filter(Boolean).join(' ')));if(c.since)b.append(el('p','note','Позже в проекте был другой чат: «'+c.since+'». Возможно, вопрос уже решён.'));
+ if(c.why||c.advice)b.append(el('p','note',[c.why,c.advice&&tr('advice',{text:c.advice})].filter(Boolean).join(' ')));if(c.since)b.append(el('p','note',tr('maybe_solved',{title:c.since})));
  const m=el('div','acts'),add=(t,f,k)=>{const o=el('button',k||'',t);o.onclick=f;m.append(o)};
  const free=c.user!=null&&(c.job||!c.live);
  const other=c.agent=='codex'&&c.app;
- if(c.app=='codex-desktop'){const a=el('a','btn','Открыть в приложении');a.href='codex://threads/'+encodeURIComponent(c.session);m.append(a)}
- if(free){if(!other)add('Открыть чат',e=>ask('open',c,e.target),'primary');add('Скопировать команду',()=>{const s=command(c);navigator.clipboard.writeText(s).then(()=>toast('Скопировано. Вставьте в терминал '+c.place),()=>say(c,s))})}
- if(c.job)add('Остановить',e=>{const o=e.target;if(o.dataset.sure)return ask('stop',c,o);o.dataset.sure=1;o.textContent='Точно остановить?'});
- if(c.job)b.append(el('p','note','Чат работает в фоне. Окно можно закрыть в любой момент, он продолжит.'));
- else if(other&&!c.live)b.append(el('p','note',c.app=='codex-other'?'Чат начат в другой программе, отвечайте там.':'Чат начат '+app(c)+', отвечайте там.'));
- else if(c.live)b.append(el('p','note','Чат открыт '+app(c)+', отвечайте там.'+(c.agent!='codex'&&(c.app=='cli'||!c.app)?' Чтобы заходить в него с доски, напишите в нём /bg: он уйдёт в фон и продолжит работу.':'')));
+ if(c.app=='codex-desktop'){const a=el('a','btn',tr('open_in_app'));a.href='codex://threads/'+encodeURIComponent(c.session);m.append(a)}
+ if(free){if(!other)add(tr('open'),e=>ask('open',c,e.target),'primary');add(tr('copy'),()=>{const s=command(c);navigator.clipboard.writeText(s).then(()=>toast(tr('copied',{place:c.place})),()=>say(c,s))})}
+ if(c.job)add(tr('stop'),e=>{const o=e.target;if(o.dataset.sure)return ask('stop',c,o);o.dataset.sure=1;o.textContent=tr('stop_sure')});
+ if(c.job)b.append(el('p','note',tr('background_note')));
+ else if(other&&!c.live)b.append(el('p','note',c.app=='codex-other'?tr('started_other'):tr('started_in',{where:app(c)})));
+ else if(c.live)b.append(el('p','note',(c.app=='codex-other'?tr('open_other'):tr('open_in',{where:app(c)}))+(c.agent!='codex'&&(c.app=='cli'||!c.app)?' '+tr('bg_hint'):'')));
  const er=el('p','bad');er.id='err';er.hidden=true;er.setAttribute('role','alert');b.append(er);
- if(c.col!='now'){if(c.col!='ok')add('Готово',()=>move(c,'ok'));if(c.col!='later'&&c.col!='ok')add('Отложить',()=>move(c,'later'));if(c.col=='later'||c.col=='ok')add('Вернуть в «Ждёт ответа»',()=>move(c,'ask'),'quiet')}b.append(m);
- const dl=el('dl'),r=(a,v)=>{if(v)dl.append(el('dt','',a),el('dd','',v))};r('Агент',AGENT[c.agent]);r('Аккаунт',c.email);r('Модель',c.model);if(c.spent)r('Расход',usd(c.spent[0])+' по ценам API, токенов: '+tok(c.spent[1]));r('Где',c.place);r('Папка',c.cwd);r('Ветка',c.branch);r('Последнее слово',ago(c.at)+(ago(c.at)=='только что'?'':' назад'));r('Навыки',c.skills?.join(', '));b.append(dl);P.replaceChildren(b);P.showModal()}
+ if(c.col!='now'){if(c.col!='ok')add(tr('done'),()=>move(c,'ok'));if(c.col!='later'&&c.col!='ok')add(tr('postpone'),()=>move(c,'later'));if(c.col=='later'||c.col=='ok')add(tr('back_to_ask'),()=>move(c,'ask'),'quiet')}b.append(m);
+ const dl=el('dl'),r=(a,v)=>{if(v)dl.append(el('dt','',a),el('dd','',v))};r(tr('agent'),AGENT[c.agent]);r(tr('account'),c.email);r(tr('model'),c.model);if(c.spent)r(tr('spent'),tr('spent_value',{money:usd(c.spent[0]),tokens:tok(c.spent[1])}));r(tr('place'),c.place);r(tr('folder'),c.cwd);r(tr('branch'),c.branch);r(tr('last_word'),ago(c.at)==tr('just_now')?ago(c.at):tr('ago',{ago:ago(c.at)}));r(tr('skills'),c.skills?.join(', '));b.append(dl);P.replaceChildren(b);P.showModal()}
 $('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
 for(const i of ['#per','#cp','#ca','#cg','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};$('#fg').onchange=e=>{fg=e.target.value;draw()};
-async function load(){try{const d=await(await fetch('/api/board')).json();$('#lost').hidden=true;if(!d.ready)return;D=d;const k=JSON.stringify([d.cards,d.skills,d.limit]);if(k!=seen||Date.now()-drawn>60000){if($('#board').contains(document.activeElement)&&document.activeElement!=$('#board')&&k==seen)return;seen=k;drawn=Date.now();draw()}}catch{$('#lost').hidden=false}}
+async function load(){try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready)return;D=d;const k=JSON.stringify([d.cards,d.skills,d.limit]);if(k!=seen||Date.now()-drawn>60000){if($('#board').contains(document.activeElement)&&document.activeElement!=$('#board')&&k==seen)return;seen=k;drawn=Date.now();draw()}}catch{$('#lost').hidden=false}}
 let drawn=0;
 function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='costs')costs()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
-const theme=d=>{document.documentElement.dataset.theme=d?'dark':'light';$('#theme').textContent=d?'Светлая тема':'Тёмная тема'};
-theme(localStorage.theme?localStorage.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches);
+const theme=d=>{document.documentElement.dataset.theme=d?'dark':'light';$('#theme').textContent=tr(d?'light':'dark')};
+const given=['light','dark'].includes(ASKED.get('theme'))&&ASKED.get('theme');
+theme(given?given=='dark':localStorage.theme?localStorage.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches);
+$('#theme').hidden=APP||!!given;
 $('#theme').onclick=()=>{const d=document.documentElement.dataset.theme!='dark';localStorage.theme=d?'dark':'light';theme(d)};
 tab(['now','day','costs','skills'].includes(location.hash.slice(2))?location.hash.slice(2):'now');load();setInterval(load,5000);
 </script>
