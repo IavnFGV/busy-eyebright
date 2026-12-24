@@ -1,5 +1,5 @@
 {
- "Checked": {"Claude": "2026-12-24"},
+ "Checked": {"Claude": "2026-12-24", "OpenAI": "2026-12-24"},
  "Prices": [
   {"Model": "claude-fable-5-2", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 16, "Read": 0.2, "Output": 40}, "Limit": 0, "Long": null},
   {"Model": "claude-mythos-5-2", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 16, "Read": 0.2, "Output": 40}, "Limit": 0, "Long": null},
@@ -23,6 +23,25 @@
   {"Model": "claude-sonnet-4-5", "From": "0001-01-01", "Usual": {"Input": 3, "Write": 3.75, "WriteHour": 6, "Read": 0.3, "Output": 15}, "Limit": 0, "Long": null},
   {"Model": "claude-sonnet-4", "From": "0001-01-01", "Usual": {"Input": 3, "Write": 3.75, "WriteHour": 6, "Read": 0.3, "Output": 15}, "Limit": 0, "Long": null},
   {"Model": "claude-haiku-5-5", "From": "0001-01-01", "Usual": {"Input": 0.1, "Write": 0.125, "WriteHour": 0.2, "Read": 0.01, "Output": 0.5}, "Limit": 100000, "Long": {"Input": 0.5, "Write": 0.625, "WriteHour": 1, "Read": 0.05, "Output": 2.5}},
-  {"Model": "claude-haiku-4-5", "From": "0001-01-01", "Usual": {"Input": 1, "Write": 1.25, "WriteHour": 2, "Read": 0.1, "Output": 5}, "Limit": 0, "Long": null}
+  {"Model": "claude-haiku-4-5", "From": "0001-01-01", "Usual": {"Input": 1, "Write": 1.25, "WriteHour": 2, "Read": 0.1, "Output": 5}, "Limit": 0, "Long": null},
+  {"Model": "gpt-6.3-astra", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 20, "Read": 0.4, "Output": 40}, "Limit": 272000, "Long": {"Input": 16, "Write": 20, "WriteHour": 40, "Read": 0.8, "Output": 60}},
+  {"Model": "gpt-6.2-sol", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 5, "Read": 0.1, "Output": 10}, "Limit": 272000, "Long": {"Input": 4, "Write": 5, "WriteHour": 10, "Read": 0.2, "Output": 15}},
+  {"Model": "gpt-6.1-terra", "From": "0001-01-01", "Usual": {"Input": 1, "Write": 1.25, "WriteHour": 2.5, "Read": 0.05, "Output": 5}, "Limit": 272000, "Long": {"Input": 2, "Write": 2.5, "WriteHour": 5, "Read": 0.1, "Output": 7.5}},
+  {"Model": "gpt-6-luna", "From": "0001-01-01", "Usual": {"Input": 0.1, "Write": 0.125, "WriteHour": 0.25, "Read": 0.01, "Output": 0.5}, "Limit": 272000, "Long": {"Input": 0.2, "Write": 0.25, "WriteHour": 0.5, "Read": 0.02, "Output": 0.75}},
+  {"Model": "gpt-6.2-astra", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 20, "Read": 0.4, "Output": 40}, "Limit": 272000, "Long": {"Input": 16, "Write": 20, "WriteHour": 40, "Read": 0.8, "Output": 60}},
+  {"Model": "gpt-6-astra", "From": "0001-01-01", "Usual": {"Input": 10, "Write": 12.5, "WriteHour": 25, "Read": 1, "Output": 50}, "Limit": 272000, "Long": {"Input": 20, "Write": 25, "WriteHour": 50, "Read": 2, "Output": 75}},
+  {"Model": "gpt-6.1-sol", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 5, "Read": 0.1, "Output": 10}, "Limit": 272000, "Long": {"Input": 4, "Write": 5, "WriteHour": 10, "Read": 0.2, "Output": 15}},
+  {"Model": "gpt-6-sol", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 5, "Read": 0.2, "Output": 10}, "Limit": 272000, "Long": {"Input": 4, "Write": 5, "WriteHour": 10, "Read": 0.4, "Output": 15}},
+  {"Model": "gpt-5.6-sol", "From": "0001-01-01", "Usual": {"Input": 5, "Write": 6.25, "WriteHour": 12.5, "Read": 0.5, "Output": 30}, "Limit": 272000, "Long": {"Input": 10, "Write": 12.5, "WriteHour": 25, "Read": 1, "Output": 45}},
+  {"Model": "gpt-5.6-terra", "From": "0001-01-01", "Usual": {"Input": 2, "Write": 2.5, "WriteHour": 5, "Read": 0.2, "Output": 12}, "Limit": 272000, "Long": {"Input": 4, "Write": 5, "WriteHour": 10, "Read": 0.4, "Output": 18}},
+  {"Model": "gpt-5.6-luna", "From": "0001-01-01", "Usual": {"Input": 0.2, "Write": 0.25, "WriteHour": 0.5, "Read": 0.02, "Output": 1.2}, "Limit": 272000, "Long": {"Input": 0.4, "Write": 0.5, "WriteHour": 1, "Read": 0.04, "Output": 1.8}},
+  {"Model": "gpt-5.5", "From": "0001-01-01", "Usual": {"Input": 5, "Write": null, "WriteHour": null, "Read": 0.5, "Output": 30}, "Limit": 272000, "Long": {"Input": 10, "Write": null, "WriteHour": null, "Read": 1, "Output": 45}, "Fast": 2.5},
+  {"Model": "gpt-5.4", "From": "0001-01-01", "Usual": {"Input": 2.5, "Write": null, "WriteHour": null, "Read": 0.25, "Output": 15}, "Limit": 272000, "Long": {"Input": 5, "Write": null, "WriteHour": null, "Read": 0.5, "Output": 22.5}},
+  {"Model": "gpt-5.4-mini", "From": "0001-01-01", "Usual": {"Input": 0.75, "Write": null, "WriteHour": null, "Read": 0.075, "Output": 4.5}, "Limit": 0, "Long": null},
+  {"Model": "gpt-5.4-nano", "From": "0001-01-01", "Usual": {"Input": 0.2, "Write": null, "WriteHour": null, "Read": 0.02, "Output": 1.25}, "Limit": 0, "Long": null},
+  {"Model": "gpt-5.2", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null},
+  {"Model": "gpt-5.1", "From": "0001-01-01", "Usual": {"Input": 1.25, "Write": null, "WriteHour": null, "Read": 0.125, "Output": 10}, "Limit": 0, "Long": null},
+  {"Model": "gpt-5.3-codex", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null},
+  {"Model": "gpt-5.2-codex", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null}
  ]
 }

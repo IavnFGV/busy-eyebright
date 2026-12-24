@@ -2,6 +2,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -225,7 +227,7 @@ class Case(unittest.TestCase):
         self.assertEqual(prices.learn(page, "2027-02-02"), [])
         prices = spending.Prices(self.home / "own.json")                # after a restart
         cost = lambda *day, model="claude-opus-5-6": prices.cost(datetime(*day, 12).timestamp(), model, 1_000_000, 0, 0, 0, 0, False)
-        self.assertEqual((cost(2027, 1, 31), cost(2027, 2, 1), cost(2027, 1, 1, model="claude-iris-6"), prices.checked), (4, 3, 2, "2027-02-02"))
+        self.assertEqual((cost(2027, 1, 31), cost(2027, 2, 1), cost(2027, 1, 1, model="claude-iris-6"), prices.checked["Claude"]), (4, 3, 2, "2027-02-02"))
         self.assertEqual([(c["model"], c["day"], c["before"]["Input"], c["after"]["Input"]) for c in prices.table(["claude-opus-5-6"])["changes"]],
                          [("claude-opus-5-6", "2027-02-01", 4, 3)])
 
@@ -287,6 +289,278 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)
         self.assertEqual(ask("/api/move", body, Content_Type="application/json")[0], 200)
         self.assertEqual(self.board.data["cards"][0]["col"], "ok")
+
+    @staticmethod
+    def codex_id(n):
+        return f"0a1b2c3d-0000-7000-8000-{n:012d}"
+
+    def codex(self, n, *lines, entry="codex-tui", source="cli", cwd="D:\\projects\\garden", day="2026/12/24", home=None, **meta):
+        """A made-up log of Codex. lines: (minutes ago, kind, what). Returns the session."""
+        key = self.codex_id(n)
+        file = (home or self.home) / ".codex" / "sessions" / day / f"rollout-2026-12-24T10-00-00-{key}.jsonl"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        rows = [] if file.exists() else [(lines[0][0], "session_meta", {"id": key, "originator": entry, "source": source, "cwd": cwd, "git": {"branch": "main"}, **meta})]
+        for ago, kind, what in lines:
+            say = lambda who: {"type": "item_completed", "thread_id": key, "turn_id": f"t{ago}", "item": {"type": who, "id": "i", "content": [{"type": "text", "text": what}]}}
+            rows += {
+                "user": lambda: [(ago, "event_msg", {"type": "task_started", "turn_id": f"t{ago}"}), (ago, "turn_context", {"cwd": cwd, "model": "gpt-6.2-sol"}), (ago, "event_msg", say("UserMessage"))],
+                "agent": lambda: [(ago, "event_msg", say("AgentMessage"))],
+                "end": lambda: [(ago, "event_msg", say("AgentMessage")), (ago, "event_msg", {"type": "task_complete", "turn_id": f"t{ago}", "last_agent_message": what})],
+                "error": lambda: [(ago, "event_msg", {"type": "task_complete", "turn_id": f"t{ago}", "last_agent_message": None, "error": what})],
+                "event": lambda: [(ago, "event_msg", what)],
+                "item": lambda: [(ago, "response_item", what)],
+                "record": lambda: [(ago, "token_usage_record", what)],
+            }[kind]()
+        with open(file, "a", encoding="utf-8") as out:
+            for i, (ago, kind, payload) in enumerate(rows):
+                at = datetime.fromtimestamp(self.now - ago * 60, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                out.write(json.dumps({"timestamp": at, "ordinal": i, "type": kind, "payload": payload}, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self.board.walked.clear()
+        return key
+
+    @staticmethod
+    def tokens(given, read, output, total=None, limits=None):
+        use = lambda g, r, o: {"input_tokens": g, "cached_input_tokens": r, "cache_write_input_tokens": 0, "output_tokens": o, "reasoning_output_tokens": 0, "total_tokens": g + o}
+        return {"type": "token_count", "info": {"last_token_usage": use(given, read, output), "total_token_usage": use(*(total or (given, read, output)))}, "rate_limits": limits}
+
+    def test_codex_columns(self):
+        ask = lambda name, q: {"type": "function_call", "name": name, "call_id": "c1", "arguments": json.dumps({"questions": [q]})}
+        answered = {"type": "function_call_output", "call_id": "c1", "output": "ok"}
+        self.codex(1, (9, "user", "works"), (1, "agent", "Собираю."))
+        self.codex(2, (90, "user", "silent"), (50, "agent", "Собираю."))
+        self.codex(3, (9, "user", "asks"), (8, "end", "Готово.\n\nВыпустить 0.6.0?"))
+        self.codex(4, (9, "user", "done"), (8, "end", "Готово."))
+        self.codex(5, (9, "user", "limit"), (8, "error", {"message": "You've hit your usage limit", "codex_error_info": "usage_limit_exceeded"}))
+        self.codex(6, (9, "user", "stopped"), (8, "event", {"type": "turn_aborted", "reason": "interrupted"}))
+        self.codex(7, (9, "user", "waits"), (8, "item", ask("request_user_input", {"question": "Какой цвет?"})))
+        self.codex(8, (9, "user", "later"), (8, "item", ask("request_user_input_async", {"title": "Какой шрифт?"})), (8, "item", answered), (7, "end", "Сделал остальное."))
+        self.codex(9, (9, "user", "nowhere"), (8, "end", "Готово."), cwd="C:\\work\\Codex\\new-chat", entry="Codex Desktop", source="vscode")
+        self.codex(10, (9, "user", "program"), (8, "end", "Продолжать?"), entry="codex_exec", source="exec")
+        self.codex(11, (9, "user", "helper"), (8, "end", "Продолжать?"), source={"subagent": {"thread_spawn": {"parent_thread_id": "x", "depth": 1}}})
+        self.chat("c", (9, "user", "делай"), (8, "agent", "Готово."))
+        cards = self.cards()
+        self.assertEqual({k: c["col"] for k, c in cards.items()},
+                         {"works": "now", "silent": "stuck", "asks": "ask", "done": "ok", "limit": "stuck", "waits": "ask", "later": "ask", "nowhere": "ok", "c": "ok"})
+        self.assertEqual([cards[k]["q"] for k in ("asks", "waits", "later")], [["Выпустить 0.6.0?"], ["Какой цвет?"], ["Какой шрифт?"]])
+        self.assertEqual({k: (c["agent"], c["project"]) for k, c in cards.items() if k in "nowhere asks c"},
+                         {"nowhere": ("codex", "Без проекта"), "asks": ("codex", "garden"), "c": ("claude", "garden")})
+        self.assertEqual((cards["limit"]["note"], cards["asks"]["model"], cards["asks"]["branch"]), ("Кончился лимит Codex", "gpt-6.2-sol", "main"))
+        again = board.Board(self.board.fixed, self.board.cache, self.home)
+        self.addCleanup(again.ledger.close)
+        self.assertEqual([c.save() for c in again.chats.values()], [c.save() for c in self.board.chats.values()])
+        self.codex(8, (5, "user", "Onest"), (4, "end", "Готово."))              # the answer takes the question away
+        self.codex(7, (5, "item", answered))
+        cards = self.cards()
+        self.assertEqual((cards["later"]["col"], cards["waits"]["col"]), ("ok", "now"))
+
+    def test_codex_names_and_archive(self):
+        key = self.codex(1, (9, "user", "первое слово"), (8, "end", "Готово."), day="2026/01/02")
+        (self.home / ".codex" / "session_index.jsonl").write_text("".join(json.dumps({"id": key, "thread_name": n}) + "\n" for n in ("Старое", "Новое")) + "{broken", encoding="utf-8")
+        self.codex(2, (9, "user", "второй"), (8, "end", "Готово."))
+        self.assertEqual(sorted(self.cards()), ["Новое", "второй"])
+        (self.home / ".codex" / "archived_sessions").mkdir()
+        old = next((self.home / ".codex" / "sessions" / "2026" / "01").rglob("*.jsonl"))
+        old.rename(self.home / ".codex" / "archived_sessions" / old.name)
+        self.assertEqual(sorted(self.cards()), ["второй"])
+
+    def test_codex_limit(self):
+        limits = lambda used, name="codex": {"limit_id": name, "primary": {"used_percent": used, "window_minutes": 300, "resets_at": int(self.now) + 900},
+                                             "secondary": {"used_percent": 40.0, "window_minutes": 10080, "resets_at": int(self.now) + 90000}}
+        self.codex(1, (9, "user", "a"), (3, "event", self.tokens(5, 0, 5, limits=limits(37.0))), (2, "event", {"type": "token_count", "info": None, "rate_limits": {"limit_id": "premium", "primary": None}}))
+        self.codex(2, (9, "user", "b"), (6, "event", self.tokens(5, 0, 5, limits=limits(20.0))), entry="codex_exec", source="exec")
+        self.board.refresh()
+        limit = self.board.data["limit"]
+        self.assertEqual([w[:2] for w in limit["windows"]], [[300, 37.0], [10080, 40.0]])
+        self.assertAlmostEqual(limit["at"], self.now - 180, delta=1)
+
+    def test_codex_spending(self):
+        million = 1_000_000
+        one, both = (200_000, 100_000, 0), (200_000, 100_000, 100_000)
+        # The new log names every request and repeats its numbers in a sum; the old one has only sums, some of them twice.
+        record = {"response_id": "r1", "usage": self.tokens(*one)["info"]["last_token_usage"], "thread_token_usage": self.tokens(*one)["info"]["total_token_usage"]}
+        new = self.codex(1, (9, "user", "новый"), (8, "record", record), (8, "event", self.tokens(*one)), (7, "end", "Готово."))
+        old = [(8, "event", self.tokens(*one)), (8, "event", self.tokens(*one)), (7, "event", self.tokens(0, 0, 100_000, total=both)), (6, "event", self.tokens(0, 0, 100_000, total=both))]
+        self.codex(2, (9, "user", "старый"), *old, (5, "end", "Готово."))
+        # A helper repeats the history of its chat in the first moment, then goes on with the same sum.
+        self.codex(3, (4, "user", "помощник"), *[(4, k, w) for _, k, w in old], (3, "user", "сделай"), (3, "event", self.tokens(million, million, 0, total=(1_200_000, 1_100_000, 100_000))),
+                   source={"subagent": {"thread_spawn": {"parent_thread_id": f"0a1b2c3d-0000-7000-8000-{2:012d}"}}}, forked_from_id="x")
+        self.codex(4, (4, "user", "долгий"), (3, "event", self.tokens(million, 0, 0)), entry="codex_exec", source="exec")
+        self.spend("a.jsonl", (9, "r1", "claude-opus-5-6", million, 0, 0, 0))
+        self.board.refresh()
+        short, answer, helper, long = .2 + .01, 1, .2, 4        # above 272 000 tokens the price is another
+        report = self.board.report({"days": "7", "by": "agent"})
+        self.assertEqual([(x[0], round(x[2], 4)) for x in report["agent"]], [("codex", round(2 * short + answer + helper + long, 4)), ("claude", 4)])
+        self.assertAlmostEqual(report["helpers"], helper + long)
+        self.assertEqual((report["agents"], sorted(s["name"] for s in report["series"])), ([["claude", "Claude"], ["codex", "Codex"]], ["Claude", "Codex"]))
+        self.assertAlmostEqual(self.board.report({"agent": "claude"})["dollars"], 4)
+        cards = {c["title"]: c for c in self.board.data["cards"]}
+        self.assertAlmostEqual(cards["старый"]["spent"][0], short + answer + helper)
+        self.assertEqual(cards["новый"]["session"], new)
+        before = self.board.report({"days": "0"})["dollars"]
+        self.board.refresh()
+        self.board.fill()
+        self.assertAlmostEqual(self.board.report({"days": "0"})["dollars"], before)
+
+    def test_a_database_of_an_older_board(self):
+        spending, path = board.spending, self.home / "old.db"
+        db = sqlite3.connect(path)
+        db.executescript("""
+            CREATE TABLE spent(key INTEGER PRIMARY KEY, at REAL, model TEXT, input INTEGER, write INTEGER, hour INTEGER, read INTEGER,
+                output INTEGER, fast INTEGER, account TEXT, session TEXT, helper INTEGER, dollars REAL);
+            CREATE INDEX spent_at ON spent(at);
+            CREATE INDEX spent_session ON spent(session);
+            CREATE TABLE chat(session TEXT PRIMARY KEY, project TEXT, title TEXT);
+            CREATE TABLE account(id TEXT PRIMARY KEY, email TEXT);
+            CREATE TABLE meta(name TEXT PRIMARY KEY, value TEXT);""")
+        rows = [(n, self.now - n * 86400, "claude-opus-5-6", 1_000_000, 0, 0, 0, 0, 0, "u1", "a", 0, 4.0) for n in range(1, 4)]
+        write = "INSERT INTO spent VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        db.executemany(write, rows)
+        db.execute("INSERT INTO chat VALUES('a','garden','Чат')")
+        db.executemany("INSERT INTO meta VALUES(?,?)", [("made", "2026-12-01"), ("prices", "old"), ("filled Windows", "2026-12-01")])
+        db.commit()
+        db.close()
+        prices = spending.Prices(self.home / "own.json")
+        for _ in range(2):
+            ledger = spending.Ledger(path, prices)
+            self.assertFalse(ledger.new)
+            self.assertEqual(ledger.db.execute("SELECT * FROM spent ORDER BY key").fetchall(), rows)
+            report = ledger.report(0)
+            self.assertEqual((report["dollars"], report["agent"], report["chat"][0][1]), (12, [["claude", "Claude", 12, 3_000_000]], "Чат"))
+            ledger.add([("codex|r", "b", False, [self.now, "gpt-6.2-sol", 100_000, 0, 0, 0, 0, False, "codex"])])
+            ledger.know([("b", "garden", "Другой", "codex")], {"codex": "Codex"})
+            self.assertAlmostEqual(ledger.report(0, agent="codex")["dollars"], .2)
+            ledger.db.execute(write, (9, *rows[0][1:]))         # and the older board can still write into it
+            ledger.db.rollback()
+            ledger.db.execute("DELETE FROM spent WHERE session='b'")
+            ledger.db.commit()
+            ledger.close()
+
+    def test_codex_opens_in_a_terminal(self):
+        here = str(self.home)
+        closed = self.codex(1, (9, "user", "a"), (8, "end", "Выпустить?"), cwd=here)
+        works = self.codex(2, (9, "user", "b"), (1, "agent", "Собираю."), cwd=here)
+        app = self.codex(3, (9, "user", "c"), (8, "end", "Выпустить?"), cwd=here, entry="Codex Desktop", source="vscode")
+        held = self.codex(4, (9, "user", "d"), (8, "end", "Выпустить?"), cwd=here)
+        self.board.refresh()
+        self.assertEqual({c["title"]: c["app"] for c in self.board.data["cards"]}, {"a": None, "b": None, "c": "codex-desktop", "d": None})
+        started = []
+        self.board.popen = lambda args, **o: started.append((args, o))
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board.Place, "codex_open", lambda _, session: session == held), \
+                unittest.mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CODEX_THREAD_ID": "x"}):
+            self.board.open(closed)
+            for key in (closed, works, app, held):
+                self.assertRaises(ValueError, self.board.open, key)
+            self.assertRaises(ValueError, self.board.stop, closed)
+        (args, options), = started
+        self.assertEqual((args[-3:], options["cwd"]), (["codex", "resume", closed], here))
+        self.assertFalse([k for k in options["env"] if k.startswith("CLAUDE") or k == "CODEX_THREAD_ID"])
+        args, _ = board.Place("Ubuntu", self.home, "/proc").claude(["resume", closed], "/p", None, True, "codex")
+        self.assertEqual((args[args.index("--cd") + 1], args[-4:]), ("/p", ['command codex "$@"; exec bash', "codex", "resume", closed]))
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_copied_command_is_only_text_for_the_shell(self):
+        page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = page[page.index("const command="):page.index("async function ask(")]
+        folders = ["D:\\$(calc)\\it's", "D:\\\u2019;calc;\u2019 [1]", "/p/it's $(calc) `calc`"]
+        cards = [{"place": "Windows", "cwd": folders[0], "config": folders[0], "session": "s"}, {"place": "Windows", "cwd": folders[1], "agent": "codex", "session": "s"},
+                 {"place": "Ubuntu", "cwd": folders[2], "config": folders[2], "session": "s"}, {"place": "Ubuntu", "cwd": folders[2], "agent": "codex", "session": "s"}]
+        done = subprocess.run([shutil.which("node"), "-"], input=(script + f"console.log(JSON.stringify({json.dumps(cards)}.map(command)))").encode(), capture_output=True, timeout=60)
+        shell = "'/p/it'\\''s $(calc) `calc`'"
+        self.assertEqual(json.loads(done.stdout or b"0"), [
+            "cd -LiteralPath 'D:\\$(calc)\\it''s'; $env:CLAUDE_CONFIG_DIR='D:\\$(calc)\\it''s'; claude --resume s",
+            "cd -LiteralPath 'D:\\\u2019\u2019;calc;\u2019\u2019 [1]'; codex resume s",
+            f"cd {shell} && CLAUDE_CONFIG_DIR={shell} command claude --resume s",
+            f"cd {shell} && command codex resume s"], done.stderr)
+
+    def test_a_quick_answer_in_a_branched_codex_chat(self):
+        """The history of the first chat and the first own request, all in one second. The ids carry the time, as in the logs of Codex."""
+        born = int((self.now - 540) * 1000)
+        turn = lambda ms: f"{(born + ms) >> 16:08x}-{(born + ms) & 0xffff:04x}-7000-8000-000000000001"
+        begin = lambda ms: ("event", {"type": "task_started", "turn_id": turn(ms), "started_at": (born + ms) // 1000})
+        end = lambda ms, text: ("event", {"type": "task_complete", "turn_id": turn(ms), "last_agent_message": text})
+        file_id = turn(0)
+        lines = [begin(-90000), ("event", self.tokens(500_000, 500_000, 0)), end(-90000, "Старое?"),
+                 begin(100), ("event", self.tokens(100_000, 0, 0, total=(600_000, 500_000, 0))), end(100, "Новое?")]
+        with unittest.mock.patch.object(Case, "codex_id", staticmethod(lambda n: file_id)):
+            self.codex(1, (9, "event", {"type": "thread_settings_applied", "thread_settings": {}}), *[(9 - i / 600, k, w) for i, (k, w) in enumerate(lines)], forked_from_id="x")
+        self.board.refresh()
+        card, = self.board.data["cards"]
+        self.assertEqual((card["col"], card["q"], card["spent"][1]), ("ask", ["Новое?"], 100_000))
+
+    def test_codex_question_nobody_sees_the_window_of(self):
+        ask = {"type": "function_call", "name": "request_user_input", "call_id": "c1", "arguments": json.dumps({"questions": [{"question": "Какой цвет?"}]})}
+        self.codex(1, (90, "user", "waits"), (80, "item", ask))
+        self.board.fixed = [board.Place("Ubuntu", self.home, "/proc")]
+        self.assertEqual(self.cards()["waits"]["col"], "ask")
+
+    def test_the_last_codex_chat_leaves_but_a_silent_linux_keeps_its_own(self):
+        home, stopped = self.home / "linux", self.home / "stopped"
+        self.board.fixed = [board.Place("Ubuntu", home, "/proc")]
+        self.codex(1, (9, "user", "a"), (8, "end", "Выпустить?"), home=home)
+        self.assertEqual(sorted(self.cards()), ["a"])
+        home.rename(stopped)                                    # the system does not answer
+        self.assertEqual(sorted(self.cards()), ["a"])
+        stopped.rename(home)
+        self.assertEqual(sorted(self.cards()), ["a"])
+        next((home / ".codex").rglob("rollout-*.jsonl")).unlink()
+        self.assertEqual(sorted(self.cards()), [])              # the folder is read and empty
+
+    def test_codex_lock(self):
+        file, place = self.home / ".codex" / "thread-writer-locks" / "k.lock", board.Place("", self.home)
+        self.assertFalse(place.codex_open("k"))
+        file.parent.mkdir(parents=True)
+        file.touch()
+        self.assertFalse(place.codex_open("k"))
+        with open(file, "r+b") as held:
+            if board.WIN:
+                import msvcrt
+                msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+            elif Path("/proc/locks").exists():
+                import fcntl
+                fcntl.flock(held, fcntl.LOCK_EX)
+            else:
+                return
+            self.assertTrue(place.codex_open("k"))
+            if board.WIN:
+                msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1)
+
+    def test_prices_of_openai(self):
+        page = """### Standard pricing data
+| Model | Short context input | Short context output | Short context cached input | Short context 30m write | Short context 12h write | Long context input | Long context output | Long context cached input | Long context 30m write | Long context 12h write |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| gpt-6.2-sol | $3.00 | $10.00 | $0.10 | $2.50 | $5.00 | $4.00 | $15.00 | $0.20 | $5.00 | $10.00 |
+| iris-1 (<272K context length) | $4.00 | $8.00 | $1.00 | - | - | $8.00 | $16.00 | $2.00 | - | - |
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| iris-mini | $1.00 | $2.00 | $0.50 |
+| iris-pro | $30.00 | $180.00 | - |
+### Fast pricing data
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| iris-1 | $10.00 | $20.00 | $2.50 |
+| iris-mini | $2.00 | $4.00 | $1.00 |
+### Batch pricing data
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| iris-batch | $0.10 | $0.20 | $0.05 |
+### Grouped Pricing Table data
+| Category | Model | Input | Output | Cached input | 30m write | 12h write |
+| --- | --- | --- | --- | --- | --- | --- |
+| Codex | iris-codex | $1.75 | $14.00 | $0.175 | - | - |
+| Search | iris-search | $1.25 | $10.00 | $0.125 | - | - |
+"""
+        prices = board.spending.Prices(self.home / "own.json")
+        self.assertIsNone(prices.learn("<html>", "2027-02-01", "OpenAI"))
+        self.assertEqual([(p["Model"], p["From"], p["Limit"], p.get("Fast")) for p in prices.learn(page, "2027-02-01", "OpenAI")],
+                         [("gpt-6.2-sol", "2027-02-01", 272000, None), ("iris-1", "0001-01-01", 272000, 2.5), ("iris-mini", "0001-01-01", 0, None), ("iris-codex", "0001-01-01", 0, None)])
+        self.assertEqual(prices.learn(page, "2027-02-01", "OpenAI"), [])
+        self.assertEqual(prices.checked, {"Claude": "2026-12-24", "OpenAI": "2027-02-01"})
+        cost = lambda model, *n, fast=False, day=(2027, 2, 2): prices.cost(datetime(*day).timestamp(), model, *n, fast)
+        self.assertEqual((cost("gpt-6.2-sol", 100_000, 0, 0, 0, 0), cost("gpt-6.2-sol", 100_000, 0, 0, 0, 0, day=(2027, 1, 1))), (.3, .2))
+        self.assertEqual((cost("iris-1", 100_000, 0, 0, 0, 0, fast=True), cost("iris-1", 300_000, 0, 0, 0, 0)), (1, 2.4))
+        self.assertIsNone(cost("iris-1", 5, 5, 0, 0, 0))        # the page has no price for writing the cache
+        self.assertIsNone(cost("iris-pro", 5, 0, 0, 0, 0))
 
 
 if __name__ == "__main__":
