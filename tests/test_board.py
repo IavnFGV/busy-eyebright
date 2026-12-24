@@ -2,6 +2,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -13,6 +14,7 @@ import unittest
 import unittest.mock
 import urllib.error
 import urllib.request
+import venv
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -22,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("board", str(ROOT / "bin" / "claude-board"))
 board = importlib.util.module_from_spec(importlib.util.spec_from_loader("board", loader))
 loader.exec_module(board)
-mark = board.mark
+mark, moving, texts = board.mark, board.moving, board.texts
 
 
 class Case(unittest.TestCase):
@@ -30,13 +32,16 @@ class Case(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
+        self.local = self.home / "AppData" / "Local"
+        trial = unittest.mock.patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home), "LOCALAPPDATA": str(self.local)})
+        trial.start()
+        self.addCleanup(trial.stop)
         (self.home / ".claude" / "projects" / "p").mkdir(parents=True)
         (self.home / ".claude" / "sessions").mkdir()
         (self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": "u1", "emailAddress": "anna@example.com"}}))
         self.now = time.time()
         self.board = board.Board([board.Place("Windows" if board.WIN else "Linux", self.home)], self.home / "cache.json", self.home)
         self.addCleanup(lambda: self.board.ledger.close())
-        self.board.marks = mark.store(self.home)
 
     def chat(self, key, *lines, entry="cli", cwd="D:\\projects\\garden"):
         """lines: (minutes ago, kind, text or tool or error)."""
@@ -243,7 +248,7 @@ class Case(unittest.TestCase):
 
     def test_marks(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Как вам?"))
-        path = mark.store(self.home)
+        path = self.board.marks
         mark.write(path, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Подходит?"], "session": "a"})
         mark.write(path, {"id": "m2", "col": "later", "at": self.now - 400, "project": "garden", "title": "Потом", "session": "a"})
         cards = self.cards()
@@ -253,6 +258,85 @@ class Case(unittest.TestCase):
         self.assertEqual({k: c["col"] for k, c in self.cards().items()}, {"Потом": "later", "a": "ok"})
         self.assertTrue(self.board.move("m2", "ok"))
         self.assertEqual(self.cards()["Потом"]["col"], "ok")
+
+    def test_strange_marks_do_not_stop_the_board(self):
+        with open(self.board.marks, "a", encoding="utf-8") as out:
+            out.write('{"id":"x1","at":1,"title":"No column"}\n{"id":"x2","col":"later","at":1}\n{"id":"x3","col":"later","at":"soon","title":"T"}\n[1]\nnot json\n')
+        mark.write(self.board.marks, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Да?"]})
+        self.assertEqual(list(self.cards()), ["Макет"])
+        self.assertEqual([w["id"] for w in self.board.state()["waits"]], ["m1"])
+
+    def test_data_folder(self):
+        folder = self.home / "other board"
+        remote = self.home / "remote"
+        remote.mkdir()
+        other = board.Board([self.board.fixed[0], board.Place("Ubuntu", remote)], folder=folder)
+        self.addCleanup(other.ledger.close)
+        mark.write(mark.store(self.home), {"id": "default", "col": "ask", "title": "Elsewhere", "at": self.now})
+        (folder / "board-projects.json").write_text('{"garden":"Garden"}')
+        mark.write(folder / "board.jsonl", {"id": "here", "col": "ask", "title": "Test", "project": "garden", "at": self.now})
+        remote_file = mark.store(remote)
+        mark.write(remote_file, {"id": "away", "col": "ask", "title": "Remote", "at": self.now})
+        default = mark.store(self.home)
+        original = default.read_bytes()
+        remote_before = remote_file.read_bytes()
+        other.refresh()
+        waits = {card["id"]: card for card in other.state()["waits"]}
+        self.assertEqual(set(waits), {"here", "away"})
+        self.assertEqual(waits["here"]["project"], "Garden")
+        self.assertEqual(next(card["place"] for card in other.data["cards"] if card["id"] == "here"), other.fixed[0].name)
+        self.assertEqual(other.prices.path, folder / "prices.json")
+        self.assertTrue((folder / "board-cache.json").exists())
+        self.assertTrue((folder / "spending.db").exists())
+        self.assertTrue(other.move("here", "later"))
+        self.assertEqual(mark.read(folder / "board.jsonl")["here"]["col"], "later")
+        self.assertEqual(remote_file.read_bytes(), remote_before)
+        self.assertEqual(default.read_bytes(), original)
+        local_before = other.marks.read_bytes()
+        self.assertTrue(other.move("away", "later"))
+        self.assertEqual(mark.read(remote_file)["away"]["col"], "later")
+        self.assertEqual(other.marks.read_bytes(), local_before)
+        self.assertEqual(default.read_bytes(), original)
+
+    def test_waits(self):
+        self.assertEqual(self.board.state(), {"ready": False, "waits": []})
+        self.chat("old", (1501, "user", "ok"), (1500, "agent", "Continue?"))
+        self.chat("broken", (21, "user", "ok"), (20, "error", "You've hit your 5-hour limit"))
+        self.chat("new", (9, "user", "ok"), (8, "agent", "Continue?"))
+        cards = self.cards()
+        self.assertTrue(cards["old"]["old"])
+        self.assertEqual(self.board.state(), {"ready": True, "waits": [
+            {"id": cards[key]["id"], "at": cards[key]["at"], "why": why, "project": "garden", "title": cards[key]["title"]}
+            for key, why in [("broken", "stuck"), ("new", "ask")]]})
+        self.assertTrue(self.board.move(cards["new"]["id"], "later"))
+        self.assertTrue(self.board.move(cards["broken"]["id"], "ok"))
+        self.assertEqual(self.board.state()["waits"], [])
+
+    def test_child(self):
+        folder = self.home / "child data"
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+        script = "import runpy, sys; d = runpy.run_path(sys.argv.pop(1)); d['main'].__globals__['linux_places'] = lambda: []; d['main']()"
+        args = [sys.executable, "-c", script, str(ROOT / "bin" / "claude-board"), "--child", "--port", "0", "--data", str(folder)]
+        with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            try:
+                line = []
+                reader = threading.Thread(target=lambda: line.append(child.stdout.readline()), daemon=True)
+                reader.start()
+                reader.join(3)
+                self.assertTrue(line)
+                port = json.loads(line[0])["port"]
+                self.assertGreater(port, 0)
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=2) as response:
+                    self.assertEqual(json.load(response)["waits"], [])
+                child.stdin.close()
+                self.assertEqual(child.wait(timeout=2), 0)
+                self.assertEqual(child.stdout.read(), b"")
+                self.assertTrue((folder / "spending.db").exists())
+                self.assertFalse(mark.store(self.home).parent.exists())
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=2)
 
     def test_cache_and_folders(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
@@ -283,7 +367,11 @@ class Case(unittest.TestCase):
                     return error.code, b""
         body = {"id": self.board.data["cards"][0]["id"], "col": "ok"}
         self.assertEqual(ask("/")[0], 200)
+        self.assertEqual(ask("/?app=1&lang=en&theme=dark")[0], 200)
+        self.assertNotIn("%TEXTS%", ask("/")[1].decode())
         self.assertEqual(json.loads(ask("/api/board")[1])["cards"][0]["col"], "ask")
+        self.assertEqual(ask("/api/state", Origin="https://evil.example")[0], 403)
+        self.assertEqual(json.loads(ask("/api/state")[1]), self.board.state())
         self.assertEqual(ask("/api/board", Host="evil.example")[0], 403)
         self.assertEqual(ask("/api/move", body, Origin="https://evil.example", Content_Type="application/json")[0], 403)
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)
@@ -561,6 +649,325 @@ class Case(unittest.TestCase):
         self.assertEqual((cost("iris-1", 100_000, 0, 0, 0, 0, fast=True), cost("iris-1", 300_000, 0, 0, 0, 0)), (1, 2.4))
         self.assertIsNone(cost("iris-1", 5, 5, 0, 0, 0))        # the page has no price for writing the cache
         self.assertIsNone(cost("iris-pro", 5, 0, 0, 0, 0))
+
+    # Two languages.
+
+    def test_both_languages_say_the_same(self):
+        ru, en = texts.WORDS["ru"], texts.WORDS["en"]
+        self.assertEqual(list(ru), list(en))
+        holes = lambda text: sorted(re.findall(r"\{(\w*)\}", text))
+        for key in ru:
+            self.assertEqual(holes(ru[key]), holes(en[key]), key)
+            self.assertTrue(ru[key].strip() and en[key].strip(), key)
+            self.assertNotRegex(en[key], "[А-Яа-яЁё]", key)
+        self.assertEqual(len(texts.OWN), len([k for k in ru if k.startswith("board.") and "{" not in ru[k]]))      # no two alike
+
+    def test_every_text_is_in_the_dictionary_and_used(self):
+        page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        self.assertNotRegex(page, "[А-Яа-яЁё]")
+        self.assertEqual(page.count('"%TEXTS%"'), 1)
+        called = set(re.findall(r"""data-[ta]="([\w.]+)\"""", page))
+        for inside in re.findall(r"""(?:\btr|clock)\((?=([^()]*))""", page):
+            called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
+        called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
+        for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok")):
+            called |= {start + end for end in ends.split()}
+        called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py"))
+        server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
+        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_"}, set())
+        self.assertEqual(server - set(texts.WORDS["ru"]), set())
+        self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
+
+    def test_the_board_answers_in_english(self):
+        self.chat("a", (9, "user", "делай"), (8, "tool", {"name": "Bash", "input": {}}), cwd="C:\\elsewhere")
+        self.codex(1, (9, "user", "b"), (8, "event", self.tokens(1000, 0, 0)), (8, "error", {"message": "x", "codex_error_info": "usage_limit_exceeded"}), cwd="C:\\new-chat")
+        self.board.refresh()
+        server = board.Server(("127.0.0.1", 0), None)
+        port = server.server_address[1]
+        server.RequestHandlerClass = board.handler(self.board, port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def ask(path, body=None):
+            request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", body and json.dumps(body).encode(), {"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(request, timeout=5) as answer:
+                    return json.load(answer)
+            except urllib.error.HTTPError as error:
+                with error:
+                    return json.load(error)
+        en, ru = ask("/api/board?lang=en"), ask("/api/board")
+        self.assertEqual({c["note"]: c["project"] for c in en["cards"]},
+                         {"The chat was closed in the middle of the work": "General chats", "The Codex limit has run out": "No project"})
+        self.assertEqual({c["note"]: c["project"] for c in ru["cards"]}, {"Чат закрыт посреди работы": "Общие чаты", "Кончился лимит Codex": "Без проекта"})
+        self.assertEqual(sorted(en["days"]), ["General chats", "No project"])
+        self.assertIn("Чат a", [c["title"] for c in en["cards"]])           # the words of the chat stay
+        self.assertEqual({w["project"] for w in ask("/api/state?lang=en")["waits"]}, {"General chats", "No project"})
+        self.assertEqual(ask("/api/spending?lang=en&days=7")["projects"], [["new-chat", "No project"]])
+        self.assertEqual((ask("/api/move?lang=en", {"id": "x", "col": "ok"})["error"], ask("/api/move", {"id": "x", "col": "ok"})["error"]),
+                         ("This card is gone.", "Такой карточки уже нет."))
+        self.assertTrue(ask("/api/move?lang=en", {"id": en["cards"][0]["id"], "col": "later"})["ok"])       # a moved card is not tied to a language
+        self.assertEqual({len(texts.translate(self.board.data, x)["cards"]) for x in ("ru", "en")}, {2})
+        self.assertNotIn("The c", self.board.marks.read_text(encoding="utf-8"))
+
+    # Marks and the move to the app.
+
+    def test_marks_are_where_the_board_looks(self):
+        old, new = self.home / ".claude" / "support-kit", self.local / "busy-eyebright"
+        self.assertEqual(mark.data(), old)
+        new.mkdir(parents=True)
+        (new / "settings.json").write_text("{}")
+        self.assertEqual(mark.data(), old)              # the app is there, the marks have not moved
+        (new / "board.jsonl").write_text("")
+        self.assertEqual(mark.data(), new if board.WIN else old)
+        self.assertEqual(mark.store(), mark.data() / "board.jsonl")
+        self.assertEqual(mark.store(self.home), old / "board.jsonl")        # another home, a Linux inside Windows
+        other = board.Board([])
+        self.addCleanup(other.ledger.close)
+        self.assertEqual(other.marks, mark.store())
+
+    class Outside:
+        """In place of the real board, Task Scheduler and hooks."""
+        def __init__(self, stops=True, task=None):
+            self.did, self.stops, self.task = [], stops, task
+
+        def stop_board(self):
+            self.did.append("stop")
+            if isinstance(self.stops, Exception):
+                raise self.stops
+            return self.stops
+
+        def start_again(self):
+            self.did.append("again")
+
+        def drop_task(self):
+            self.did.append("task")
+            if self.task:
+                raise self.task
+
+        def drop_hooks(self):
+            self.did.append("hooks")
+
+    def ledger(self, folder, *names):
+        """A database with a request of four dollars for every name."""
+        folder.mkdir(parents=True, exist_ok=True)
+        ledger = board.spending.Ledger(folder / "spending.db", board.spending.Prices(folder / "none.json"))
+        ledger.add([(name, "s" + name, False, [self.now, "claude-opus-5-6", 1_000_000, 0, 0, 0, 0, False, "u1"]) for name in names])
+        ledger.know([("s" + name, "garden", name, "claude") for name in names], {"u1": "anna@example.com"})
+        ledger.close()
+
+    def dollars(self, folder):
+        ledger = board.spending.Ledger(folder / "spending.db", board.spending.Prices(folder / "none.json"))
+        try:
+            return ledger.report(0)["dollars"], sorted(x[1] for x in ledger.report(0)["chat"])
+        finally:
+            ledger.close()
+
+    def old_install(self):
+        old = self.home / ".claude" / "support-kit"
+        self.ledger(old, "a", "b")
+        for n in (1, 2):
+            mark.write(old / "board.jsonl", {"id": f"m{n}", "col": "later", "at": n, "title": f"Дело {n}"})
+        (old / "board-projects.json").write_text('{"garden": "Сад"}', encoding="utf-8")
+        (old / "board-cache.json").write_text("{}")
+        (old / "something else.txt").write_text("not ours")
+        return old, self.local / "busy-eyebright"
+
+    def adopt(self, outside, new, skill=ROOT / "skills" / "board", **given):
+        done = moving.adopt(new, self.home, skill, None, outside, **given)
+        for agent in moving.AGENTS:
+            link = self.home / agent / "skills" / "board"
+            if moving.is_link(link):
+                self.addCleanup(lambda link=link: moving.is_link(link) and moving.drop_link(link))
+        return done
+
+    @staticmethod
+    def tree(folder):
+        return {str(f.relative_to(folder)): (f.stat().st_mtime_ns, f.read_bytes()) for f in folder.rglob("*") if f.is_file() and "skills" not in f.parts}
+
+    def test_adopt_moves_everything_once(self):
+        old, new = self.old_install()
+        busy = sqlite3.connect(old / "spending.db")             # a part of the data lies in the log of the database
+        self.addCleanup(busy.close)
+        busy.execute("PRAGMA journal_mode=WAL")
+        busy.execute("UPDATE chat SET title='свежий' WHERE session='sb'")
+        busy.commit()
+        self.assertGreater((old / "spending.db-wal").stat().st_size, 0)
+        before = {f.name: f.read_bytes() for f in old.iterdir() if not f.name.startswith("spending")}
+        outside = self.Outside()
+        done = self.adopt(outside, new)
+        self.assertEqual((done["ok"], done["problem"], sorted(done["moved"])), (True, None, ["board-cache.json", "board-projects.json", "board.jsonl", "spending.db"]))
+        self.assertEqual((outside.did[0], sorted(outside.did)), ("stop", ["hooks", "stop", "task"]))
+        self.assertEqual(self.dollars(new), (8, ["a", "свежий"]))
+        self.assertEqual({f.name: f.read_bytes() for f in old.iterdir() if not f.name.startswith("spending")}, before)
+        self.assertFalse((new / "something else.txt").exists())
+        backup = Path(done["backup"])
+        self.assertEqual((backup.parent, mark.read(backup / "board.jsonl")), (old.parent, mark.read(old / "board.jsonl")))
+        self.assertEqual(self.dollars(backup)[0], 8)
+        for agent in moving.AGENTS:
+            self.assertTrue(moving.same(moving.target_of(self.home / agent / "skills" / "board"), ROOT / "skills" / "board"))
+        all_files = self.tree(self.home)
+        self.assertEqual(self.adopt(self.Outside(stops=False), new), {"ok": True, "moved": [], "backup": None, "problem": None})
+        self.assertEqual({k: v for k, v in self.tree(self.home).items() if "support-kit" + os.sep + "spending" not in k}, {k: v for k, v in all_files.items() if "support-kit" + os.sep + "spending" not in k})
+
+    def test_adopt_without_an_old_install(self):
+        new = self.local / "busy-eyebright"
+        self.assertEqual(self.adopt(self.Outside(stops=False), new), {"ok": True, "moved": [], "backup": None, "problem": None})
+        self.assertEqual((new / "board.jsonl").read_bytes(), b"")           # from now on the marks go here
+        self.assertFalse((self.home / ".claude" / "support-kit").exists())
+
+    def test_adopt_adds_to_what_the_app_already_has(self):
+        old, new = self.old_install()
+        self.ledger(new, "b", "c")
+        price = lambda day, x: {"Model": "claude-iris-6", "From": day, "Usual": dict.fromkeys(board.spending.RATES, x), "Limit": 0, "Long": None}
+        (old / "prices.json").write_text(json.dumps({"Checked": {"Claude": "2027-01-05"}, "Prices": [price("2027-01-01", 1), price("2027-01-05", 2)]}))
+        (new / "prices.json").write_text(json.dumps({"Checked": {"Claude": "2027-01-07", "OpenAI": "2027-01-07"}, "Prices": [price("2027-01-07", 2)]}))
+        (new / "board-projects.json").write_text('{"garden": "Новый сад", "iris": "Ирис"}', encoding="utf-8")
+        mark.write(new / "board.jsonl", {"id": "m1", "col": "ok", "at": 9, "title": "Дело 1"})
+        self.assertEqual(sorted(self.adopt(self.Outside(), new)["moved"]), ["board-cache.json", "board.jsonl", "prices.json", "spending.db"])
+        self.assertEqual(self.dollars(new), (12, ["a", "b", "c"]))
+        self.assertEqual({k: x["col"] for k, x in mark.read(new / "board.jsonl").items()}, {"m1": "ok", "m2": "later"})     # closed stays closed
+        self.assertEqual(json.loads((new / "board-projects.json").read_text(encoding="utf-8"))["garden"], "Новый сад")
+        prices = json.loads((new / "prices.json").read_text())
+        self.assertEqual(([p["From"] for p in prices["Prices"]], prices["Checked"]), (["2027-01-01", "2027-01-05"], {"Claude": "2027-01-07", "OpenAI": "2027-01-07"}))
+        mark.write(old / "board.jsonl", {"id": "m2", "col": "ok", "at": time.time()})        # by a chat that still had the old skill
+        self.assertEqual(self.adopt(self.Outside(), new)["moved"], ["board.jsonl"])
+        self.assertEqual(mark.read(new / "board.jsonl")["m2"]["col"], "ok")
+        self.assertEqual(self.adopt(self.Outside(), new)["moved"], [])
+
+    def test_adopt_fails_and_the_old_board_goes_on(self):
+        old, new = self.old_install()
+        before = self.tree(old)
+        outside = self.Outside(stops=texts.Refusal("move.still_runs"))
+        done = self.adopt(outside, new, lang="en")
+        self.assertEqual((done["ok"], done["problem"], outside.did), (False, texts.say("move.still_runs", "en"), ["stop"]))
+        self.assertFalse(new.exists())
+        put = moving.put
+
+        def full(path, body):
+            if path.name == "board.jsonl":
+                raise OSError("disk is full")
+            put(path, body)
+        outside = self.Outside()
+        with unittest.mock.patch.object(moving, "put", full):
+            done = self.adopt(outside, new)
+        self.assertEqual((done["ok"], outside.did, mark.data()), (False, ["stop", "again"], old))
+        self.assertIn("disk is full", done["problem"])
+        self.assertFalse((self.home / ".claude" / "skills").exists())
+        self.assertEqual(self.tree(old), before)
+        self.assertEqual((self.adopt(self.Outside(), new)["ok"], self.dollars(new)[0]), (True, 8))          # the next time it goes on
+
+    def test_adopt_tells_about_a_damaged_database(self):
+        old, new = self.old_install()
+        (old / "spending.db").write_bytes(b"not a database at all" * 100)
+        done = self.adopt(self.Outside(), new)
+        self.assertEqual((done["ok"], done["problem"]), (False, texts.say("move.damaged", path=old / "spending.db")))
+        self.assertEqual([f.name for f in new.iterdir()], [])
+
+    def test_adopt_when_the_task_stays(self):
+        old, new = self.old_install()
+        done = self.adopt(self.Outside(task=OSError("denied")), new)
+        self.assertFalse(done["ok"])
+        self.assertIn("denied", done["problem"])
+        self.assertEqual((len(done["moved"]), self.dollars(new)[0]), (4, 8))
+
+    def test_links_of_the_skill(self):
+        new, link, codex = self.local / "busy-eyebright", self.home / ".claude" / "skills" / "board", self.home / ".codex" / "skills" / "board"
+        other = self.home / "other" / "skills" / "board"
+        shutil.copytree(ROOT / "skills" / "board", other)
+        (other / "deep").mkdir()
+        (other / "deep" / "file").write_text("stays")
+        link.parent.mkdir(parents=True)
+        moving.make_link(link, other)
+        codex.mkdir(parents=True)
+        (codex / "SKILL.md").write_text("---\nname: another\n---")
+        done = self.adopt(self.Outside(), new)
+        self.assertEqual((done["ok"], done["problem"]), (True, texts.say("move.occupied", path=codex)))
+        self.assertTrue(moving.same(moving.target_of(link), ROOT / "skills" / "board"))
+        self.assertEqual(((other / "deep" / "file").read_text(), (other / "mark.py").is_file(), (codex / "SKILL.md").is_file()), ("stays", True, True))
+        self.assertRaises(OSError, moving.drop_link, codex)
+
+        moving.drop_link(link)                          # a copy of the program that is gone
+        gone = self.home / "gone" / "skills" / "board"
+        gone.mkdir(parents=True)
+        moving.make_link(link, gone)
+        shutil.rmtree(gone.parent)
+        self.adopt(self.Outside(), new)
+        self.assertTrue(moving.same(moving.target_of(link), ROOT / "skills" / "board"))
+
+        moving.release(new, self.home, other, None)     # another copy of the program is removed
+        self.assertTrue(moving.is_link(link))
+        self.assertEqual(moving.release(new, self.home, ROOT / "skills" / "board", None)["ok"], True)
+        self.assertFalse(os.path.lexists(link))
+        self.assertTrue((ROOT / "skills" / "board" / "mark.py").is_file() and codex.is_dir() and (new / "board.jsonl").is_file())
+
+        foreign = self.home / "foreign"
+        foreign.mkdir()
+        moving.make_link(link, foreign)
+        self.addCleanup(lambda: moving.is_link(link) and moving.drop_link(link))
+        self.assertIn(str(link), self.adopt(self.Outside(), new)["problem"])
+        self.assertTrue(moving.same(moving.target_of(link), foreign))
+
+    def test_adopt_as_the_app_calls_it(self):
+        old, new = self.old_install()
+        script = ("import runpy, sys; d = runpy.run_path(sys.argv.pop(1)); g = d['main'].__globals__\n"
+                  "class Outside:\n    def __init__(self, port): pass\n    def __getattr__(self, name): return lambda: False\n"
+                  "g['Outside'] = Outside; g['own_python'] = lambda: None; d['main']()")
+        run = lambda *args: subprocess.run([sys.executable, "-B", "-c", script, str(ROOT / "bin" / "claude-board"), *args, "--data", str(new)], stdout=subprocess.PIPE, timeout=60)
+        done = run("--adopt", "--lang", "en")
+        line = json.loads(done.stdout)
+        self.addCleanup(lambda: run("--release"))
+        if not board.WIN:
+            self.assertEqual((done.returncode, line["ok"], line["problem"]), (1, False, texts.say("move.windows_only", "en")))
+            return
+        self.assertEqual((done.returncode, line["ok"], len(line["moved"]), done.stdout.count(b"\n")), (0, True, 4, 1))
+        self.assertTrue(moving.is_link(self.home / ".codex" / "skills" / "board"))
+        self.assertEqual((run("--release").returncode, moving.is_link(self.home / ".codex" / "skills" / "board")), (0, False))
+
+    def test_the_old_board_is_stopped(self):
+        server = board.Server(("127.0.0.1", 0), None)
+        port = server.server_address[1]
+        server.RequestHandlerClass = board.handler(self.board, port)
+        threading.Thread(target=lambda: (server.serve_forever(0.05), server.server_close()), daemon=True).start()
+        outside = board.Outside(port)
+        self.assertTrue(outside.stop_board())
+        self.assertFalse(board.running(port))
+        self.assertFalse(outside.stop_board())
+        left = [True, True]
+        with unittest.mock.patch.object(outside, "has_task", lambda: left.pop()), unittest.mock.patch.object(board, "powershell", lambda script: True):
+            self.assertRaises(OSError, outside.drop_task)
+
+    @unittest.skipUnless(board.WIN, "the installed program is for Windows")
+    def test_commands_find_the_python_of_the_program(self):
+        program = self.home / "Мои программы (x)" / "App"
+        for name in ("bin", "board", "skills"):
+            shutil.copytree(ROOT / name, program / "service" / name, ignore=shutil.ignore_patterns("__pycache__"))
+        new, link = self.local / "busy-eyebright", self.home / ".claude" / "skills" / "board"
+        new.mkdir(parents=True)
+        (new / "board.jsonl").write_text("")
+        link.parent.mkdir(parents=True)
+        venv.create(self.home / "venv")
+        (program / "python").mkdir()
+        for file in ("Scripts/python.exe", "pyvenv.cfg"):
+            shutil.copy(self.home / "venv" / file, program / "python")
+        for a, b in ((new / "python", program / "python"), (link, program / "service" / "skills" / "board")):
+            moving.make_link(a, b)
+            self.addCleanup(moving.drop_link, a)
+        env = {**os.environ, "PATH": os.path.join(os.environ["SystemRoot"], "System32"), "PYTHONDONTWRITEBYTECODE": "1"}
+        run = lambda *args: subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        for name in ("busy-eyebright.cmd", "claude-board.cmd"):
+            self.assertIn("--autostart", run(str(program / "service" / "bin" / name), "--help").stdout.decode("utf-8", "replace"))
+        done = run(str(link / "mark.cmd"), "later", "--title", "Дело «раз»")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual([x["title"] for x in mark.read(new / "board.jsonl").values()], ["Дело «раз»"])
+        self.assertEqual(run(str(link / "mark.cmd"), "close", "nothing").returncode, 2)
+
+    @unittest.skipUnless(os.name == "posix", "the wrapper of Linux")
+    def test_mark_of_linux(self):
+        done = subprocess.run(["sh", str(ROOT / "skills" / "board" / "mark.sh"), "later", "--title", "Дело «раз»"], stdout=subprocess.PIPE, timeout=60)
+        self.assertEqual((done.returncode, [x["title"] for x in mark.read(mark.store(self.home)).values()]), (0, ["Дело «раз»"]))
 
 
 if __name__ == "__main__":

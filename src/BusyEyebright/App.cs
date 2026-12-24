@@ -1,0 +1,300 @@
+using System.IO;
+using System.Windows;
+using BusyGarden.Wpf;
+
+namespace BusyEyebright;
+
+/// <summary>The eye near the clock, its menu, the window of the board and the one of the settings, and the board they show.</summary>
+internal sealed class App(bool demo, bool updated) : Application
+{
+    private static readonly TimeSpan MovePatience = TimeSpan.FromMinutes(5);
+    private readonly BoardFiles files = BoardFiles.Find(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+    private Board? board;
+    private BoardState? before; // Until the board has been started.
+    private TrayIcon? tray;
+    private TrayMenu? menu;
+    private TrayHint? hint;
+    private BoardWindow? window;
+    private SettingsWindow? settings;
+    private bool closing, pretended;
+
+    internal AppSettings Settings { get; private set; } = new();
+    internal Services Services { get; private set; } = null!;
+    internal Theme Theme { get; private set; } = null!;
+    internal Eyes Eyes { get; private set; } = null!;
+    internal bool Demo => demo;
+
+    /// <summary>What is known about the board now.</summary>
+    internal BoardState State => before ?? board?.State ?? new(BoardStage.Starting);
+
+    /// <summary>What the board has said about the old data: why they did not come, or what to look at when they did.</summary>
+    internal string Problem { get; private set; } = "";
+
+    /// <summary>Only pictures are needed: no icon near the clock.</summary>
+    internal bool Still { get; init; }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if (Still) return;
+        var first = !AppSettings.Exist;
+        Settings = AppSettings.Load();
+        if (!AppSettings.Exist) Settings.Save(); // Also when a broken file was put aside.
+        Prepare();
+        Animations.User = Settings.Animation;
+        DispatcherUnhandledException += (_, error) =>
+        {
+            Services.Log("crash", error.Exception);
+            error.Handled = tray != null; // Once it lives near the clock, one failed action does not end it.
+        };
+
+        tray = new TrayIcon((_, _) => { }, Phrases.Tip(State));
+        tray.Follow(Theme.Flower, Eyes.Clock);
+        tray.MenuAsked += () => { hint?.Leave(); menu!.Toggle(tray.Bounds()); };
+        tray.OpenAsked += () => { menu!.Dismiss(); ShowBoard(); };
+        Services.Checked += Fill;
+        Tell();
+        Speech.Changed += Tell;
+
+        if (Services.Install.TakeResult(updated) is var (version, problem))
+            Say(problem == null ? Speech.Text("hint.updated") : Speech.Text("hint.update-failed"), problem ?? Speech.Text("hint.updated-more", version.Product, version.Build));
+        else if (first) Say(Speech.Text("hint.first"), Speech.Text("hint.first-more"));
+
+        if (demo) StartBoard();
+        else
+        {
+            StartLog();
+            if (files.Whole && Adoption.Needed(Settings)) Adopt();
+            else StartBoard();
+        }
+        if (demo) ShowBoard();
+        Services.Start();
+    }
+
+    private void Prepare()
+    {
+        Speech.Load(typeof(App).Assembly);
+        Speech.Choose(AppSettings.Choice<LanguageChoice>(Settings.Language));
+        var pair = BusyGarden.Motion.Data.Colors.Current.Pairs.Any(pair => pair.Id == Settings.Pair) ? Settings.Pair : null;
+        Theme = Theme.Attach(this, "eyebright", pair, AppSettings.Choice<ThemeChoice>(Settings.Theme));
+        Services = new Services(demo, () => Settings.CheckUpdates);
+        Eyes = new Eyes(Theme.Flower);
+    }
+
+    private static string LogFile => AppFolder.Of("board.log");
+
+    // One log for one life of the program.
+    private static void StartLog()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppFolder.Path);
+            File.Delete(LogFile);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Brings the old data, then starts the board.</summary>
+    internal async void Adopt()
+    {
+        Tell(new(BoardStage.Moving));
+        var result = await Adoption.Run(() => files.Command("--adopt", "--lang", Speech.Russian ? "ru" : "en"), MovePatience);
+        if (closing) return;
+        Services.Log("adopt", result.Done ? null : "NotMoved");
+        Problem = result.Problem;
+        if (result.Done) // It may have a word for the user all the same.
+        {
+            Finish();
+            if (Problem != "" && window is not { IsVisible: true }) Say(Speech.Text("hint.moved"), Problem);
+            return;
+        }
+        Tell(new(BoardStage.NotMoved));
+        if (window is not { IsVisible: true }) Say(Speech.Text("board.not-moved"), Speech.Text("hint.not-moved-more"));
+    }
+
+    /// <summary>The user has decided to do without the old data.</summary>
+    internal void StartWithoutOld()
+    {
+        Problem = "";
+        Finish();
+    }
+
+    /// <summary>The user has read it.</summary>
+    internal void Forgive()
+    {
+        Problem = "";
+        window?.ShowState();
+    }
+
+    private void Finish()
+    {
+        Settings.Adopted = true;
+        Settings.Save();
+        StartBoard();
+    }
+
+    internal void Retry() => board?.Retry();
+
+    private void StartBoard()
+    {
+        if (board != null) return;
+        board = new Board(demo ? () => new BoardDemo(files.Pages, () => Speech.Russian) : () => new ChildBoard(files.Command("--child", "--port", "0"), LogFile),
+            what => Services.Log("board", what == "board_started" ? null : what));
+        board.Changed += () => Dispatcher.BeginInvoke(() => Tell(null));
+        Tell(null);
+        board.Start();
+    }
+
+    private void Tell(BoardState? now)
+    {
+        if (closing) return;
+        before = now;
+        Eyes.Follow(State.Waits, Animations.Now);
+        tray?.Update(Phrases.Tip(State));
+        menu?.SetState(Phrases.State(State));
+        window?.ShowState();
+    }
+
+    /// <summary>For pictures: the look, the services and a made-up state.</summary>
+    internal void Pretend(BoardState state, string problem = "")
+    {
+        Problem = problem;
+        if (Theme == null)
+        {
+            Prepare();
+            Services!.Checked += Fill;
+            Tell();
+            Speech.Changed += Tell;
+        }
+        Tell(state);
+    }
+
+    /// <summary>The start together with Windows. A trial copy does not touch it.</summary>
+    internal bool WithWindows
+    {
+        get => demo || Still ? pretended : StartupRegistration.IsEnabled();
+        set
+        {
+            if (demo || Still) pretended = value;
+            else StartupRegistration.SetEnabled(value);
+        }
+    }
+
+    /// <summary>All settings as at the first start. The marks and the spending of the board stay.</summary>
+    /// <returns>False when the disk did not take them.</returns>
+    internal bool Reset()
+    {
+        Settings = new() { Adopted = Settings.Adopted };
+        var saved = Settings.Save();
+        if (WithWindows) WithWindows = false;
+        Animations.User = Settings.Animation;
+        Theme.Choose(ThemeChoice.System);
+        Theme.ChoosePair(Theme.Flower.Pair ?? Theme.Flower.Id);
+        Speech.Choose(LanguageChoice.System); // The last: the windows read everything again after it.
+        return saved;
+    }
+
+    /// <summary>The cross only hides the windows, so here everything is closed for good.</summary>
+    internal void End()
+    {
+        closing = true;
+        window?.CloseForGood();
+        settings?.CloseForGood();
+        menu?.CloseForGood();
+        hint?.Close();
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        closing = true;
+        settings?.Stop();
+        tray?.Dispose();
+        board?.Dispose();
+        Services?.Dispose();
+        base.OnExit(e);
+    }
+
+    private void Say(string words, string more) => hint!.Say(words, more, tray!.Bounds(), longer: true);
+
+    /// <summary>The menu and the hint have their language from the beginning, so another one brings new ones.</summary>
+    private void Tell()
+    {
+        if (closing) return;
+        menu?.CloseForGood();
+        hint?.Close();
+        menu = new TrayMenu(Phrases.Name) { Unwatched = Still, Sign = new FlowerSign { Width = 30, Height = 30, Stage = Eyes.Window } };
+        hint = new TrayHint(Phrases.Name) { Sign = new FlowerSign { Stage = Eyes.Window } };
+        hint.Clicked += ShowBoard;
+        menu.SetState(Phrases.State(State));
+        tray?.Update(Phrases.Tip(State));
+        Fill();
+    }
+
+    internal TrayMenu? Menu => menu;
+    internal TrayHint? Hint => hint;
+
+    private void Fill()
+    {
+        if (closing || menu == null) return;
+        menu.Items =
+        [
+            new(Speech.Text("menu.open"), ShowBoard) { Icon = "view" },
+            new(Speech.Text("menu.settings"), () => ShowSettings(null)) { Icon = "settings", Dot = Services.HasUpdate ? Speech.Text("menu.new-version") : null },
+            new(Speech.Text("menu.exit"), End) { Separated = true },
+        ];
+    }
+
+    internal void ShowBoard()
+    {
+        if (tray == null || closing) return; // A second copy may ask before this one is ready.
+        hint?.Leave();
+        window ??= MakeBoard();
+        if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window); // Also over the whole screen, if it was.
+        window.Show();
+        window.Activate();
+    }
+
+    /// <param name="from">The button that asks; null is the menu near the clock.</param>
+    internal void ShowSettings(FrameworkElement? from, int? section = null)
+    {
+        if (closing) return;
+        hint?.Leave();
+        settings ??= MakeSettings();
+        if (section is { } chosen) settings.Section = chosen;
+        if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
+        if (settings.IsVisible)
+        {
+            settings.Activate();
+            return;
+        }
+        if (from != null) settings.OpenFrom(from);
+        else settings.OpenFrom(() => tray?.Bounds() is { } at ? new Rect(at.X, at.Y, at.Width, at.Height) : null);
+    }
+
+    /// <summary>For pictures: outside the screen.</summary>
+    internal (BoardWindow Board, SettingsWindow Settings) Aside(int left)
+    {
+        (window, settings) = (MakeBoard(), MakeSettings());
+        settings.AppearOnShow = false;
+        foreach (var each in new Window[] { window, settings })
+        {
+            (each.WindowStartupLocation, each.Left, each.Top) = (WindowStartupLocation.Manual, left, 0);
+            (each.ShowActivated, each.ShowInTaskbar) = (false, false);
+            each.Show();
+        }
+        return (window, settings);
+    }
+
+    private BoardWindow MakeBoard() => Dress(new BoardWindow(this));
+    private SettingsWindow MakeSettings() => Dress(new SettingsWindow(this));
+
+    private T Dress<T>(T made) where T : Window
+    {
+        void Paint() => made.Icon = IconPicture.ForWindow(EyePainter.Icon(Theme.Flower, () => BusyGarden.Motion.EyePose.Calm));
+        Paint();
+        Theme.IconChanged += Paint; // The windows live as long as the program.
+        return made;
+    }
+}
