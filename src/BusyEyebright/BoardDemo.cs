@@ -70,10 +70,12 @@ internal sealed class BoardDemo : IBoardRun
     {
         const string json = "application/json; charset=utf-8";
         byte[]? File(string name) => Path.Combine(pages, name) is var file && System.IO.File.Exists(file) ? System.IO.File.ReadAllBytes(file) : null;
+        // The real board puts the texts into its page too.
+        byte[]? Page() => File("page.html") is { } page && File("texts.json") is { } texts ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(page).Replace("\"%TEXTS%\"", JsonNode.Parse(texts)!.ToJsonString())) : null;
         byte[] Bytes(JsonNode node) => Encoding.UTF8.GetBytes(node.ToJsonString());
         return path switch
         {
-            "/" => ("text/html; charset=utf-8", File("page.html") ?? Encoding.UTF8.GetBytes(Stub)),
+            "/" => ("text/html; charset=utf-8", Page() ?? Encoding.UTF8.GetBytes(Stub)),
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),

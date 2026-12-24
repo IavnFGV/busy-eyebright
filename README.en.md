@@ -20,6 +20,8 @@ Watches over the chats of your AI agents: which one waits for your answer, which
 - Answer in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
 
+<img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
+
 ### Spending
 The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. Above the board is what is left of the Codex limit. The history stays when old logs are deleted.
 
@@ -32,7 +34,7 @@ Download `BusyEyebright-…-win-x64-setup.exe` from [Releases](https://github.co
 
 If you had the `claude-board` board, the installer moves the marks and the history of spending and removes the old autostart. The old data stays where it was, with a backup beside it.
 
-The board without a window, for WSL or Linux, is described in "Development".
+The board without a window, for WSL or Linux, is described there too, at the end.
 
 ## Settings
 
@@ -56,8 +58,6 @@ The Russian name, *ochanka*, comes from an old word for eyes, and the English on
 
 Eyebright grows in the [Busy Garden](https://github.com/IavnFGV/busy-garden). Behind my grandmother's fence there were both flowers and cucumbers. It is the same here: small programs I have grown for myself, and all of them are busy.
 
-## Development
-
-See the [Russian README](README.md#разработка).
+How to build it is told in the [Russian README](README.md#разработка).
 
 License: [AGPL-3.0](LICENSE). Third-party libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -122,12 +122,22 @@ public sealed class Tests
     private static string Home([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
 
     [Fact]
+    public async Task DemoShowsTheRealPageWithItsTexts()
+    {
+        using var demo = new BoardDemo(BoardFiles.Find(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)).Pages, () => true);
+        using var client = new System.Net.Http.HttpClient();
+        var page = await client.GetStringAsync(await demo.Address);
+        Assert.Contains("const TEXTS={\"ru\"", page);
+        Assert.DoesNotContain("%TEXTS%", page);
+    }
+
+    [Fact]
     public void JournalHasOnlyWordsOfTheProgramAndThePlaceOfAnError()
     {
         var services = new Services(true, () => true);
         services.Log("board");
         services.Log("board", "board_fell");
-        try { throw new IOException(@"C:\Users\somebody\secret.txt"); }
+        try { throw new IOException(@"D:\papers\secret.txt"); }
         catch (IOException error) { services.Log("crash", error); }
         var journal = File.ReadAllText(AppFolder.Of("events.jsonl"));
         Assert.Contains("board_fell", journal);
