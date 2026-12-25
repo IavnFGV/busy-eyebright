@@ -532,10 +532,10 @@ class Case(unittest.TestCase):
         limits = [{"service": "claude", "account": evil, "group": None, "at": now - 60, "windows": [[300, 95, now + 900], [10080, 10, now - 5]]},
                   {"service": "codex", "account": None, "group": None, "at": now - 1200, "windows": [[300, 20, None]]},
                   {"service": "codex", "account": None, "group": None, "at": now - 60, "place": "Ubuntu", "windows": [[300, 20, None]]}]
-        script = """const node=(t,x)=>({t,c:'',kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a}});
-const el=(t,c,x)=>Object.assign(node(t,x),{c}),box=node('div'),document={querySelectorAll:()=>[box]},LANG='en',LOC='en-GB';
+        script = """const node=(t,x)=>({t,c:'',kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},style:{setProperty(){}}});
+const el=(t,c,x)=>Object.assign(node(t,x),{c:c||''}),box=node('div'),document={querySelectorAll:()=>[box]},LANG='en',LOC='en-GB';
 const flat=n=>typeof n=='string'?n:n.kids.map(flat).join(''),tags=n=>typeof n=='string'?[]:[n.t+(n.c&&'.'+n.c),...n.kids.flatMap(tags)];
-""" + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock=", "function limit()"))) \
+""" + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock=", "function limit()", " p.append(el('span','',l.place"))) \
             + "\nlimit();const full=[box.hidden,box.kids.map(flat),tags(box)];D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
@@ -543,9 +543,9 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join(''),tags=n=>typeof n=='
         self.assertEqual((hidden, empty), (False, True))
         self.assertTrue(rows[0].startswith(f"Claude · {evil} limit. 5 hours: 5% left, renews "), rows[0])
         self.assertTrue(rows[0].endswith("Week: already renewed. "), rows[0])           # a reset that has passed, and a fresh time is not told
-        self.assertRegex(rows[1], r"^Codex limit\. 5 hours: 80% left\. As of [^,]*(, \d\d:\d\d)?\.$")
+        self.assertRegex(rows[1], r"^Codex limit\. 5 hours: 80% left\.  +As of [^,]*(, \d\d:\d\d)?\.$")
         self.assertRegex(rows[2], r"As of .*Ubuntu\.$")
-        self.assertEqual(tags, ["div", "p", "b.bad", "p", "b", "p", "b"])
+        self.assertEqual(tags, ["div", "p", "span", "span", "b.bad", "span", "span", "p", "span", "span", "b", "span", "span", "p", "span", "span", "b", "span", "span"])
 
     def test_codex_spending(self):
         million = 1_000_000
