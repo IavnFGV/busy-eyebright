@@ -252,8 +252,7 @@ internal sealed class App(bool demo, bool updated) : Application
         hint?.Leave();
         window ??= MakeBoard();
         if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window); // Also over the whole screen, if it was.
-        window.Show();
-        window.Activate();
+        window.Open();
     }
 
     /// <param name="from">The button that asks; null is the menu near the clock.</param>
@@ -270,8 +269,11 @@ internal sealed class App(bool demo, bool updated) : Application
             return;
         }
         if (from != null) settings.OpenFrom(from);
-        else settings.OpenFrom(() => tray?.Bounds() is { } at ? new Rect(at.X, at.Y, at.Width, at.Height) : null);
+        else settings.OpenFrom(NearClock);
     }
+
+    /// <summary>Where the windows fly from and back to.</summary>
+    internal Rect? NearClock() => tray?.Bounds() is { } at ? new Rect(at.X, at.Y, at.Width, at.Height) : null;
 
     /// <summary>For pictures: outside the screen.</summary>
     internal (BoardWindow Board, SettingsWindow Settings) Aside(int left)

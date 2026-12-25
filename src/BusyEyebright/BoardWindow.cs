@@ -15,6 +15,7 @@ internal sealed class BoardWindow : Window
     private readonly TextBlock state = Block("SectionText"), title = Block("PageText"), about = Block("BodyText"), detail = Block("NoteText");
     private readonly Button settings = new(), main = new(), other = new();
     private readonly StackPanel message;
+    private readonly FlowerSign sign;
     private readonly TextBlock noteText = Block("BodyText");
     private readonly Button noteRead = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border note = new() { Margin = new Thickness(20, 0, 20, 10) };
@@ -33,7 +34,7 @@ internal sealed class BoardWindow : Window
         WindowFrame.Follow(this);
         if (!app.Still) Place();
 
-        var sign = new FlowerSign { Width = 34, Height = 34, BloomOnHover = true, Stage = app.Eyes.Window, Margin = new Thickness(0, 0, 12, 0) };
+        sign = new FlowerSign { Width = 34, Height = 34, BloomOnHover = true, Stage = app.Eyes.Window, Margin = new Thickness(0, 0, 12, 0) };
         DockPanel.SetDock(sign, Dock.Left);
         DockPanel.SetDock(settings, Dock.Right);
         BusyGarden.Wpf.Sign.SetIcon(settings, "settings");
@@ -116,6 +117,9 @@ internal sealed class BoardWindow : Window
         Tell();
     }
 
+    /// <summary>Out of the icon near the clock.</summary>
+    internal void Open() => FrameFlight.Open(this, sign, app.NearClock);
+
     internal void CloseForGood()
     {
         ending = true;
@@ -128,7 +132,7 @@ internal sealed class BoardWindow : Window
         Remember();
         if (e.Cancel || ending) return;
         e.Cancel = true; // The cross only hides the window.
-        Dispatcher.BeginInvoke(Hide);
+        Dispatcher.BeginInvoke(() => FrameFlight.Hide(this, sign, app.NearClock));
     }
 
     private void Wake() => page.Wake(IsVisible && WindowState != WindowState.Minimized);
