@@ -457,9 +457,95 @@ class Case(unittest.TestCase):
         self.codex(1, (9, "user", "a"), (3, "event", self.tokens(5, 0, 5, limits=limits(37.0))), (2, "event", {"type": "token_count", "info": None, "rate_limits": {"limit_id": "premium", "primary": None}}))
         self.codex(2, (9, "user", "b"), (6, "event", self.tokens(5, 0, 5, limits=limits(20.0))), entry="codex_exec", source="exec")
         self.board.refresh()
-        limit = self.board.data["limit"]
+        limit, = self.board.data["limits"]
+        self.assertEqual((limit["service"], limit["account"], limit["place"]), ("codex", None, "Windows" if board.WIN else "Linux"))
         self.assertEqual([w[:2] for w in limit["windows"]], [[300, 37.0], [10080, 40.0]])
         self.assertAlmostEqual(limit["at"], self.now - 180, delta=1)
+
+    # What Limits Meter tells.
+
+    def stamp(self, ahead):
+        return datetime.fromtimestamp(int(self.now) + ahead, timezone.utc).isoformat().replace("+00:00", "Z")
+
+    def row(self, service="claude", ago=60, left=80, **more):
+        return {"service": service, "account": None, "measured_utc": self.stamp(-ago),
+                "windows": [{"name": "5h", "left_percent": left, "resets_utc": self.stamp(900)}, {"name": "week", "left_percent": 40, "resets_utc": None}], **more}
+
+    def meter(self, *rows, **more):
+        self.board.meter = self.local / "LimitsMeter" / "limits.json"
+        self.board.meter.parent.mkdir(parents=True, exist_ok=True)
+        self.board.meter.write_text(json.dumps({"format": 1, "written_utc": self.stamp(0), "services": rows, **more}), encoding="utf-8")
+        return self.told()
+
+    def told(self):
+        self.board.refresh()
+        return [(r["service"], r["account"], r["group"], round(100 - r["windows"][0][1])) for r in self.board.data["limits"]]
+
+    def codex_log(self, ago, used):
+        self.codex(1, (ago + 1, "user", "a"), (ago, "event", self.tokens(5, 0, 5, limits={"limit_id": "codex", "primary": {"used_percent": used, "window_minutes": 300, "resets_at": int(self.now) + 900}})))
+
+    def test_limits_of_every_service(self):
+        self.assertEqual(self.meter(self.row("codex", main=True), self.row(account="дом"), self.row(account="work", left=7.5), self.row("antigravity", group="Gemini"), self.row("antigravity", group="Claude + GPT")),
+                         [("codex", None, None, 80), ("claude", "дом", None, 80), ("claude", "work", None, 8), ("antigravity", None, "Gemini", 80), ("antigravity", None, "Claude + GPT", 80)])
+        first = self.board.data["limits"][0]
+        self.assertEqual((first["windows"], first["at"]), ([[300, 20, int(self.now) + 900], [10080, 60, None]], int(self.now) - 60))
+        self.assertEqual(self.meter(self.row(ago=86000), self.row(ago=87000), self.row(ago=-4000)), [("claude", None, None, 80)])       # older than a day; from the future
+
+    def test_codex_is_told_once_by_the_newer_word(self):
+        self.codex_log(5, 37.0)
+        self.assertEqual(self.meter(self.row("codex", main=True, account="дом"), self.row("codex", main=False, account="work", left=9)), [("codex", "дом", None, 80), ("codex", "work", None, 9)])
+        self.assertEqual(self.meter(self.row("codex", ago=600, main=True, account="дом"), self.row("codex", main=False, account="work", left=9)), [("codex", "дом", None, 63), ("codex", "work", None, 9)])
+        self.assertAlmostEqual(self.board.data["limits"][0]["at"], self.now - 300, delta=1)
+        self.assertEqual(self.meter(self.row("codex", ago=600)), [("codex", None, None, 63)])       # an older writer does not say whose it is
+        self.assertEqual(self.meter(self.row("codex", main=False, account="work", left=9)), [("codex", None, None, 63), ("codex", "work", None, 9)])
+
+    def test_a_bad_file_of_limits_changes_nothing(self):
+        self.codex_log(5, 37.0)
+        before = [("codex", None, None, 63)]
+        self.assertEqual(self.told(), before)
+        self.assertEqual(self.meter(self.row(), format=2), before)
+        for text in (b"", b"{broken", b"\xff\xfe\x00", b"[]", b"null", b'{"format": 1}', b'{"format": 1, "services": 5}', b'{"format": 1, "services": {"a": 1}}', b"[" * 90000, b" " * 200000):
+            self.board.meter.write_bytes(text)
+            self.assertEqual(self.told(), before, text[:40])
+        window = lambda **more: [{"name": "5h", "left_percent": 5, "resets_utc": None, **more}]
+        bad = [None, 5, "x", [], {}, self.row("gemini"), self.row(["claude"]), self.row(measured_utc="soon"), self.row(measured_utc=None), self.row(measured_utc="2026-12-25T00:00:00"), self.row(windows=None), self.row(windows=[]),
+               *(self.row(windows=window(**w)) for w in ({"left_percent": -1}, {"left_percent": 101}, {"left_percent": float("nan")}, {"left_percent": "5"}, {"left_percent": True}, {"name": "month"}, {"name": []}, {"resets_utc": 5}))]
+        for row in bad:
+            self.assertEqual(self.meter(row), before, row)
+            self.assertEqual(self.meter(row, self.row()), [*before, ("claude", None, None, 80)], row)       # one bad row does not hide the others
+        self.assertEqual(self.meter(self.row(account="a\ud800\u202e\n" + "b" * 99), self.row(account=5)), [*before, ("claude", "a" + "b" * 39, None, 80), ("claude", None, None, 80)])
+        json.dumps(self.board.data, ensure_ascii=False).encode()       # as it is sent to the page
+        self.board.meter.unlink()
+        self.assertEqual(self.told(), before)
+
+    def test_limits_are_read_only_from_windows(self):
+        self.assertEqual(self.board.meter, self.local / "LimitsMeter" / "limits.json" if board.WIN else None)
+        with unittest.mock.patch.object(board, "WIN", False):
+            self.assertIsNone(board.meter_file())
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_limits_on_the_page_are_only_text(self):
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        self.assertNotRegex(source, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
+        line = lambda start: next(x for x in source.splitlines() if x.startswith(start))
+        now, evil = self.now, "<img src=x onerror=alert(1)>"
+        limits = [{"service": "claude", "account": evil, "group": None, "at": now - 60, "windows": [[300, 95, now + 900], [10080, 10, now - 5]]},
+                  {"service": "codex", "account": None, "group": None, "at": now - 1200, "windows": [[300, 20, None]]},
+                  {"service": "codex", "account": None, "group": None, "at": now - 60, "place": "Ubuntu", "windows": [[300, 20, None]]}]
+        script = """const node=(t,x)=>({t,c:'',kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},style:{setProperty(){}}});
+const el=(t,c,x)=>Object.assign(node(t,x),{c:c||''}),box=node('div'),document={querySelectorAll:()=>[box]},LANG='en',LOC='en-GB';
+const flat=n=>typeof n=='string'?n:n.kids.map(flat).join(''),tags=n=>typeof n=='string'?[]:[n.t+(n.c&&'.'+n.c),...n.kids.flatMap(tags)];
+""" + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock=", "function limit()", " p.append(el('span','',l.place"))) \
+            + "\nlimit();const full=[box.hidden,box.kids.map(flat),tags(box)];D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        hidden, rows, tags, empty = json.loads(done.stdout)
+        self.assertEqual((hidden, empty), (False, True))
+        self.assertTrue(rows[0].startswith(f"Claude · {evil} limit. 5 hours: 5% left, renews "), rows[0])
+        self.assertTrue(rows[0].endswith("Week: already renewed. "), rows[0])           # a reset that has passed, and a fresh time is not told
+        self.assertRegex(rows[1], r"^Codex limit\. 5 hours: 80% left\.  +As of [^,]*(, \d\d:\d\d)?\.$")
+        self.assertRegex(rows[2], r"As of .*Ubuntu\.$")
+        self.assertEqual(tags, ["div", "p", "span", "span", "b.bad", "span", "span", "p", "span", "span", "b", "span", "span", "p", "span", "span", "b", "span", "span"])
 
     def test_codex_spending(self):
         million = 1_000_000

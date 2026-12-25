@@ -124,7 +124,20 @@ internal sealed class BoardDemo : IBoardRun
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
-        return new() { ["ready"] = true, ["now"] = now, ["limit"] = null, ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+        return new() { ["ready"] = true, ["now"] = now, ["limits"] = Limits(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+    }
+
+    /// <summary>What is left, as from the file of Limits Meter: one is almost used up, one is measured long ago.</summary>
+    private static JsonArray Limits(double now)
+    {
+        return new(One("codex", null, null, 40, 38, 9000, 21, 300000), One("claude", "home", null, 60, 94, 4000, 45, 200000),
+            One("claude", "work", null, 60, 30, 12000, 62, 420000), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
+
+        JsonObject One(string service, string? account, string? group, double ago, int hours, double hoursEnd, int week, double weekEnd) => new()
+        {
+            ["service"] = service, ["account"] = account, ["group"] = group, ["at"] = now - ago,
+            ["windows"] = new JsonArray(new JsonArray(300, hours, now + hoursEnd), new JsonArray(10080, week, now + weekEnd)),
+        };
     }
 
     private JsonObject Spending()

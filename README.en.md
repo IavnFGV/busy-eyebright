@@ -24,7 +24,10 @@ Watches over the chats of your AI agents: which one waits for your answer, which
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
 
 ### Spending
-The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. Above the board is what is left of the Codex limit. The history stays when old logs are deleted.
+The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. The history stays when old logs are deleted.
+
+### Limits
+Above the board you see how much is left of the limits and when they renew. Eyebright takes the Codex limit from the Codex logs by itself. To see Claude and Antigravity too, for every account, install [Limits Meter](https://github.com/IavnFGV/limits-meter), a widget of what is left (in Russian), build 0.3.0-build.0022 or later: it asks the services, Eyebright reads its file, and there is nothing to set up. When the numbers are older than 15 minutes, their time is written beside them; those older than a day are not shown.
 
 ### Marks
 Eyebright finds questions, limits and errors by itself. Chats add the meaning with the `board` skill: what to decide, what to check by hand, what is put off. The skill comes with the program.
@@ -50,7 +53,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats. Chats, questions and spending stay on this computer, and the page of the board opens only on it.
+- Eyebright only reads the logs of chats and the Limits Meter file of what is left. Chats, questions and spending stay on this computer, and the page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md) once a day, and the feedback server of the author when you press "Send".
 
 ## Why Eyebright
