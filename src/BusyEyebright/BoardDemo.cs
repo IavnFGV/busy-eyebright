@@ -106,6 +106,8 @@ internal sealed class BoardDemo : IBoardRun
         return JsonNode.Parse(stream)!.AsObject();
     }
 
+    private const double Unseen = 150; // The last two lines of a conversation are new to the user.
+
     private static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
     private static bool Waits(JsonNode card) => (string?)card["col"] is "ask" or "stuck";
@@ -135,6 +137,14 @@ internal sealed class BoardDemo : IBoardRun
                 ("at", now - ago), ("user", now - ago - 600), ("spent", new JsonArray(cost, (long)(cost * 900_000))), ("session", (string)card["id"]!), ("place", "Windows"), ("live", (string)card["col"]! == "now"), ("reply", new JsonObject { ["how"] = (string)card["col"]! switch { "now" => "busy", "ask" => "wait", "stuck" => "limit", _ => "closed" } }),
                 ("app", "cli"), ("model", codex ? "gpt-demo" : "claude-demo"), ("skills", new JsonArray()), ("cwd", @"C:\demo"), ("email", card["account"] == null ? null : (string)card["account"]! + "@example.com"),
             }) card[key] = value;
+            var fresh = (bool?)card["fresh"] == true;
+            (card["fresh"], card["works"], card["seen"]) = (fresh, (string)card["col"]! == "now", fresh ? now - Unseen : now);
+            card["notes"] ??= new JsonArray();
+            foreach (var note in card["notes"]!.AsArray())
+            {
+                note!["at"] = now - (double)note["ago"]!;
+                note.AsObject().Remove("ago");
+            }
             cards.Add(card);
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
@@ -147,7 +157,7 @@ internal sealed class BoardDemo : IBoardRun
     {
         var lines = Read()["feeds"]!.AsObject().FirstOrDefault(feed => $"{address}&".Contains($"session={feed.Key}&")).Value?.AsArray();
         if (address.Contains("after=")) lines = null;
-        var (at, talk) = (Now - 900, new[] { "me", "say", "ask", "stop" });
+        var (at, talk) = (Now - 60 * ((lines?.Count ?? 0) + 1), new[] { "me", "say", "ask", "stop" });
         return new()
         {
             ["items"] = new JsonArray([.. (lines ?? []).Select(line => ((string)line![0]!, (string)line[1]!)).Select(line => (JsonNode)new JsonObject
