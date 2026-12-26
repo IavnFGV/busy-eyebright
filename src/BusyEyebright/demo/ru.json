@@ -1,14 +1,14 @@
 {
   "projects": ["Погода", "Рецепты", "Маршруты", "Библиотека", "Огород"],
   "cards": [
-    { "id": "demo-1", "col": "ask", "project": "Погода", "title": "Прогноз на неделю", "q": ["Какой город показать первым?"], "ago": 420, "account": "home", "agent": "claude", "cost": 1.84 },
-    { "id": "demo-2", "col": "ask", "project": "Маршруты", "title": "Карта для велосипеда", "q": ["Карта светлая или тёмная?", "Показывать подъёмы?"], "ago": 2700, "account": "work", "agent": "claude", "cost": 3.2 },
-    { "id": "demo-3", "col": "stuck", "project": "Библиотека", "title": "Поиск по автору", "note": "Кончился лимит, обновится через час", "ago": 5400, "account": "work", "agent": "claude", "cost": 6.71 },
-    { "id": "demo-4", "col": "now", "project": "Рецепты", "title": "Список покупок", "note": "Складываю одинаковые продукты из трёх рецептов", "ago": 40, "account": "home", "agent": "claude", "cost": 0.92 },
+    { "id": "demo-1", "col": "ask", "project": "Погода", "title": "Прогноз на неделю", "q": ["Какой город показать первым?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84 },
+    { "id": "demo-2", "col": "ask", "project": "Маршруты", "title": "Карта для велосипеда", "q": ["Карта светлая или тёмная?", "Показывать подъёмы?"], "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },
+    { "id": "demo-3", "col": "stuck", "project": "Библиотека", "title": "Поиск по автору", "note": "Кончился лимит, обновится через час", "ago": 5400, "account": "studio", "agent": "claude", "cost": 6.71 },
+    { "id": "demo-4", "col": "now", "project": "Рецепты", "title": "Список покупок", "note": "Складываю одинаковые продукты из трёх рецептов", "ago": 40, "account": "anna", "agent": "claude", "cost": 0.92 },
     { "id": "demo-5", "col": "now", "project": "Огород", "title": "Календарь посадок", "note": "Проверяю даты для помидоров", "ago": 15, "account": null, "agent": "codex", "cost": 0.4 },
-    { "id": "demo-6", "col": "hand", "project": "Рецепты", "title": "Посмотреть печать на бумаге", "note": "Агент не видит принтер", "ago": 9000, "account": "home", "agent": "claude", "cost": 2.15 },
+    { "id": "demo-6", "col": "hand", "project": "Рецепты", "title": "Посмотреть печать на бумаге", "note": "Агент не видит принтер", "ago": 9000, "account": "anna", "agent": "claude", "cost": 2.15 },
     { "id": "demo-7", "col": "later", "project": "Огород", "title": "Напоминание о поливе", "note": "Вернуться весной", "ago": 40000, "account": null, "agent": "codex", "cost": 0.77 },
-    { "id": "demo-8", "col": "ok", "project": "Погода", "title": "Значки дождя и снега", "note": "Нарисованы и стоят на местах", "ago": 14000, "account": "home", "agent": "claude", "cost": 1.1 },
-    { "id": "demo-9", "col": "ok", "project": "Библиотека", "title": "Обложки книг", "note": "Загружаются вдвое быстрее", "ago": 21000, "account": "work", "agent": "claude", "cost": 4.05 }
+    { "id": "demo-8", "col": "ok", "project": "Погода", "title": "Значки дождя и снега", "note": "Нарисованы и стоят на местах", "ago": 14000, "account": "anna", "agent": "claude", "cost": 1.1 },
+    { "id": "demo-9", "col": "ok", "project": "Библиотека", "title": "Обложки книг", "note": "Загружаются вдвое быстрее", "ago": 21000, "account": "studio", "agent": "claude", "cost": 4.05 }
   ]
 }

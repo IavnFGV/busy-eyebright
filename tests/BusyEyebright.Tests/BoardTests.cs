@@ -118,7 +118,7 @@ public sealed class BoardTests : IDisposable
         using var board = Make(() => { starts++; throw new IOException(); }, Quick with { Pauses = [TimeSpan.FromHours(1)] });
         board.Start();
         await Until(() => starts == 1, "the first try");
-        await Until(() => { board.Retry(); return starts == 2; }, "the second try");
+        await Until(() => { board.Retry(); return starts >= 2; }, "the second try"); // The same press may already bring the third.
     }
 
     [Fact]

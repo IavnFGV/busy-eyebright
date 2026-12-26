@@ -54,6 +54,12 @@ internal static class Pictures
         {
             app.Pretend(works);
             await Paged("board");
+            await board.Page.Run("tab('limits')");
+            await Paged("board-limits");
+            await board.Page.Run("tab('now')");
+            await board.Page.Run("document.querySelector('#lf').click()");
+            await Paged("board-folded");
+            await board.Page.Run("document.querySelector('#lf').click()");
             (board.Width, board.Height) = (board.MinWidth, board.MinHeight);
             await Paged("board-narrow");
             (board.Width, board.Height) = (1240, 820);
@@ -135,6 +141,7 @@ internal static class Pictures
             if (!board.Page.Ready) throw new InvalidOperationException("The page has not opened: " + board.Page.Trouble);
             await Settle();
             await Task.Delay(700); // Its font may come after the cards.
+            if (await board.Page.Run("document.querySelector('#lost').hidden") != "true") throw new InvalidOperationException("The page could not draw the board: " + what);
             using var stream = new MemoryStream(await board.Page.Picture());
             var page = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             var root = (FrameworkElement)VisualTreeHelper.GetChild(board, 0);

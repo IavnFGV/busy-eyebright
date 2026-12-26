@@ -1,14 +1,14 @@
 {
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
   "cards": [
-    { "id": "demo-1", "col": "ask", "project": "Weather", "title": "Forecast for a week", "q": ["Which city comes first?"], "ago": 420, "account": "home", "agent": "claude", "cost": 1.84 },
-    { "id": "demo-2", "col": "ask", "project": "Routes", "title": "A map for the bicycle", "q": ["A light map or a dark one?", "Show the climbs?"], "ago": 2700, "account": "work", "agent": "claude", "cost": 3.2 },
-    { "id": "demo-3", "col": "stuck", "project": "Library", "title": "Search by author", "note": "The limit is used up, it renews in an hour", "ago": 5400, "account": "work", "agent": "claude", "cost": 6.71 },
-    { "id": "demo-4", "col": "now", "project": "Recipes", "title": "Shopping list", "note": "Adding up the same products from three recipes", "ago": 40, "account": "home", "agent": "claude", "cost": 0.92 },
+    { "id": "demo-1", "col": "ask", "project": "Weather", "title": "Forecast for a week", "q": ["Which city comes first?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84 },
+    { "id": "demo-2", "col": "ask", "project": "Routes", "title": "A map for the bicycle", "q": ["A light map or a dark one?", "Show the climbs?"], "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },
+    { "id": "demo-3", "col": "stuck", "project": "Library", "title": "Search by author", "note": "The limit is used up, it renews in an hour", "ago": 5400, "account": "studio", "agent": "claude", "cost": 6.71 },
+    { "id": "demo-4", "col": "now", "project": "Recipes", "title": "Shopping list", "note": "Adding up the same products from three recipes", "ago": 40, "account": "anna", "agent": "claude", "cost": 0.92 },
     { "id": "demo-5", "col": "now", "project": "Garden", "title": "Planting calendar", "note": "Checking the dates for tomatoes", "ago": 15, "account": null, "agent": "codex", "cost": 0.4 },
-    { "id": "demo-6", "col": "hand", "project": "Recipes", "title": "Look at the printed page", "note": "The agent cannot see the printer", "ago": 9000, "account": "home", "agent": "claude", "cost": 2.15 },
+    { "id": "demo-6", "col": "hand", "project": "Recipes", "title": "Look at the printed page", "note": "The agent cannot see the printer", "ago": 9000, "account": "anna", "agent": "claude", "cost": 2.15 },
     { "id": "demo-7", "col": "later", "project": "Garden", "title": "Watering reminder", "note": "Come back to it in spring", "ago": 40000, "account": null, "agent": "codex", "cost": 0.77 },
-    { "id": "demo-8", "col": "ok", "project": "Weather", "title": "Icons of rain and snow", "note": "Drawn and in their places", "ago": 14000, "account": "home", "agent": "claude", "cost": 1.1 },
-    { "id": "demo-9", "col": "ok", "project": "Library", "title": "Book covers", "note": "They load twice as fast", "ago": 21000, "account": "work", "agent": "claude", "cost": 4.05 }
+    { "id": "demo-8", "col": "ok", "project": "Weather", "title": "Icons of rain and snow", "note": "Drawn and in their places", "ago": 14000, "account": "anna", "agent": "claude", "cost": 1.1 },
+    { "id": "demo-9", "col": "ok", "project": "Library", "title": "Book covers", "note": "They load twice as fast", "ago": 21000, "account": "studio", "agent": "claude", "cost": 4.05 }
   ]
 }

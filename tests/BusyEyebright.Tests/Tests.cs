@@ -177,7 +177,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 4 * (4 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 4 * (6 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)
@@ -248,6 +248,20 @@ public sealed class Tests
         await Until(() => board.Page.Ready);
         Assert.Equal("true", await board.Page.Run(cards));
         demo.Slow = default;
+
+        // The limits are folded with a button, and the next page knows it.
+        const string seen = "!document.querySelector('#lnow').hidden";
+        Assert.Equal("true", await board.Page.Run(seen));
+        await board.Page.Run("document.querySelector('#lf').click()");
+        await Until(() => app.Settings.LimitsFolded);
+        board.Page.Stop();
+        app.Pretend(new(BoardStage.Starting));
+        app.Pretend(works);
+        await Until(() => board.Page.Ready);
+        await Pictures.Settle();
+        Assert.Equal("false", await board.Page.Run(seen));
+        await board.Page.Run("document.querySelector('#lf').click()");
+        await Until(() => !app.Settings.LimitsFolded);
 
         // The usual settings come back, and what is not a choice stays.
         settings.Section = 1;

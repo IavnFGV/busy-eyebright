@@ -26,4 +26,5 @@ while (!$closed.IsCompleted) {
         $stream.Write($body, 0, $body.Length)
     } catch { } finally { $client.Close() }
 }
-Add-Content -LiteralPath (Join-Path $Folder 'ends.txt') $PID
+# Not Add-Content: it loads its module first, and the board has three seconds to end.
+[IO.File]::WriteAllText((Join-Path $Folder 'ends.txt'), "$PID")
