@@ -325,6 +325,7 @@ class Case(unittest.TestCase):
             self.assertRaises(ValueError, self.board.start, {**given, **change})
         self.assertEqual(self.calls, [])
 
+    @unittest.mock.patch.object(board, "WIN", False)
     def test_start_tells_what_is_wrong(self):
         _, given = self.project()
         for answer, key in (((1, "", "Workspace not trusted. Run `claude` in x once"), "not_trusted"), ((1, "", "error: unknown option '--bg'"), "old_claude"),
@@ -343,6 +344,39 @@ class Case(unittest.TestCase):
             self.board.start({**given, "key": "press-0002"})
         self.assertEqual(said.exception.key, "board.no_claude")
 
+    @unittest.mock.patch.object(board, "WIN", True)
+    def test_a_folder_new_to_the_account_is_asked_about_in_a_window(self):
+        """The person agrees in the window of Claude, and the same press starts the chat with its task."""
+        _, given = self.project()
+        file, no = next(iter(self.board.places.values())).settings()[0][0], (1, "", "Workspace not trusted. Run `claude` in x once")
+
+        class Window:
+            code = None
+            def poll(self):
+                return self.code
+            def terminate(self):
+                self.code = 0
+        window = Window()
+        self.board.popen = lambda args, **o: self.windows.append((args, o)) or window
+        self.answer = no
+        self.assertEqual([self.board.start(given), self.board.start(given)], [{"waits": True}] * 2)
+        self.assertEqual((len(self.windows), len(self.calls)), (1, 1))      # one window, and Claude is not tried in vain
+        self.assertEqual((Path(self.windows[0][1]["cwd"]), self.windows[0][1]["creationflags"]), (Path(given["folder"]), 0x10))
+        self.assertNotIn(given["text"], str(self.windows))
+        os.utime(file, (1, 1))
+        self.assertEqual(self.board.start(given), {"waits": True})          # Claude has written there something else
+        os.utime(file, (2, 2))
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual(self.board.start(given)["job"], "0a1b2c3d")
+        self.assertEqual((window.code, self.board.agreeing), (0, {}))       # the board closes the window it has opened
+
+        window.code, self.answer = None, no
+        self.assertEqual(self.board.start({**given, "key": "press-0002"}), {"waits": True})
+        window.code = 1
+        with self.assertRaises(texts.Refusal) as said:
+            self.board.start({**given, "key": "press-0002"})
+        self.assertEqual((said.exception.key, self.board.agreeing), ("board.not_agreed", {}))
+
     def test_start_in_linux(self):
         home, full = self.home / "home" / "a", "0a1b2c3d-0000-4000-8000-000000000002"
         (home / ".claude" / "sessions").mkdir(parents=True)
@@ -360,7 +394,7 @@ class Case(unittest.TestCase):
         given = {"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/Tea", "agent": "claude", "account": "bob@example.com", "text": "$(rm -rf ~) \"чай\""}
         for code, err, key in ((127, "claude: not found", "no_claude"), (1, noise + "Workspace not trusted.", "not_trusted")):
             self.board.run = lambda args, **o: subprocess.CompletedProcess(args, code, b"", err.encode())
-            with self.assertRaises(texts.Refusal) as said:
+            with self.assertRaises(texts.Refusal) as said, unittest.mock.patch.object(board, "WIN", False):
                 self.board.start(given)
             self.assertEqual(said.exception.key, "board." + key)
 

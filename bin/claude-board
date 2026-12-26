@@ -854,7 +854,7 @@ class Board:
         self.looks, self.over = folder / "board-seen.json", {}         # until when the person has seen the chats; chats in the background that are over
         self.lock, self.starting = threading.Lock(), threading.Lock()
         self.awake, self.program = stay_awake, asking.program
-        self.made, self.begun = {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet
+        self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
         try:
             looked = json.loads(self.looks.read_text(encoding="utf-8"))
             self.looked = {"from": float(looked["from"]), "chats": {str(k): float(at) for k, at in looked["chats"].items()}}
@@ -1279,7 +1279,7 @@ class Board:
             if given.get("copy") and not project["git"]:
                 raise texts.Refusal("board.no_copy")
             place, account, cwd = self.places[here["place"]], here["accounts"][given["account"]], project["folder"]
-            config = place.config(account)
+            config, file = place.config(account), next(f for f, folder in place.settings() if folder == account)
             if given.get("window"):         # to say yes to a new folder, or when Claude cannot work in the background
                 self.window(place, [], cwd, config)
                 return {}
@@ -1288,7 +1288,26 @@ class Board:
             def claude(args):
                 start, options = place.claude(args, cwd, config, False, whole="--bg" in args)
                 return start, {**options, **hidden}
-            job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None)
+            asked, stamp = self.agreeing.get(key), starting.stamp(file)
+            if asked and asked["stamp"] == stamp:
+                return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
+            try:
+                job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None)
+            except texts.Refusal as error:
+                if error.key != "board.not_trusted" or not WIN:
+                    if asked:
+                        starting.close(self.agreeing.pop(key)["window"])
+                    raise
+                if not asked:
+                    start, options = place.claude([], cwd, config, True)
+                    if not place.proc:
+                        start[:1] = starting.direct("claude", self.program) or start[:1]
+                    # Without the keeper of the window: when the person says no, it closes too, and the board knows.
+                    asked = self.agreeing[key] = {"window": self.popen(start, creationflags=0x10, **options), "until": time.time() + 600}
+                asked["stamp"] = stamp
+                return self.agreed(key, asked)
+            if asked:
+                starting.close(self.agreeing.pop(key)["window"])
             self.made[key] = {"job": job, "session": session}
             with self.lock:         # the card is there at once, the logs come later
                 if session:
@@ -1298,6 +1317,13 @@ class Board:
             if given.get("open"):
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
+
+    def agreed(self, key, asked):
+        """Claude asks in its window whether to trust the folder. The page comes again with the same key until the person has answered."""
+        if asked["window"].poll() is None and time.time() < asked["until"]:
+            return {"waits": True}
+        del self.agreeing[key]
+        raise texts.Refusal("board.not_agreed")
 
     def wait(self, place, job, long=5):
         """The full number of a chat just started: Claude writes its file about a second later."""

@@ -45,6 +45,24 @@ def trusted(settings):
         return []
 
 
+def stamp(file):
+    try:
+        about = Path(file).stat()
+        return about.st_mtime_ns, about.st_size
+    except OSError:
+        return None
+
+
+def close(window):
+    """End what the board itself has opened. With the code 0: after any other the terminal of Windows leaves its tab open."""
+    if window.poll() is None:
+        try:
+            import _winapi
+            _winapi.TerminateProcess(int(window._handle), 0)
+        except (ImportError, OSError, AttributeError):
+            window.terminate()
+
+
 def direct(name, find):
     """How to run a program without cmd.exe, which would take & and % of a task for commands: npm installs Codex as a .cmd around a script. None when it is not here."""
     path = find(name)
