@@ -678,6 +678,7 @@ class Board:
         self.items = {}
         self.sources = {}
         self.places = {place.name: place for place in places}
+        fresh = set()
         for index, place in enumerate(places):
             try:
                 self.names.update(place.accounts())
@@ -690,9 +691,11 @@ class Board:
                     chat = self.chats.get(path) or kind_of(path)(path)
                     chat.update()
                     self.chats[path], self.where[path] = chat, place.name
+                    fresh.add(path)
             except OSError:
                 continue        # a Linux may stop at any moment
-        for path in [p for p, c in self.chats.items() if c.last and c.last < now - KEEP]:
+        # A log changed lately may hold only old words. It is remembered all the same, or it would be read from its beginning every time.
+        for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP]:
             del self.chats[path], self.where[path]
         self.count(self.chats)
         with self.lock:
@@ -797,7 +800,7 @@ class Board:
         about = {}
         spent = self.ledger.of_chats({c.main for c in self.chats.values()})
         for path, chat in self.chats.items():
-            if chat.helper:
+            if chat.helper or chat.last < now - KEEP:
                 continue
             key, codex = chat.session, chat.agent_name == "codex"
             place = self.places.get(self.where[path])
