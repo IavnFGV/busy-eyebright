@@ -131,7 +131,7 @@ internal sealed class BoardDemo : IBoardRun
         return new() { ["ready"] = true, ["now"] = now, ["limits"] = Limits(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
     }
 
-    /// <summary>What is left, as from the file of Limits Meter: one is almost used up, one is measured long ago.</summary>
+    /// <summary>What is left: one is almost used up, one is measured long ago.</summary>
     private static JsonArray Limits(double now)
     {
         return new(One("codex", null, null, 40, 38, 9000, 21, 300000), One("claude", "anna", null, 60, 94, 4000, 45, 200000),

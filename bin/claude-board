@@ -35,6 +35,7 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
+import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import spending  # noqa: E402
@@ -48,7 +49,6 @@ GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
 FORMAT = 6              # of the cache
 WALK = 120              # all the folders of Codex are looked through no more often, a Linux answers slowly
-METER_WINDOWS = {"5h": 300, "week": 10080}      # in the file of Limits Meter, in minutes
 RENEW = 75              # the exit code of a board whose program has changed
 
 ASKS = re.compile(r"\b(жду (от )?(вас|тебя|ваш|тво)|жд[её]т (вас|тебя|вашего|твоего)|нуж(ен|на|но|ны) (от )?(ваш|тво|вас\b|тебя\b)"
@@ -490,6 +490,14 @@ class Place:
             more = []
         return [(self.home / ".claude.json", self.home / ".claude"), *((p / ".claude.json", p) for p in more)]
 
+    def owner(self, file):
+        """The e-mail of the account by its settings."""
+        try:
+            email = json.loads(file.read_text(encoding="utf-8"))["oauthAccount"]["emailAddress"]
+            return email if isinstance(email, str) and email.strip() else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def accounts(self):
         found = {}
         for file, _ in self.settings():
@@ -637,53 +645,13 @@ def linux_places():
     return places
 
 
-def meter_file():
-    """Where Limits Meter writes what is left. Only in the Windows folder of this very user: a file of a Linux is nobody's word."""
-    local = os.environ.get("LOCALAPPDATA") if WIN else None
-    return Path(local) / "LimitsMeter" / "limits.json" if local else None
-
-
-def utc(stamp):
-    if not isinstance(stamp, str) or not stamp.endswith("Z"):
-        raise ValueError("not a time")
-    return seconds(stamp)
-
-
-def meter_limits(file, now):
-    """What is left by the file of Limits Meter. Another program wrote it, so nothing in it is taken on trust: a wrong row is skipped."""
-    try:
-        with open(file, "rb") as source:
-            data = source.read(100_001)
-        data = json.loads(data.decode("utf-8")) if len(data) <= 100_000 else {}
-        rows = data["services"][:30] if data["format"] == 1 else []
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return []
-
-    def name(text):
-        return "".join(c for c in text if c.isprintable()).strip()[:40] or None if isinstance(text, str) else None
-    found = []
-    for row in rows:
-        try:
-            at, windows = utc(row["measured_utc"]), []
-            for w in row["windows"][:9]:
-                left = w["left_percent"]
-                if w["name"] in METER_WINDOWS and type(left) in (int, float) and 0 <= left <= 100:
-                    windows.append([METER_WINDOWS[w["name"]], 100 - left, None if w.get("resets_utc") is None else utc(w["resets_utc"])])
-            if row["service"] in ("claude", "codex", "antigravity") and windows and now - DAY <= at <= now + 300:
-                found.append({"service": row["service"], "account": name(row.get("account")), "group": name(row.get("group")), "main": row.get("main") is not False,
-                              "at": at, "windows": windows})
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
-            continue
-    return found
-
-
 class Board:
     def __init__(self, places=None, cache=None, folder=None):
         self.fixed = places
         folder = Path(folder) if folder is not None else mark.data()
         self.cache = Path(cache or folder / "board-cache.json")
         self.marks = folder / "board.jsonl"
-        self.meter = meter_file()
+        self.asker = asking.Asker(folder)
         self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
         self.sources = {}
         self.places, self.opened = {}, {}
@@ -875,17 +843,25 @@ class Board:
         return {"ready": True, "now": now, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def limits(self, now):
-        """What is left of every service: Limits Meter knows them all, the logs only Codex. Of two words about one account the newer is right."""
-        found = meter_limits(self.meter, now) if self.meter else []
+        """What is left of every service. Codex also writes it into its logs: of the two words the newer is right."""
+        found = [r for r in self.asker.rows() if now - r["at"] <= DAY]
         logs = [(c.limit["at"], self.where[p], c.limit["windows"]) for p, c in self.chats.items() if c.agent_name == "codex" and c.limit]
         if logs:
             at, place, windows = max(logs)
-            same = next((r for r in found if r["service"] == "codex" and r["main"]), None)      # the logs are of the usual sign-in
+            same = next((r for r in found if r["service"] == "codex"), None)
             if not same:
                 found.insert(0, {"service": "codex", "account": None, "group": None, "at": at, "place": place, "windows": windows})
-            elif at > same["at"]:
+            elif at > same["at"] and place == next(iter(self.places), None):     # in a Linux there may be another sign-in
                 same.update(at=at, windows=windows)
-        return [{k: v for k, v in r.items() if k != "main"} for r in found]
+        return found
+
+    def ask(self):
+        """The slow questions beside the board. Only this computer is asked, not a Linux inside it."""
+        now, place = time.time(), next(iter(self.places.values()), None)
+        if place and self.asker.due(now):
+            with self.lock:
+                cards = self.data.get("cards", [])
+            self.asker.refresh(place, busy=any(c["col"] == "now" for c in cards))
 
     def state(self):
         with self.lock:
@@ -1052,7 +1028,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, mark.__file__, moving.__file__, spending.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):
@@ -1343,6 +1319,14 @@ def main():
             except Exception as error:  # the board must outlive one bad file
                 print(f"Не удалось посчитать расходы: {error!r}", file=sys.stderr)
 
+    def ask():
+        while True:
+            time.sleep(5)
+            try:
+                board.ask()
+            except Exception as error:  # the board must outlive one bad answer
+                print(f"Не удалось узнать остаток лимитов: {error!r}", file=sys.stderr)
+
     def work():
         while True:
             began = time.time()
@@ -1357,6 +1341,7 @@ def main():
 
     threading.Thread(target=work, daemon=True).start()
     threading.Thread(target=care, daemon=True).start()
+    threading.Thread(target=ask, daemon=True).start()
     if not a.child:
         print(f"Доска: {url}\nЗакрыть: Ctrl+C. Первый раз журналы читаются до пары минут.")
         if not a.no_open:

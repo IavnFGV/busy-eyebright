@@ -27,7 +27,7 @@ Watches over the chats of your AI agents: which one waits for your answer, which
 The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. The history stays when old logs are deleted.
 
 ### Limits
-Above the board every limit has its own plate: the name and two halves, 5 hours and the week. A half is filled as far as there is something left, with the time of the renewal beside. The notches show how much of the time is left: a half that is not filled up to them turns yellow, you spend faster than evenly. While all is well it is grey and does not draw you away from the chats. Red means less than 10% is left. The Limits button folds the plates away, and the tab of the same name shows them in detail. Eyebright takes the Codex limit from the Codex logs by itself. To see Claude and Antigravity too, for every account, install [Limits Meter](https://github.com/IavnFGV/limits-meter), a widget of what is left (in Russian), build 0.3.0-build.0022 or later: it asks the services, Eyebright reads its file, and there is nothing to set up. When the numbers are older than 15 minutes, the halves are paler, and the time is on the Limits tab and in the tooltip; those older than a day are not shown.
+Above the board every limit has its own plate: the name and two halves, 5 hours and the week. A half is filled as far as there is something left, with the time of the renewal beside. The notches show how much of the time is left: a half that is not filled up to them turns yellow, you spend faster than evenly. While all is well it is grey and does not draw you away from the chats. Red means less than 10% is left. The Limits button folds the plates away, and the tab of the same name shows them in detail. Eyebright asks Claude, Codex and Antigravity themselves: every 5 minutes while somebody works, otherwise every 10. It spends nothing of the limit. All Claude accounts from `~/.claude` and `~/.claude-accounts` on this computer are shown, each by its e-mail, and there is nothing to set up. When the numbers are older than 15 minutes, the halves are paler, and the time is on the Limits tab and in the tooltip; those older than a day are not shown.
 
 ### Marks
 Eyebright finds questions, limits and errors by itself. Chats add the meaning with the `board` skill: what to decide, what to check by hand, what is put off. The skill comes with the program.
@@ -53,7 +53,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats and the Limits Meter file of what is left. Chats, questions and spending stay on this computer, and the page of the board opens only on it.
+- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and the page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md) once a day, and the feedback server of the author when you press "Send".
 
 ## Why Eyebright
