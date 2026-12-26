@@ -531,21 +531,27 @@ class Case(unittest.TestCase):
         now, evil = self.now, "<img src=x onerror=alert(1)>"
         limits = [{"service": "claude", "account": evil, "group": None, "at": now - 60, "windows": [[300, 95, now + 900], [10080, 10, now - 5]]},
                   {"service": "codex", "account": None, "group": None, "at": now - 1200, "windows": [[300, 20, None]]},
-                  {"service": "codex", "account": None, "group": None, "at": now - 60, "place": "Ubuntu", "windows": [[300, 20, None]]}]
+                  {"service": "codex", "account": None, "group": None, "at": now - 60, "place": "Ubuntu", "windows": [[300, 20, None]]},
+                  {"service": "antigravity", "account": None, "group": "Gemini", "at": now - 60, "windows": [[300, 40, now + 13500]]}]
         script = """const node=(t,x)=>({t,c:'',kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},style:{setProperty(){}}});
 const el=(t,c,x)=>Object.assign(node(t,x),{c:c||''}),box=node('div'),document={querySelectorAll:()=>[box]},LANG='en',LOC='en-GB';
-const flat=n=>typeof n=='string'?n:n.kids.map(flat).join(''),tags=n=>typeof n=='string'?[]:[n.t+(n.c&&'.'+n.c),...n.kids.flatMap(tags)];
-""" + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock=", "function limit()", " p.append(el('span','',l.place"))) \
-            + "\nlimit();const full=[box.hidden,box.kids.map(flat),tags(box)];D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
+const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='string'?[]:[n,...n.kids.flatMap(all)];
+""" + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock="))) \
+            + "\n" + source[source.index("function limit()"):source.index("function card(c)")] \
+            + "\nlimit();const seen=all(box),full=[box.hidden,box.kids.map(flat),seen.map(n=>n.t),seen.filter(n=>n.c.startsWith('bar')).map(n=>[n.c,n.kids.map(k=>k.style.width||k.style.left),n.title||''])];" \
+            + "D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
-        hidden, rows, tags, empty = json.loads(done.stdout)
+        hidden, rows, tags, bars, empty = json.loads(done.stdout)
         self.assertEqual((hidden, empty), (False, True))
-        self.assertTrue(rows[0].startswith(f"Claude · {evil} limit. 5 hours: 5% left, renews "), rows[0])
-        self.assertTrue(rows[0].endswith("Week: already renewed. "), rows[0])           # a reset that has passed, and a fresh time is not told
-        self.assertRegex(rows[1], r"^Codex limit\. 5 hours: 80% left\.  +As of [^,]*(, \d\d:\d\d)?\.$")
+        self.assertRegex(rows[0], r"^Claude · <img src=x onerror=alert\(1\)> limit\|5 hours\|5% left\|+95% used, renews [^|]+\|Week\|already renewed\|$")   # a fresh time is not told
+        self.assertRegex(rows[1], r"^Codex limit\|5 hours\|80% left\|+20% used\|+As of [^,|]*(, \d\d:\d\d)?\.$")
         self.assertRegex(rows[2], r"As of .*Ubuntu\.$")
-        self.assertEqual(tags, ["div", "p", "span", "span", "b.bad", "span", "span", "p", "span", "span", "b", "span", "span", "p", "span", "span", "b", "span", "span"])
+        self.assertRegex(rows[3], r"5 hours\|60% left\|+40% used")
+        self.assertEqual(set(tags), {"div", "p", "span", "b", "i", "u"})
+        # The bar is what is spent, the mark is the part of the time that has passed. No mark without the end of the period, no bar after it.
+        self.assertEqual([b[:2] for b in bars], [["bar bad", ["95%", "95%"]], ["bar", ["20%"]], ["bar", ["20%"]], ["bar", ["40%", "25%"]]])
+        self.assertEqual([b[2].partition("passed. ")[2] for b in bars], ["Spending is not faster than even.", "", "", "Spending is faster than even."])
 
     def test_codex_spending(self):
         million = 1_000_000
