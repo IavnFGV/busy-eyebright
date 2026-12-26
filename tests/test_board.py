@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("board", str(ROOT / "bin" / "claude-board"))
 board = importlib.util.module_from_spec(importlib.util.spec_from_loader("board", loader))
 loader.exec_module(board)
-mark, moving, starting, texts = board.mark, board.moving, board.starting, board.texts
+mark, moving, showing, starting, texts = board.mark, board.moving, board.showing, board.starting, board.texts
 
 
 class Case(unittest.TestCase):
@@ -397,6 +397,95 @@ class Case(unittest.TestCase):
         self.assertEqual([i["what"] for i in self.board.feed(key, after=whole)["items"]], ["Заново."])
         for wrong in ("../../x", "0a1b2c3d-0000-4000-8000-00000000000f"):
             self.assertRaises(texts.Refusal, self.board.feed, wrong)
+
+    def test_a_question_put_on_the_board_is_a_question_in_the_feed(self):
+        ran = board.feed.ran
+        self.assertEqual(ran('sh ~/.claude/skills/board/mark.sh ask --title "Макет" --q "Вариант \\"1\\" или 2?" --link docs/a.html --q \'Имя?\' --why "x"'), 'Вариант "1" или 2?\nИмя?\n`docs/a.html`')
+        self.assertEqual(ran('& "$HOME\\.claude\\skills\\board\\mark.cmd" ask --title "М" --q "Так?" --link "D:\\new\\a b.html"'), "Так?\n`D:\\new\\a b.html`")
+        self.assertEqual(ran('mark.sh ask --title T --q "Да?" --link https://example.com/a'), "Да?\nhttps://example.com/a")
+        for other in ("mark.sh later --title T", "mark.sh list", 'grep -n "mark.sh ask" x', "ask --q x", ""):
+            self.assertEqual(ran(other), "")
+        key, command = "0a1b2c3d-0000-4000-8000-000000000005", 'sh mark.sh ask --title T --q "Да?"'
+        self.chat(key, (9, "user", "делай"), (8, "tool", {"name": "Bash", "input": {"command": command, "description": "Ask"}}))
+        self.chat(key, (7, "agent", "Смотрите a/b.html"), cwd="D:\\projects\\garden\\.claude\\worktrees\\beds")
+        codex = self.codex(1, (9, "user", "Полей"), (8, "event", {"type": "item_completed", "item": {"type": "CommandExecution", "command": ["bash", "-lc", command]}}))
+        self.board.refresh()
+        told = self.board.feed(key)["items"]
+        self.assertEqual([(i["kind"], i["what"], i.get("cwd")) for i in told[1:]], [("ask", "Да?", None), ("say", "Смотрите a/b.html", "D:\\projects\\garden\\.claude\\worktrees\\beds")])
+        self.assertEqual([i["kind"] for i in self.board.feed(codex)["items"]], ["me", "ask"])
+
+    # Files and pages a chat speaks of.
+
+    def test_where_a_file_is(self):
+        links = {"D:\\p\\away": "\\\\server\\share", "D:\\p\\far": "\\\\?\\UNC\\server\\share", "D:\\p\\near": "\\\\?\\E:\\q", "D:\\p\\up": "..\\z", "D:\\p\\round": "D:\\p\\round", "D:\\p\\a.html": "D:\\p\\calc.exe",
+                 "D:\\p\\net": "N:\\x", "D:\\p\\disk": "\\\\?\\Volume{1}\\"}
+
+        def link(path):
+            if path not in links:
+                raise OSError
+            return links[path]
+        home = board.Place("Windows", "C:\\Users\\a")
+        linux = board.Place("Ubuntu", "x", "\\\\wsl.localhost\\Ubuntu\\proc")
+        linux.real, linux.linux_home = lambda path: "\\\\wsl.localhost\\Ubuntu" + path, lambda: "/home/a"
+
+        def at(path, folder="D:\\p", place=home):
+            return showing.where(path, folder, place, near=lambda drive: drive != "N:\\", link=link)
+        for path, real in (("m/a.md", "D:\\p\\m\\a.md"), ("..\\b.md", "D:\\b.md"), ("E:\\x y\\b.md", "E:\\x y\\b.md"), ("/e/x/b.md", "E:\\x\\b.md"), ("near/b.md", "E:\\q\\b.md"), ("up/b.md", "D:\\z\\b.md"),
+                           ("a.html", "D:\\p\\calc.exe"), ("disk/b.md", "D:\\p\\disk\\b.md")):
+            self.assertEqual(at(path), real)
+        for path in ("\\\\server\\b.md", "//server/x/b.md", "\\\\?\\UNC\\server\\x\\b.md", "\\\\.\\pipe\\b.md", "away/b.md", "far/b.md", "net/b.md", "round/b.md", "N:\\b.md", "calc.exe:b.md", "a\0.md", "*.md"):
+            self.assertIsNone(at(path), path)
+        self.assertIsNone(at("b.md", None))
+        for path, real in (("m/a.md", "\\\\wsl.localhost\\Ubuntu\\p\\m\\a.md"), ("../../../b.md", "\\\\wsl.localhost\\Ubuntu\\b.md"), ("~/b.md", "\\\\wsl.localhost\\Ubuntu\\home\\a\\b.md"), ("//server/b.md", "\\\\wsl.localhost\\Ubuntu\\server\\b.md"),
+                           ("/mnt/e/x/b.md", "E:\\x\\b.md")):
+            self.assertEqual(at(path, "/p", linux), real)
+        for path in ("..\\..\\..\\server\\b.md", "\\\\server\\x\\b.md", "C:\\b.md", "a:b.md", "/mnt/n/b.md"):
+            self.assertIsNone(at(path, "/p", linux), path)
+        # A link may be called a page and lead to a program.
+        for path, there, key in (("a.html", True, "no_file"), ("calc.exe", True, "not_shown"), ("a.html.lnk", True, "not_shown"), ("b.md", False, "no_file")):
+            with self.assertRaises(texts.Refusal) as said:
+                showing.find(path, ["D:\\p"], home, there=lambda file: there, near=lambda drive: True, link=link)
+            self.assertEqual(said.exception.key, "board." + key)
+
+    @unittest.skipUnless(board.WIN, "opens files of Windows")
+    def test_look(self):
+        key, garden, copy = "0a1b2c3d-0000-4000-8000-000000000006", self.home / "garden", self.home / "copy"
+        for folder in (garden, copy):
+            folder.mkdir()
+        (garden / "план.html").write_text("x")
+        (copy / "new.md").write_text("x")
+        (garden / "run.cmd").write_text("x")
+        subprocess.run(["cmd.exe", "/c", "mklink", "/J", str(garden / "way"), str(copy)], check=True, capture_output=True)
+        self.chat(key, (9, "user", "делай"), (8, "agent", "Готово."), cwd=str(garden))
+        mark.write(self.board.marks, {"id": "abcde", "col": "ask", "at": self.now, "title": "Макет", "q": ["Так?"], "cwd": str(garden), "link": str(garden / "план.html")})
+        self.board.refresh()
+        shown = []
+        self.board.show = shown.append
+        self.assertEqual(next(c for c in self.board.data["cards"] if c["id"] == "abcde")["link"], str(garden / "план.html"))
+        for given in ({"id": "abcde"}, {"id": key, "path": "план.html"}, {"id": key, "path": "new.md", "cwd": str(copy)}, {"id": key, "path": "план.html", "cwd": str(copy)}, {"id": key, "path": "way/new.md"}):
+            self.board.look(given)
+        self.assertEqual([Path(f).name for f in shown], ["план.html", "план.html", "new.md", "план.html", "new.md"])
+        self.assertEqual(Path(shown[-1]).parent.name, "copy")
+        for given in ({"id": key, "path": "run.cmd"}, {"id": key, "path": "none.md"}, {"id": "nobody", "path": str(garden / "план.html")}, {"id": key}, {"id": key, "path": 5}, {"id": key, "path": "план.html", "cwd": 5}):
+            self.assertRaises(ValueError, self.board.look, given)
+        self.assertEqual(len(shown), 5)
+
+        def fails(file):
+            raise OSError
+        self.board.show = fails
+        with self.assertRaises(texts.Refusal) as said:
+            self.board.look({"id": "abcde"})
+        self.assertEqual(said.exception.key, "board.no_viewer")
+
+    def test_a_mark_with_a_link(self):
+        page = self.home / "a.html"
+        page.write_text("x")
+        with unittest.mock.patch.object(sys, "stdout"), unittest.mock.patch.object(sys, "stderr"):
+            for link in (str(page), "https://example.com/a"):
+                mark.main(["ask", "--title", link, "--q", "Так?", "--link", link])
+            for wrong in (str(self.home / "none.html"), str(self.home), "javascript:alert(1)", "file:///a.html"):
+                self.assertRaises(SystemExit, mark.main, ["ask", "--title", "T", "--q", "Так?", "--link", wrong])
+        self.assertEqual([i["link"] for i in mark.read(mark.store()).values()], [str(page), "https://example.com/a"])
 
     def test_long_feed_in_pieces(self):
         key = "0a1b2c3d-0000-4000-8000-000000000004"
@@ -775,6 +864,8 @@ class Case(unittest.TestCase):
         started = []
         self.board.start = lambda given: started.append(given["text"]) or {"job": "0a1b2c3d"}
         self.assertEqual(ask("/api/start", {"text": "x"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual(ask("/api/look", {"id": "a", "path": "a.html"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual(ask("/api/look", {"id": "nobody", "path": "a.html"}, Content_Type="application/json")[0], 400)
         self.assertEqual(ask("/api/start", {"text": "x"}, Content_Type="text/plain")[0], 400)
         self.assertEqual(ask("/api/start", {"text": "x" * board.LONGEST}, Content_Type="application/json")[0], 400)
         self.assertEqual(started, [])
@@ -1442,7 +1533,7 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
                             ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
-        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/starting.py"))
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/showing.py", "board/starting.py"))
         server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
         self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())

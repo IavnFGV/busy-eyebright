@@ -43,6 +43,19 @@ def asked(given):
                      for q in given.get("questions") or [] if isinstance(q, dict)).strip()
 
 
+MARK = re.compile(r"\bmark\.(?:sh|cmd|py)\b[\"']?\s+ask\b")
+ASKED = re.compile(r"""--(q|link)[ =]+(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^\s"';&|]+))""")
+
+
+def ran(command):
+    """The question a chat has put on the board by a command, or nothing."""
+    found = MARK.search(command)
+    said = [(key, re.sub(r'\\(["\\$`])', r"\1", a) or b or c) for key, a, b, c in ASKED.findall(command[found.end():])] if found else []
+    if not any(key == "q" for key, _ in said):
+        return ""
+    return "\n".join(text if key == "q" or "://" in text else f"`{text}`" for key, text in sorted(said, key=lambda x: x[0] == "link"))
+
+
 def claude(d, home):
     if d.get("type") not in ("user", "assistant") or d.get("isMeta"):
         return
@@ -67,6 +80,10 @@ def claude(d, home):
             if name == "AskUserQuestion":
                 yield "ask", asked(given)
                 continue
+            question = ran(str(given.get("command") or ""))
+            if question:
+                yield "ask", question
+                continue
             key = next((k for k in NAMED if given.get(k)), None)
             yield "did", [TOOLS.get(name, "other"), line(near(given[key], home) if key and key.endswith("path") else given[key]) if key else line(name.replace("mcp__", "").replace("__", ": "))]
 
@@ -90,7 +107,8 @@ def codex(d, home):
                 yield "me" if what == "UserMessage" else "say", text
         elif what == "CommandExecution":
             command = item.get("command") or ""
-            yield "did", ["run", line(command[-1] if isinstance(command, list) else command)]
+            command = str(command[-1] if isinstance(command, list) and command else command)
+            yield ("ask", ran(command)) if ran(command) else ("did", ["run", line(command)])
         elif what == "FileChange":
             for path, change in (item.get("changes") or {}).items():
                 yield "did", [CHANGES.get((change or {}).get("type"), "edit"), line(near(path, home))]
@@ -114,6 +132,10 @@ def antigravity(d, home):
             yield "say", text
         for call in d.get("tool_calls") or []:
             name, given = call.get("name") or "", call.get("args") or {}
+            question = ran(str(given.get("CommandLine") or ""))
+            if question:
+                yield "ask", question
+                continue
             key = next((k for k in NAMED if given.get(k)), None)
             yield "did", [TOOLS.get(name, "other"), line(near(given[key], home) if key == "Path" else given[key]) if key else line(name)]
 
@@ -136,7 +158,8 @@ def items(raw, agent, home):
     try:
         d = json.loads(raw)
         at = datetime.fromisoformat(d["created_at" if agent == "antigravity" else "timestamp"].replace("Z", "+00:00")).timestamp()
-        return [{"kind": kind, "at": at, "what": what[:LONG] + "…" if isinstance(what, str) and len(what) > LONG else what} for kind, what in KINDS[agent](d, home)]
+        moved = {"cwd": d["cwd"]} if agent == "claude" and d.get("cwd") and d["cwd"] != home else {}        # paths in the words are told from there
+        return [{"kind": kind, "at": at, "what": what[:LONG] + "…" if isinstance(what, str) and len(what) > LONG else what, **(moved if kind != "did" else {})} for kind, what in KINDS[agent](d, home)]
     except (ValueError, KeyError, TypeError, AttributeError):
         return []
 

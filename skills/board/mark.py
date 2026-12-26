@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Marks for the board of agents: what waits for the person, what is postponed, what is done. Python 3.8+, no packages.
 
-mark.py ask   --title T --q "Question?" [--q ...] [--why W] [--advice A]
+mark.py ask   --title T --q "Question?" [--q ...] [--why W] [--advice A] [--link FILE-OR-ADDRESS]
 mark.py hand  --title T [--note N]      the person has to check or do it
 mark.py later --title T [--note N]      nobody works on it now
 mark.py done  --title T [--note N]
@@ -12,11 +12,13 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 import time
 from pathlib import Path
 
 COLUMN = {"ask": "ask", "hand": "hand", "later": "later", "done": "ok"}
+SHOWN = re.compile(r"\.(html?|md|txt|pdf|png|jpe?g|gif|webp|svg)$", re.I)       # files the board opens by a click
 NAMES = {"ask": "Ждёт ответа", "hand": "Проверить", "later": "Отложено", "ok": "Готово"}
 
 
@@ -82,6 +84,7 @@ def main(argv=None):
     parser.add_argument("--why")
     parser.add_argument("--advice")
     parser.add_argument("--note")
+    parser.add_argument("--link", help="a page or a file to look at: https://... or a path")
     parser.add_argument("--project", help="folder name, by default from the current folder")
     parser.add_argument("--all", action="store_true")
     a = parser.parse_args(argv)
@@ -103,6 +106,12 @@ def main(argv=None):
     new = "".join(random.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(5))
     event = {"id": new, "col": COLUMN[a.what], "at": time.time(), "project": project, "cwd": os.getcwd(), "title": a.title, "q": a.q,
              "why": a.why, "advice": a.advice, "note": a.note, "session": os.environ.get("CLAUDE_CODE_SESSION_ID")}
+    if a.link and re.match(r"https?://[^\s/]", a.link):
+        event["link"] = a.link
+    elif a.link:
+        event["link"] = os.path.abspath(a.link)
+        if not SHOWN.search(a.link) or not os.path.isfile(a.link):
+            parser.error(f"--link {a.link}: an address, or a file that is there: html, md, txt, pdf, a picture")
     write(path, {k: v for k, v in event.items() if v is not None})
     print(f"marked {new}")
     return 0
