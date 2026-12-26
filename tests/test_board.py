@@ -1260,7 +1260,7 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertEqual([(p["Model"], p["From"], p["Limit"], p.get("Fast")) for p in prices.learn(page, "2027-02-01", "OpenAI")],
                          [("gpt-6.2-sol", "2027-02-01", 272000, None), ("iris-1", "0001-01-01", 272000, 2.5), ("iris-mini", "0001-01-01", 0, None), ("iris-codex", "0001-01-01", 0, None)])
         self.assertEqual(prices.learn(page, "2027-02-01", "OpenAI"), [])
-        self.assertEqual(prices.checked, {"Claude": "2026-12-24", "OpenAI": "2027-02-01"})
+        self.assertEqual(prices.checked, {"Claude": "2026-12-24", "OpenAI": "2027-02-01", "Google": "2026-12-26"})
         cost = lambda model, *n, fast=False, day=(2027, 2, 2): prices.cost(datetime(*day).timestamp(), model, *n, fast)
         self.assertEqual((cost("gpt-6.2-sol", 100_000, 0, 0, 0, 0), cost("gpt-6.2-sol", 100_000, 0, 0, 0, 0, day=(2027, 1, 1))), (.3, .2))
         self.assertEqual((cost("iris-1", 100_000, 0, 0, 0, 0, fast=True), cost("iris-1", 300_000, 0, 0, 0, 0)), (1, 2.4))
@@ -1268,6 +1268,31 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertIsNone(cost("iris-pro", 5, 0, 0, 0, 0))
 
     # Two languages.
+
+    def test_prices_of_google(self):
+        def chapter(names, *rows):
+            links = " and ".join(f"[`{n}`](/docs/models/{n})" for n in names)
+            cells = "".join(f"<tr>\n<td>\n\n{a}\n\n</td>\n<td>\n\nFree of charge\n\n</td>\n<td>\n\n{b}\n\n</td>\n</tr>\n" for a, b in rows)
+            return f"## Iris {{#iris}}\n\n*{links}*\n\nStandard\n\n<table>\n<tbody>\n{cells}</tbody>\n</table>\n\nBatch\n\n<table>\n<tr><td>Input price</td><td>$0.01</td></tr>\n</table>\n\n"
+        names = ("Input price", "Output price (including thinking tokens)", "Context caching price")
+        until = lambda a, b: f"${a} through December 31, 2026. ${b} starting January 1, 2027."
+        page = "# Prices\n\n" + "".join((
+            chapter(["iris-4"], *zip(names, ("$4.00", "$20.00", "$0.20 Implicit caching only."))),
+            chapter(["iris-3-pro", "iris-3-pro-tools"], *zip(names, ("$2.00, prompts <= 200k tokens<br>$4.00, prompts > 200k tokens", "$12.00, prompts <= 200k tokens<br>$18.00, prompts > 200k",
+                                                                    "$0.20, prompts <= 200k tokens<br>$0.40, prompts > 200k<br>$4.50 / 1,000,000 tokens per hour (storage price)"))),
+            chapter(["iris-3-flash"], *zip(names, (until("0.75", "1.50"), until("3.75", "7.50"), until("0.075", "0.15") + " $0.50 / 1,000,000 tokens per hour (storage price)"))),
+            chapter(["iris-voice"], (names[0], "$0.50 (text)"), ("Output price", "$9.00 (audio)"))))
+        prices = board.spending.Prices(self.home / "own.json")
+        self.assertIsNone(prices.learn("<html>", "2026-12-27", "Google"))
+        self.assertEqual([(p["Model"], p["Limit"]) for p in prices.learn(page, "2026-12-27", "Google")], [("iris-4", 0), ("iris-3-pro", 200000), ("iris-3-pro-tools", 200000), ("iris-3-flash", 0)])
+        self.assertEqual(prices.learn(page, "2026-12-31", "Google"), [])
+        self.assertEqual([(p["Model"], p["From"]) for p in prices.learn(page, "2027-01-01", "Google")], [("iris-3-flash", "2027-01-01")])       # the day was named before
+        cost = lambda model, *n, day=(2026, 12, 30): round(prices.cost(datetime(*day).timestamp(), model, *n, False), 6)
+        self.assertEqual(cost("iris-4-high", 1_000_000, 0, 0, 1_000_000, 1_000_000), 24.2)
+        self.assertEqual((cost("iris-3-pro", 200_000, 0, 0, 0, 0), cost("iris-3-pro", 100_000, 0, 0, 200_000, 0)), (.4, .48))
+        self.assertEqual((cost("iris-3-flash", 1_000_000, 0, 0, 0, 0), cost("iris-3-flash", 1_000_000, 0, 0, 0, 0, day=(2027, 1, 2))), (.75, 1.5))
+        shipped = board.spending.Prices(self.home / "none.json")
+        self.assertEqual([shipped.of(m)["0001-01-01"]["Usual"]["Input"] for m in ("gemini-4-carbon-high", "gemini-helium-low")], [4, 1.5])
 
     def test_both_languages_say_the_same(self):
         ru, en = texts.WORDS["ru"], texts.WORDS["en"]

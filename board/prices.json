@@ -1,5 +1,5 @@
 {
- "Checked": {"Claude": "2026-12-24", "OpenAI": "2026-12-24"},
+ "Checked": {"Claude": "2026-12-24", "OpenAI": "2026-12-24", "Google": "2026-12-26"},
  "Prices": [
   {"Model": "claude-fable-5-2", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 16, "Read": 0.2, "Output": 40}, "Limit": 0, "Long": null},
   {"Model": "claude-mythos-5-2", "From": "0001-01-01", "Usual": {"Input": 8, "Write": 10, "WriteHour": 16, "Read": 0.2, "Output": 40}, "Limit": 0, "Long": null},
@@ -42,6 +42,19 @@
   {"Model": "gpt-5.2", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null},
   {"Model": "gpt-5.1", "From": "0001-01-01", "Usual": {"Input": 1.25, "Write": null, "WriteHour": null, "Read": 0.125, "Output": 10}, "Limit": 0, "Long": null},
   {"Model": "gpt-5.3-codex", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null},
-  {"Model": "gpt-5.2-codex", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null}
+  {"Model": "gpt-5.2-codex", "From": "0001-01-01", "Usual": {"Input": 1.75, "Write": null, "WriteHour": null, "Read": 0.175, "Output": 14}, "Limit": 0, "Long": null},
+  {"Model": "gemini-4-carbon", "From": "0001-01-01", "Usual": {"Input": 4, "Write": null, "WriteHour": null, "Read": 0.2, "Output": 20}, "Limit": 0, "Long": null},
+  {"Model": "gemini-4-neon", "From": "0001-01-01", "Usual": {"Input": 3, "Write": null, "WriteHour": null, "Read": 0.15, "Output": 15}, "Limit": 0, "Long": null},
+  {"Model": "gemini-helium", "From": "0001-01-01", "Usual": {"Input": 1.5, "Write": null, "WriteHour": null, "Read": 0.075, "Output": 7.5}, "Limit": 0, "Long": null},
+  {"Model": "gemini-4-hydrogen", "From": "0001-01-01", "Usual": {"Input": 1.5, "Write": null, "WriteHour": null, "Read": 0.075, "Output": 7.5}, "Limit": 0, "Long": null},
+  {"Model": "gemini-live-1", "From": "0001-01-01", "Usual": {"Input": 0.75, "Write": null, "WriteHour": null, "Read": 0.0375, "Output": 4.5}, "Limit": 0, "Long": null},
+  {"Model": "gemini-3.8-flash", "From": "0001-01-01", "Usual": {"Input": 0.75, "Write": null, "WriteHour": null, "Read": 0.075, "Output": 3.75}, "Limit": 0, "Long": null},
+  {"Model": "gemini-3.6-flash", "From": "0001-01-01", "Usual": {"Input": 0.75, "Write": null, "WriteHour": null, "Read": 0.075, "Output": 3.75}, "Limit": 0, "Long": null},
+  {"Model": "gemini-3.5-flash-lite", "From": "0001-01-01", "Usual": {"Input": 0.3, "Write": null, "WriteHour": null, "Read": 0.03, "Output": 2.5}, "Limit": 0, "Long": null},
+  {"Model": "gemini-3.1-flash-lite", "From": "0001-01-01", "Usual": {"Input": 0.25, "Write": null, "WriteHour": null, "Read": 0.025, "Output": 1.5}, "Limit": 0, "Long": null},
+  {"Model": "gemini-3.1-pro-preview", "From": "0001-01-01", "Usual": {"Input": 2, "Write": null, "WriteHour": null, "Read": 0.2, "Output": 12}, "Limit": 200000, "Long": {"Input": 4, "Write": null, "WriteHour": null, "Read": 0.4, "Output": 18}},
+  {"Model": "gemini-3-flash-preview", "From": "0001-01-01", "Usual": {"Input": 0.5, "Write": null, "WriteHour": null, "Read": 0.05, "Output": 3}, "Limit": 0, "Long": null},
+  {"Model": "gemini-2.5-flash-lite", "From": "0001-01-01", "Usual": {"Input": 0.1, "Write": null, "WriteHour": null, "Read": 0.01, "Output": 0.4}, "Limit": 0, "Long": null},
+  {"Model": "gemini-robotics-er-2-preview", "From": "0001-01-01", "Usual": {"Input": 1, "Write": null, "WriteHour": null, "Read": 0.1, "Output": 5}, "Limit": 0, "Long": null}
  ]
 }

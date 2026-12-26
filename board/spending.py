@@ -1,9 +1,10 @@
-"""What Claude Code and Codex spend, counted by the prices of the API: the prices with their history, and a small database of requests.
+"""What Claude Code, Codex and Antigravity spend, counted by the prices of the API: the prices with their history, and a small database of requests.
 
 Only counters, times, names of models and titles of chats are kept, so the sums stay when Claude Code deletes its old logs.
 The prices come with the kit; changes are found once a day on the official pages. Python 3.8+, no packages.
 """
 import hashlib
+import html
 import json
 import os
 import re
@@ -16,7 +17,8 @@ from pathlib import Path
 
 from texts import say
 
-PAGES = {"Claude": "https://platform.claude.com/docs/en/about-claude/pricing.md", "OpenAI": "https://developers.openai.com/api/docs/pricing.md"}
+PAGES = {"Claude": "https://platform.claude.com/docs/en/about-claude/pricing.md", "OpenAI": "https://developers.openai.com/api/docs/pricing.md",
+         "Google": "https://ai.google.dev/gemini-api/docs/pricing.md.txt"}
 SHIPPED = Path(__file__).resolve().parent / "prices.json"
 ALWAYS = "0001-01-01"           # the price was there before the first check
 FEWEST, WILDEST = 3, 10         # a page that has become something else must not spoil the sums
@@ -29,7 +31,7 @@ def today():
     return datetime.now().strftime("%Y-%m-%d")
 
 
-def parse(page):
+def parse(page, day=None):
     """The table of the page: | Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | ... |"""
     found, inside = {}, False
     for line in page.split("\n"):
@@ -57,7 +59,7 @@ def parse(page):
     return list(found.values())
 
 
-def parse_openai(page):
+def parse_openai(page, day=None):
     """The tables "Standard" and "Fast": | gpt-6.2-sol | $2.00 | $10.00 | ... |, and the row of the category Codex. A dash is no price."""
     found, names, section = {}, [], ""
     for line in page.split("\n"):
@@ -92,7 +94,36 @@ def parse_openai(page):
     return list(found.values())
 
 
-READ = {"Claude": parse, "OpenAI": parse_openai}
+def parse_google(page, day=None):
+    """A chapter for every model, its first table is the usual price: rows of HTML, the last cell is for those who pay. Writing into the cache is not named."""
+    def rates(cell):
+        """The price for text: [up to the limit, over it]. A price with a last day is right until that day."""
+        turn = re.search(r"\$(\d+(?:\.\d+)?)[^$]*? through \w+ \d+, \d+[^$]*\$(\d+(?:\.\d+)?)[^$]*? starting (\w+ \d+, \d+)", cell)
+        if turn:
+            new = datetime.strptime(turn[3], "%B %d, %Y").strftime("%Y-%m-%d") <= (day or today())
+            return [float(turn[2 if new else 1]), None]
+        numbers = re.findall(r"\$(\d+(?:\.\d+)?), prompts (?:<=|>) ?\d+k", cell) or re.findall(r"\$(\d+(?:\.\d+)?)", cell)[:1]
+        return [float(n) for n in (*numbers, *[0] * 2)[:2]] if len(numbers) > 1 else [float(numbers[0]), None] if numbers else None
+    found = {}
+    for chapter in re.split(r"(?m)^## ", page)[1:]:
+        head, _, table = chapter.partition("<table>")
+        rows = {}
+        for row in re.findall(r"<tr>(.*?)</tr>", table.partition("</table>")[0], re.S):
+            cells = [" ".join(html.unescape(re.sub(r"</?[a-zA-Z][^>]*>", " ", c)).split()) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)]
+            for key, begins in (("Input", "Input price"), ("Output", "Output price"), ("Read", "Context caching price")):
+                if len(cells) > 1 and cells[0].startswith(begins):
+                    rows[key] = rates(cells[-1]), cells[-1]
+        if len(rows) < 3 or not all(price for price, _ in rows.values()):
+            continue
+        usual, long = ({"Input": rows["Input"][0][i], "Write": None, "WriteHour": None, "Read": rows["Read"][0][i], "Output": rows["Output"][0][i]} for i in (0, 1))
+        limit = re.search(r"prompts > ?(\d+)k", rows["Input"][1])
+        whole = limit and all(long[k] for k in ("Input", "Read", "Output"))
+        for model in re.findall(r"\[`([\w.-]+)`\]\(/docs/models/", head):
+            found[model] = {"Model": model, "From": ALWAYS, "Usual": usual, "Limit": int(limit[1]) * 1000 if whole else 0, "Long": long if whole else None}
+    return list(found.values())
+
+
+READ = {"Claude": parse, "OpenAI": parse_openai, "Google": parse_google}
 
 
 class Prices:
@@ -135,7 +166,7 @@ class Prices:
 
     def learn(self, page, day, who="Claude"):
         """Take in a page. The list of new prices, None when the page could not be understood."""
-        found = READ[who](page)
+        found = READ[who](page, day)
         if len(found) < FEWEST:
             return None
         news = []
