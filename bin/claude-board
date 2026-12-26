@@ -711,7 +711,11 @@ class Board:
                 for key, item in mark.read(source).items():
                     self.items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
                     self.sources[key] = source
-                for path in [*place.transcripts(now - KEEP), *self.codex(place, now)]:
+                claude = place.transcripts(now - KEEP)
+                known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name != "codex" and c.last >= now - KEEP}
+                for path in place.missing(known - set(claude)):         # the person has deleted the chat
+                    del self.chats[path], self.where[path]
+                for path in [*claude, *self.codex(place, now)]:
                     chat = self.chats.get(path) or kind_of(path)(path)
                     chat.update()
                     self.chats[path], self.where[path] = chat, place.name
@@ -873,7 +877,8 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
-        cards.sort(key=lambda c: -c.get("at", 0))
+        # A working chat says something every minute. It keeps its place until the person writes to it: cards must not jump under the hand.
+        cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def newborn(self, now):
@@ -1528,7 +1533,7 @@ def main():
                 board.refresh()
             except Exception as error:  # the board must outlive one bad file
                 print(f"Не удалось обновить доску: {error!r}", file=sys.stderr)
-            time.sleep(max(5, 3 * (time.time() - began)))
+            time.sleep(min(30, max(5, 3 * (time.time() - began))))     # a single slow reading must not leave old cards for minutes
 
     threading.Thread(target=work, daemon=True).start()
     threading.Thread(target=care, daemon=True).start()

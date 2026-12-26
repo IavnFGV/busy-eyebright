@@ -10,5 +10,40 @@
     { "id": "demo-7", "col": "later", "project": "Garden", "title": "Watering reminder", "note": "Come back to it in spring", "ago": 40000, "account": null, "agent": "codex", "cost": 0.77 },
     { "id": "demo-8", "col": "ok", "project": "Weather", "title": "Icons of rain and snow", "note": "Drawn and in their places", "ago": 14000, "account": "anna", "agent": "claude", "cost": 1.1 },
     { "id": "demo-9", "col": "ok", "project": "Library", "title": "Book covers", "note": "They load twice as fast", "ago": 21000, "account": "studio", "agent": "claude", "cost": 4.05 }
-  ]
+  ],
+  "feeds": {
+    "demo-4": [
+      ["me", "Make a shopping list from the recipes of the week. Add up the same products."],
+      ["say", "First I will look at how the recipes are kept."],
+      ["read", "recipes/monday.md"],
+      ["read", "recipes/tuesday.md"],
+      ["find", "ingredients"],
+      ["say", "The products are written in different ways: “tomatoes”, “tomato, 2 pcs”. I will make a dictionary of names and turn the units into grams and pieces."],
+      ["write", "shopping/names.json"],
+      ["edit", "shopping/list.py"],
+      ["run", "python -m unittest"],
+      ["say", "**The tests pass.** Adding up the same products from three recipes."]
+    ],
+    "demo-1": [
+      ["me", "Make a forecast for the week for the main page."],
+      ["read", "weather/week.py"],
+      ["edit", "weather/week.py"],
+      ["run", "python -m unittest"],
+      ["say", "Done: seven days, the temperature by day and by night, a weather icon.\n\nThere are three cities in the settings, the main page has room for one."],
+      ["ask", "Which city comes first?"]
+    ],
+    "demo-2": [
+      ["me", "I need a map for the bicycle."],
+      ["write", "map/bike.html"],
+      ["run", "python build.py map"],
+      ["say", "The map with bicycle paths is ready and opens in a second."],
+      ["ask", "A light map or a dark one?\nShow the climbs?"]
+    ],
+    "demo-3": [
+      ["me", "Add a search by author."],
+      ["edit", "library/search.py"],
+      ["say", "The search by surname works, the initials are left."],
+      ["stop", "The limit has run out"]
+    ]
+  }
 }

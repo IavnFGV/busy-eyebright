@@ -63,14 +63,14 @@ internal sealed class BoardDemo : IBoardRun
                 while (await reader.ReadLineAsync() is { Length: > 0 }) { }
                 if (ask.Length < 2) return;
                 if (ask[1].StartsWith("/api/board") && Slow > TimeSpan.Zero) await Task.Delay(Slow);
-                var (kind, body) = Answer(ask[1].Split('?')[0]);
+                var (kind, body) = Answer(ask[1].Split('?')[0], ask[1]);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
                 if (body != null) await stream.WriteAsync(body);
             }
             catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException) { }
     }
 
-    private (string Kind, byte[]? Body) Answer(string path)
+    private (string Kind, byte[]? Body) Answer(string path, string address)
     {
         const string json = "application/json; charset=utf-8";
         byte[]? File(string name) => Path.Combine(pages, name) is var file && System.IO.File.Exists(file) ? System.IO.File.ReadAllBytes(file) : null;
@@ -83,6 +83,7 @@ internal sealed class BoardDemo : IBoardRun
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),
+            "/api/feed" => (json, Bytes(Feed(address))),
             "/api/choices" => (json, Bytes(Choices())),
             "/api/spending" => (json, Bytes(Spending())),
             _ when path.StartsWith("/api/") => (json, Bytes(new JsonObject { ["ok"] = true })),
@@ -130,6 +131,22 @@ internal sealed class BoardDemo : IBoardRun
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
         return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+    }
+
+    /// <summary>What is said and done in a made-up chat. All of it comes at once, and there is never anything new.</summary>
+    private JsonObject Feed(string address)
+    {
+        var lines = Read()["feeds"]!.AsObject().FirstOrDefault(feed => $"{address}&".Contains($"session={feed.Key}&")).Value?.AsArray();
+        if (address.Contains("after=")) lines = null;
+        var (at, talk) = (Now - 900, new[] { "me", "say", "ask", "stop" });
+        return new()
+        {
+            ["items"] = new JsonArray([.. (lines ?? []).Select(line => ((string)line![0]!, (string)line[1]!)).Select(line => (JsonNode)new JsonObject
+            {
+                ["kind"] = talk.Contains(line.Item1) ? line.Item1 : "did", ["at"] = at += 60, ["what"] = talk.Contains(line.Item1) ? line.Item2 : new JsonArray(line.Item1, line.Item2),
+            })]),
+            ["start"] = address.Contains("after=") ? 1 : 0, ["end"] = 1, ["older"] = false,
+        };
     }
 
     /// <summary>Where a new task may be started. Pressing the button starts nothing here.</summary>

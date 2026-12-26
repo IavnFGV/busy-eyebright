@@ -16,12 +16,25 @@ Starts chats of AI agents and watches over them: which one waits for your answer
 - A double click on the flower near the clock opens the board, a single click opens the menu.
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
-- A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it for all the questions, the model, the branch and the skills.
+- A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it, and the conversation opens beside the board.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself.
 - Answer in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
 
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
+
+### Inside a chat
+Click a card, and the conversation opens on the right: your messages, the answers and the questions of the agent. New ones appear by themselves.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark-en.png">
+  <img src="docs/images/chat-light-en.png" alt="A conversation with an agent beside the board" width="792">
+</picture>
+
+- What the agent does is folded into a line, such as "Files read: 2". Click it, or turn on "Show every action".
+- A long conversation opens at its end; "Show earlier" goes back to the beginning.
+- The output of commands and the text of edits are not shown here, they are in the chat itself.
+- It works for Claude and Codex chats. `Esc` closes the conversation; the chat goes on.
 
 ### A new task
 The "New task" button above the board starts a Claude Code chat: choose a project and an account, write what should be done and press "Start". No terminal is needed.
