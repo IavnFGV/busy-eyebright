@@ -633,13 +633,13 @@ class Place:
         if self.proc:
             # An interactive shell reads all the settings of the person and takes seconds. A new chat needs it whole, or it will not find node and the like;
             # a short command goes there only when the program is not found without it.
-            script = f'command {program} "$@"; exec bash' if window else f'exec {program} "$@"' if whole else f'command -v {program} >/dev/null && exec {program} "$@"; exec bash -ic \'exec {program} "$@"\' {program} "$@"'
+            script = f'command {program} "$@" || {starting.STAY}' if window else f'exec {program} "$@"' if whole else f'command -v {program} >/dev/null && exec {program} "$@"; exec bash -ic \'exec {program} "$@"\' {program} "$@"'
             start = ["wsl.exe", "-d", self.name, "-u", self.home.name, "--cd", cwd or "~", "-e", "env",
                      *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "bash", "-lic" if window or whole else "-lc", script, program, *args]
             return start, {"env": env}
         if config:
             env["CLAUDE_CONFIG_DIR"] = config
-        return [*(["cmd.exe", "/k"] if window else []), program, *args], {"env": env, "cwd": cwd or str(self.home)}
+        return [program, *args], {"env": env, "cwd": cwd or str(self.home)}
 
     def live(self):
         found = {}
@@ -832,7 +832,7 @@ class Board:
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.told = {}          # what Antigravity says about its chats, by the places
         self.popen, self.run = subprocess.Popen, subprocess.run
-        self.show = getattr(os, "startfile", None)
+        self.reveal = getattr(os, "startfile", None)
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
@@ -1155,7 +1155,12 @@ class Board:
                 raise texts.Refusal("board.no_program", name=name)
             _, options = place.claude([], cwd, None, False)
             start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.task_arguments(agent, text)]
-        self.popen(start, creationflags=0x10, **options)
+        self.show(start, options)
+
+    def show(self, start, options):
+        """Run in a new console window."""
+        start, env = starting.kept(start, options["env"])
+        self.popen(start, creationflags=0x10, **{**options, "env": env})
 
     def start(self, given):
         """Start a chat: Claude in the background, others in a window. The page names only what it was given by choices(): nothing else is run."""
@@ -1216,7 +1221,9 @@ class Board:
         if not WIN:
             raise texts.Refusal("board.no_windows")
         start, options = place.claude(args, cwd, config, True, program)
-        self.popen(start, creationflags=0x10, **options)      # a new console window
+        if not place.proc:
+            start[:1] = starting.direct(program, self.program) or [self.program(program) or program]
+        self.show(start, options)
 
     def limits(self, now):
         """What is left of every service. Codex also writes it into its logs: of the two words the newer is right."""
@@ -1349,7 +1356,7 @@ class Board:
             raise texts.Refusal("board.no_file", file=path[:200])
         file = showing.find(path, dict.fromkeys(filter(None, folders)) or [None], place)
         try:
-            self.show(file)
+            self.reveal(file)
         except OSError:
             raise texts.Refusal("board.no_viewer", file=file) from None
 
