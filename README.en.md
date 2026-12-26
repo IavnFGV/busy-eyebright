@@ -17,6 +17,8 @@ Starts chats of AI agents and watches over them: which one waits for your answer
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it, and the conversation opens beside the board.
+- **One chat is one card.** What the chat asks you to check, has postponed or has done is written inside it, and every note has its own "Done" button. The card of a finished chat stays for one more day, and with open notes until you close them.
+- **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
 - Answer in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
@@ -37,6 +39,14 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - The output of commands and the text of edits are not shown here, they are in the chat itself.
 - **Links in a conversation open by a click:** addresses in the browser, and pages, pictures, texts and PDFs from the folder of the chat in their own program. Eyebright does not open programs or files on other computers.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
+
+**You can reply to a chat** right under the conversation, with no terminal.
+
+- `Enter` sends, `Shift+Enter` starts a new line. An unfinished reply is kept while you look at another chat.
+- **Files can be attached:** a screenshot with `Ctrl+V`, by dragging, or with the paper clip button. Up to 10 files, 30 MB each.
+- Under the message you see whether it was delivered. If Eyebright is not sure, it says so and does not send it twice by itself.
+- A working chat reads the reply after its current step, a closed one goes on in the background.
+- Some chats cannot be written to from here, for example when they are open in a terminal window. Then you see the reason instead of the field.
 
 **A conversation can be detached** into a window of its own, for example on another screen: the "Detach" button above it, or a right click on the card.
 

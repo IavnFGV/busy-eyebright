@@ -61,11 +61,17 @@ internal sealed class BoardDemo : IBoardRun
                 var stream = client.GetStream();
                 using var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
                 var ask = (await reader.ReadLineAsync() ?? "").Split(' ');
-                while (await reader.ReadLineAsync() is { Length: > 0 }) { }
+                var left = 0L;
+                while (await reader.ReadLineAsync() is { Length: > 0 } line)
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) _ = long.TryParse(line[15..], out left);
+                // Windows drops the answer when a connection closes with unread data, such as an attached picture.
+                for (var part = new char[4096]; left > 0;)
+                    if (await reader.ReadAsync(part.AsMemory(0, (int)Math.Min(left, part.Length))) is > 0 and var got) left -= got;
+                    else break;
                 if (ask.Length < 2) return;
                 if (ask[1].StartsWith("/api/board") && Slow > TimeSpan.Zero) await Task.Delay(Slow);
                 var (kind, body) = Answer(ask[1].Split('?')[0], ask[1]);
-                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data: blob:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
                 if (body != null) await stream.WriteAsync(body);
             }
             catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException) { }
@@ -87,6 +93,8 @@ internal sealed class BoardDemo : IBoardRun
             "/api/feed" => (json, Bytes(Feed(address))),
             "/api/choices" => (json, Bytes(Choices())),
             "/api/spending" => (json, Bytes(Spending())),
+            "/api/attach" => (json, Bytes(new JsonObject { ["ok"] = true, ["file"] = "demo" })),
+            "/api/reply" => (json, Bytes(new JsonObject { ["ok"] = true, ["state"] = "came" })),
             _ when path.StartsWith("/api/") => (json, Bytes(new JsonObject { ["ok"] = true })),
             _ => ("text/plain", null),
         };
@@ -97,6 +105,8 @@ internal sealed class BoardDemo : IBoardRun
         using var stream = typeof(BoardDemo).Assembly.GetManifestResourceStream($"demo/{(russian() ? "ru" : "en")}.json")!;
         return JsonNode.Parse(stream)!.AsObject();
     }
+
+    private const double Unseen = 150; // The last two lines of a conversation are new to the user.
 
     private static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
@@ -124,9 +134,17 @@ internal sealed class BoardDemo : IBoardRun
             card.Remove("cost");
             foreach (var (key, value) in new (string, JsonNode?)[]
             {
-                ("at", now - ago), ("user", now - ago - 600), ("spent", new JsonArray(cost, (long)(cost * 900_000))), ("session", (string)card["id"]!), ("place", "Windows"), ("live", (string)card["col"]! == "now"),
+                ("at", now - ago), ("user", now - ago - 600), ("spent", new JsonArray(cost, (long)(cost * 900_000))), ("session", (string)card["id"]!), ("place", "Windows"), ("live", (string)card["col"]! == "now"), ("reply", new JsonObject { ["how"] = (string)card["col"]! switch { "now" => "busy", "ask" => "wait", "stuck" => "limit", _ => "closed" } }),
                 ("app", "cli"), ("model", codex ? "gpt-demo" : "claude-demo"), ("skills", new JsonArray()), ("cwd", @"C:\demo"), ("email", card["account"] == null ? null : (string)card["account"]! + "@example.com"),
             }) card[key] = value;
+            var fresh = (bool?)card["fresh"] == true;
+            (card["fresh"], card["works"], card["seen"]) = (fresh, (string)card["col"]! == "now", fresh ? now - Unseen : now);
+            card["notes"] ??= new JsonArray();
+            foreach (var note in card["notes"]!.AsArray())
+            {
+                note!["at"] = now - (double)note["ago"]!;
+                note.AsObject().Remove("ago");
+            }
             cards.Add(card);
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
@@ -139,7 +157,7 @@ internal sealed class BoardDemo : IBoardRun
     {
         var lines = Read()["feeds"]!.AsObject().FirstOrDefault(feed => $"{address}&".Contains($"session={feed.Key}&")).Value?.AsArray();
         if (address.Contains("after=")) lines = null;
-        var (at, talk) = (Now - 900, new[] { "me", "say", "ask", "stop" });
+        var (at, talk) = (Now - 60 * ((lines?.Count ?? 0) + 1), new[] { "me", "say", "ask", "stop" });
         return new()
         {
             ["items"] = new JsonArray([.. (lines ?? []).Select(line => ((string)line![0]!, (string)line[1]!)).Select(line => (JsonNode)new JsonObject

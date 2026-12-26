@@ -106,7 +106,7 @@ class Case(unittest.TestCase):
         self.assertFalse(self.board.move("nothing", "later"))
         self.chat("a", (5, "user", "нет"), (4, "agent", "А теперь выпустить?"))
         self.board.refresh()
-        self.assertEqual(sorted(c["col"] for c in self.board.data["cards"]), ["ask", "later"])
+        self.assertEqual([c["col"] for c in self.board.data["cards"]], ["ask"])        # one chat is one card
 
     def test_open_and_stop(self):
         key = "0a1b2c3d-0000-4000-8000-00000000000{}"
@@ -719,13 +719,153 @@ class Case(unittest.TestCase):
         path = self.board.marks
         mark.write(path, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Подходит?"], "session": "a"})
         mark.write(path, {"id": "m2", "col": "later", "at": self.now - 400, "project": "garden", "title": "Потом", "session": "a"})
-        cards = self.cards()
-        self.assertEqual(sorted(cards), ["Макет", "Потом"])               # the mark replaces the guess
-        self.assertEqual(cards["Макет"]["account"], "anna")
+        card = self.cards()["a"]
+        self.assertEqual((len(self.board.data["cards"]), card["col"], card["q"], card["account"]), (1, "ask", ["Подходит?"], "anna"))      # the mark replaces the guess
+        self.assertEqual({n["id"]: n["col"] for n in card["notes"]}, {"m1": "ask", "m2": "later"})
+        self.assertEqual([w["id"] for w in self.board.state()["waits"]], ["m1"])
         self.chat("a", (2, "user", "да"), (1, "agent", "Понял."))
-        self.assertEqual({k: c["col"] for k, c in self.cards().items()}, {"Потом": "later", "a": "ok"})
+        card = self.cards()["a"]
+        self.assertEqual((card["col"], [n["id"] for n in card["notes"]]), ("later", ["m2"]))
         self.assertTrue(self.board.move("m2", "ok"))
-        self.assertEqual(self.cards()["Потом"]["col"], "ok")
+        self.assertEqual((self.cards()["a"]["col"], self.cards()["a"]["notes"][0]["col"]), ("ok", "ok"))
+
+    def mark(self, key, col, ago=1, session="a", **more):
+        mark.write(self.board.marks, {"id": key, "col": col, "at": self.now - ago * 60, "project": "garden", "title": "Отметка " + key, "session": session, **more})
+
+    def restarted(self):
+        """The board after a new start: only what is on the disk is known."""
+        again = board.Board(self.board.fixed, self.home / "cache.json", self.home)
+        self.addCleanup(again.ledger.close)
+        again.refresh()
+        return again
+
+    def test_one_chat_is_one_card(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Проверяю."))
+        for key, col in (("h1", "hand"), ("l1", "later"), ("o1", "ok")):
+            self.mark(key, col, 5)
+        self.live("a", "busy")
+        self.assertEqual([(c["title"], c["col"], c["works"], sorted(n["id"] for n in c["notes"])) for c in self.cards().values()], [("Чат a", "now", True, ["h1", "l1", "o1"])])
+        self.live("a", "idle")
+        self.assertEqual(self.cards()["a"]["col"], "hand")
+        self.assertTrue(self.board.move("h1", "ok"))
+        self.assertEqual(self.cards()["a"]["col"], "later")
+        self.assertTrue(self.board.move("l1", "ok"))
+        self.assertEqual(self.cards()["a"]["col"], "ok")
+
+    def test_a_question_of_a_working_or_stuck_chat_is_counted_once(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Проверяю."))
+        self.live("a", "busy")
+        self.mark("q1", "ask", 5, q=["Первый?"], why="Так", advice="Да", link="https://example.com")
+        card = self.cards()["a"]
+        self.assertEqual((card["col"], card["works"], card["q"]), ("ask", True, ["Первый?"]))
+        self.assertEqual({k: card["notes"][0][k] for k in ("why", "advice", "link")}, {"why": "Так", "advice": "Да", "link": "https://example.com"})
+        self.mark("q2", "ask", 4, q=["Второй?"])
+        self.assertEqual((self.cards()["a"]["q"], [w["id"] for w in self.board.state()["waits"]]), (["Первый?", "Второй?"], ["q2"]))
+        self.chat("a", (3, "error", "You've hit your 5-hour limit"))
+        self.live("a", "idle")
+        card = self.cards()["a"]
+        self.assertEqual((card["col"], card["trouble"], len(self.board.state()["waits"])), ("ask", "You've hit your 5-hour limit", 1))
+        self.assertTrue(self.board.move("q2", "ok"))
+        self.assertTrue(self.board.move("q1", "ok"))
+        self.assertEqual(self.cards()["a"]["col"], "stuck")
+
+    def test_a_chat_that_waits_for_a_choice_is_not_hidden_by_its_marks(self):
+        self.chat("a", (9, "user", "делай"), (8, "tool", {"name": "AskUserQuestion", "input": {"questions": [{"question": "Какой цвет?"}]}}))
+        self.live("a", "busy")
+        self.mark("h1", "hand", 5)
+        self.assertEqual((self.cards()["a"]["col"], self.cards()["a"]["q"]), ("ask", ["Какой цвет?"]))
+
+    def test_done_and_postponed_by_the_chat_itself(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Сделал."))
+        self.mark("h1", "hand", 5)
+        self.mark("l1", "later", 5)
+        self.assertTrue(self.board.move(self.cards()["a"]["id"], "ok"))
+        self.assertEqual(self.cards()["a"]["col"], "later")            # what is postponed is not lost with the rest
+        self.assertTrue(self.board.move(self.cards()["a"]["id"], "ok"))
+        self.assertEqual([c["col"] for c in self.restarted().data["cards"]], ["ok"])
+        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items() if not k.startswith("s:")}, {"h1": "ok", "l1": "ok"})
+        self.assertTrue(self.board.move(self.cards()["a"]["id"], "later"))
+        self.assertEqual([c["col"] for c in self.restarted().data["cards"]], ["later"])
+        self.assertTrue(self.board.move(self.cards()["a"]["id"], "ask"))
+        self.assertEqual([c["col"] for c in self.restarted().data["cards"]], ["ask"])
+
+    def test_a_chat_that_has_said_done_stays_for_a_day(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустил."))
+        self.mark("o1", "ok", 5)
+        self.assertEqual((self.cards()["a"]["col"], self.cards()["a"]["note"]), ("ok", "Выпустил."))
+        self.chat("old", (3 * 1440, "user", "делай"), (3 * 1440 - 1, "agent", "Выпустил."))
+        self.assertNotIn("old", self.cards())
+        self.mark("h2", "hand", 3 * 1440 - 2, "old")
+        self.assertEqual(self.cards()["old"]["col"], "hand")           # there is still something to do
+        self.chat("older", (9 * 1440, "user", "делай"), (9 * 1440 - 1, "agent", "Выпустил."))
+        os.utime(self.home / ".claude" / "projects" / "p" / "older.jsonl", (self.now - 9 * 86400,) * 2)
+        self.assertNotIn("older", self.cards())
+        self.mark("h3", "hand", 9 * 1440 - 2, "older")
+        self.assertEqual((self.cards()["older"]["col"], self.cards()["older"].get("lost")), ("hand", None))
+        self.assertTrue(self.board.move("h3", "ok"))
+        self.board.items = {}
+        self.mark("h3", "ok", 3000, "older")
+        self.assertNotIn("older", self.cards())
+
+    def test_marks_without_a_chat(self):
+        self.mark("x1x1x", "later", 5, "gone")
+        self.mark("x2x2x", "hand", 4, "gone")
+        mark.write(self.board.marks, {"id": "x3x3x", "col": "later", "at": self.now, "title": "Сам"})
+        lost, own = sorted(self.cards().values(), key=lambda c: not c.get("lost"))
+        self.assertEqual((lost["lost"], lost["col"], len(lost["notes"]), lost["title"]), (True, "hand", 2, "Отметка x2x2x"))
+        self.assertEqual((own["id"], own.get("lost"), own["col"]), ("x3x3x", None, "later"))
+        self.assertTrue(self.board.move(lost["id"], "ok"))
+        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items()}, {"x1x1x": "later", "x2x2x": "ok", "x3x3x": "later"})
+        self.assertTrue(self.board.move("x3x3x", "ok"))
+        self.assertEqual(self.cards()["Сам"]["col"], "ok")
+
+    def test_a_finished_chat_without_a_log(self):
+        key, job = "0a1b2c3d-0000-4000-8000-000000000001", self.home / ".claude" / "jobs" / "0a1b2c3d"
+        job.mkdir(parents=True)
+
+        def ended(ago):
+            at = lambda m: datetime.fromtimestamp(self.now - m * 60, timezone.utc).isoformat().replace("+00:00", "Z")
+            (job / "state.json").write_text(json.dumps({"state": "done", "sessionId": key, "name": "Полив", "cwd": "D:\\projects\\garden", "detail": "Полил", "intent": "Полей",
+                                                        "createdAt": at(ago + 9), "updatedAt": at(ago)}), encoding="utf-8")
+            (job / "timeline.jsonl").write_text(json.dumps({"at": at(ago), "state": "done", "text": "Полил всё."}) + "\n", encoding="utf-8")
+            os.utime(job / "state.json", (self.now - ago * 60,) * 2)
+        ended(30)
+        card = self.cards()["Полив"]
+        self.assertEqual((card["col"], card["note"], card["project"], card["account"], card["live"], card["bare"]), ("ok", "Полил", "garden", "anna", False, True))
+        self.assertEqual([i["what"] for i in self.board.feed(key)["items"]], ["Полей", "Полил всё."])
+        with self.assertRaises(texts.Refusal):
+            self.board.open(key)
+        ended(3000)
+        self.assertEqual(self.cards(), {})
+        self.mark("l1", "later", 3000, key)
+        self.assertEqual((list(self.cards()), self.cards()["Полив"]["col"], self.cards()["Полив"].get("lost")), (["Полив"], "later", None))
+        shutil.rmtree(job)
+        self.assertTrue(self.cards()["Отметка l1"]["lost"])
+
+    def test_what_is_new(self):
+        self.board.looked["from"] = self.now - 600
+        self.chat("old", (30, "user", "делай"), (20, "agent", "Сделал."))
+        self.chat("a", (30, "user", "делай"), (5, "agent", "Сделал."))
+        self.chat("runs", (30, "user", "делай"), (20, "agent", "Смотрю."), (2, "tool", {"name": "Bash", "input": {}}))      # only a command
+        self.chat("told", (4, "user", "делай"))
+        self.assertEqual({k: c["fresh"] for k, c in self.cards().items()}, {"old": False, "a": True, "runs": False, "told": False})
+        order = list(self.cards())
+        self.assertEqual(self.board.data["cards"][order.index("a")]["seen"], self.now - 600)
+        self.board.look_at("a")
+        self.assertFalse(next(c for c in self.board.data["cards"] if c["session"] == "a")["fresh"])
+        self.assertEqual((list(self.cards()), self.cards()["a"]["fresh"]), (order, False))
+        again = self.restarted()
+        self.assertEqual([c["fresh"] for c in again.data["cards"]], [False] * 4)
+        with self.assertRaises(texts.Refusal):
+            self.board.look_at("nobody")
+
+    def test_at_the_first_start_nothing_is_new(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Сделал."))
+        self.assertFalse(self.cards()["a"]["fresh"])
+        self.chat("a", (-1, "agent", "И ещё."))
+        self.assertTrue(self.cards()["a"]["fresh"])
+        self.board.looks.write_text("[", encoding="utf-8")          # a spoiled file is the first start again
+        self.assertEqual(self.restarted().looked["chats"], {})
 
     def test_strange_marks_do_not_stop_the_board(self):
         with open(self.board.marks, "a", encoding="utf-8") as out:
@@ -894,6 +1034,8 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/api/board", Host="evil.example")[0], 403)
         self.assertEqual(ask("/api/move", body, Origin="https://evil.example", Content_Type="application/json")[0], 403)
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)
+        self.assertEqual(ask("/api/seen", {"session": "a"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual([ask("/api/seen", {"session": k}, Content_Type="application/json")[0] for k in ("a", "nobody")], [200, 400])
         self.assertEqual(ask("/api/move", body, Content_Type="application/json")[0], 200)
         self.assertEqual(self.board.data["cards"][0]["col"], "ok")
         # What starts programs is behind the same door, and a long task is refused, not cut.
@@ -1266,6 +1408,17 @@ console.log(JSON.stringify([signs(['anna.sokolova.studio'],['anna.sokolova.schoo
         self.assertEqual(json.loads(done.stdout.decode()), [[["St", "var(--a2)"], ["Sc", "var(--a1)"], ["Ga", "var(--a3)"]], [None],
                                                            [["Са", "var(--a1)"], ["Сд", "var(--a2)"], ["С", "var(--a3)"]], [["An", "var(--a2)"], ["?", "var(--a1)"]]])
 
+    def test_the_letter_leaves_when_the_conversation_shows_it(self):
+        """The bubble of the person goes away only for the same words, written after it was sent."""
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        part = next(x for x in source.splitlines() if x.startswith("const plain="))
+        rule = source[source.index("m.state!='refused'"):source.index(");if(n>=0)letters().splice")]
+        script = "const tr=0,LOC='en';" + part + "const seen=(m,i)=>" + rule + """;
+const m={state:'came',from:1000,text:'one\\n two'};console.log(JSON.stringify([seen(m,{at:1001,what:' one two @"C:/a.png"'}),seen(m,{at:5,what:'one two'}),seen(m,{at:1001,what:'three'}),seen({...m,state:'refused'},{at:1001,what:'one two'}),seen({...m,text:'x'.repeat(9000)},{at:1001,what:'x'.repeat(4000)+'…'})]))"""
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout), [True, False, False, False, True])
+
     def test_limits_on_the_page_are_only_text(self):
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         self.assertNotRegex(source, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
@@ -1565,13 +1718,13 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
-        for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
+        for start, ends in (("reply_", "busy wait closed limit"), ("sent_", "sending came queued unknown"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
                             ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
         code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py"))
         server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
-        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_"}, set())
+        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
         self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
 
