@@ -271,3 +271,5 @@ begin
     (CompareText(Command, '"' + ExpandConstant('{app}\app\BusyEyebright.exe') + '"') = 0) then
     RegDeleteValue(HKCU, RunKey, 'BusyEyebright');
 end;
+
+#include "..\busy-garden\installer\progress.iss"

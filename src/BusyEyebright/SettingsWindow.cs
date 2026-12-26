@@ -36,11 +36,17 @@ internal sealed class SettingsWindow : BusyGardenWindow
         Moves.SetPages(pages, true);
 
         var services = app.Services;
+        var feedback = new FeedbackPage();
         var source = new UpdateSource(services.App, services.Checker)
         {
             Download = services.Download, Install = services.Install,
             Daily = () => app.Settings.CheckUpdates, DailyChosen = on => { app.Settings.CheckUpdates = on; app.Settings.Save(); },
             Close = () => { app.End(); return Task.CompletedTask; },
+            Report = words =>
+            {
+                Section = Write;
+                feedback.Problem(words);
+            },
         };
         void Connect() => updates.Connect(source);
         Connect();
@@ -54,7 +60,6 @@ internal sealed class SettingsWindow : BusyGardenWindow
             services.Checked -= Mark;
             Speech.Changed -= Redraw;
         };
-        var feedback = new FeedbackPage();
         Draw(() => feedback.Connect(services.Feedback, Speech.Text("feedback.journal")));
 
         Add("settings", () => Speech.Text("sections.work"), Scroll(Work()));
@@ -85,6 +90,13 @@ internal sealed class SettingsWindow : BusyGardenWindow
     }
 
     private void Redraw() => drawn.ForEach(draw => draw());
+
+    /// <summary>The program is open again, but it is still the old one: says why and offers a report.</summary>
+    internal void UpdateFailed(string problem)
+    {
+        Section = pages.Children.IndexOf(updates);
+        updates.Failed(problem);
+    }
 
     /// <summary>The program ends: a download stops and goes on next time.</summary>
     internal void Stop() => updates.Stop();

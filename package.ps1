@@ -42,7 +42,7 @@ if ($env:REPORT_HUB_UPLOAD_TOKEN) {
     $hub = @{ url = 'https://report-hub-178-104-84-123.nip.io/v1/reports'; token = $env:REPORT_HUB_UPLOAD_TOKEN.Trim() } | ConvertTo-Json
     [IO.File]::WriteAllText("$payload\app\report-hub.json", $hub)
 }
-Copy-Item installer\processes.ps1, installer\update.ps1, installer\adopt.ps1 "$payload\installer"
+Copy-Item installer\processes.ps1, busy-garden\installer\update.ps1, installer\adopt.ps1 "$payload\installer"
 Copy-Item THIRD-PARTY.md $payload
 $compiler = & ./installer/fetch-inno.ps1 | Select-Object -Last 1
 $options = @('/Qp', "/DVersion=$full", "/DPayload=$payload", "/O$folder")

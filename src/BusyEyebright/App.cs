@@ -58,8 +58,12 @@ internal sealed class App(bool demo, bool updated) : Application
         Tell();
         Speech.Changed += Tell;
 
+        string? failure = null;
         if (Services.Install.TakeResult(updated) is var (version, problem))
-            Say(problem == null ? Speech.Text("hint.updated") : Speech.Text("hint.update-failed"), problem ?? Speech.Text("hint.updated-more", version.Product, version.Build));
+        {
+            if (problem == null) Say(Speech.Text("hint.updated"), Speech.Text("hint.updated-more", version.Product, version.Build));
+            failure = problem;
+        }
         else if (first) Say(Speech.Text("hint.first"), Speech.Text("hint.first-more"));
 
         if (demo) StartBoard();
@@ -70,6 +74,11 @@ internal sealed class App(bool demo, bool updated) : Application
             else StartBoard();
         }
         if (demo) ShowBoard();
+        if (failure != null)
+        {
+            (settings = MakeSettings()).UpdateFailed(failure); // The report is one press away, the log of the installer is in it.
+            ShowSettings(null);
+        }
         Services.Start();
     }
 
