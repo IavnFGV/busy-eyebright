@@ -238,6 +238,41 @@ class Case(unittest.TestCase):
             self.board.start({**given, "key": "press-0002"})
         self.assertEqual(said.exception.key, "board.no_claude")
 
+    def test_start_in_linux(self):
+        home, full = self.home / "home" / "a", "0a1b2c3d-0000-4000-8000-000000000002"
+        (home / ".claude" / "sessions").mkdir(parents=True)
+        (home / "projects" / "Tea" / ".git").mkdir(parents=True)
+        (home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": "u2", "emailAddress": "bob@example.com"},
+                                                       "projects": {f"/home/a/projects/{n}": {"hasTrustDialogAccepted": True} for n in ("Tea", "gone")}}))
+        linux = board.Place("Ubuntu", home, str(self.home / "proc"))
+        (self.home / "proc" / "77").mkdir(parents=True)
+        self.board.fixed.append(linux)
+        self.board.refresh()
+        here = self.board.choices()[1]
+        self.assertEqual((here["place"], here["projects"], list(here["accounts"])),
+                         ("Ubuntu", [{"folder": "/home/a/projects/Tea", "project": "Tea", "git": True}], ["bob@example.com"]))
+        calls, noise = [], "bash: cannot set terminal process group (1): Inappropriate ioctl for device\nbash: no job control in this shell\n"
+        given = {"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/Tea", "agent": "claude", "account": "bob@example.com", "text": "$(rm -rf ~) \"чай\""}
+        for code, err, key in ((127, "claude: not found", "no_claude"), (1, noise + "Workspace not trusted.", "not_trusted")):
+            self.board.run = lambda args, **o: subprocess.CompletedProcess(args, code, b"", err.encode())
+            with self.assertRaises(texts.Refusal) as said:
+                self.board.start(given)
+            self.assertEqual(said.exception.key, "board." + key)
+
+        def run(args, **o):
+            calls.append((args, o["input"].decode()))
+            (home / ".claude" / "sessions" / "77.json").write_text(json.dumps({"pid": 77, "sessionId": full, "kind": "bg", "jobId": "0a1b2c3d", "status": "busy", "cwd": given["folder"]}))
+            return subprocess.CompletedProcess(args, 0, "backgrounded · 0a1b2c3d".encode(), noise.encode())
+        self.board.run = run
+        self.assertEqual(self.board.start(given)["session"], full)
+        self.assertEqual((len(calls), calls[0][1]), (1, given["text"]))
+        self.assertEqual(calls[0][0][:7], ["wsl.exe", "-d", "Ubuntu", "-u", "a", "--cd", given["folder"]])
+        self.assertNotIn("rm -rf", " ".join(calls[0][0]))
+        self.assertIn("-lic", calls[0][0])      # the chat finds what the settings of the person add to PATH
+        self.assertIn("-lc", linux.claude(["stop", "0a1b2c3d"], None, None, False)[0])
+        card = next(c for c in self.board.data["cards"] if c.get("session") == full)
+        self.assertEqual((card["place"], card["project"], card["account"], card["col"]), ("Ubuntu", "Tea", "bob", "now"))
+
     def test_trusted_folders_may_be_chosen(self):
         for name in ("fresh", "other", "gone"):
             (self.home / "projects" / name).mkdir(parents=True)
