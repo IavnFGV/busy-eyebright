@@ -38,6 +38,14 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - **Links in a conversation open by a click:** addresses in the browser, and pages, pictures, texts and PDFs from the folder of the chat in their own program. Eyebright does not open programs or files on other computers.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 
+**You can reply to a chat** right under the conversation, with no terminal.
+
+- `Enter` sends, `Shift+Enter` starts a new line. An unfinished reply is kept while you look at another chat.
+- **Files can be attached:** a screenshot with `Ctrl+V`, by dragging, or with the paper clip button. Up to 10 files, 30 MB each.
+- Under the message you see whether it was delivered. If Eyebright is not sure, it says so and does not send it twice by itself.
+- A working chat reads the reply after its current step, a closed one goes on in the background.
+- Some chats cannot be written to from here, for example when they are open in a terminal window. Then you see the reason instead of the field.
+
 **A conversation can be detached** into a window of its own, for example on another screen: the "Detach" button above it, or a right click on the card.
 
 <picture>
