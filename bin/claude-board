@@ -659,6 +659,7 @@ class Board:
         self.popen, self.run = subprocess.Popen, subprocess.run
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
+        self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.lock = threading.Lock()
@@ -856,7 +857,26 @@ class Board:
                 found.insert(0, {"service": "codex", "account": None, "group": None, "at": at, "place": place, "windows": windows})
             elif at > same["at"] and place == next(iter(self.places), None):     # in a Linux there may be another sign-in
                 same.update(at=at, windows=windows)
-        return found
+        names = self.own_names()
+        return [{**r, "name": names.get(str(r.get("email")).lower())} for r in found]
+
+    def own_names(self):
+        try:
+            names = json.loads(self.called.read_text(encoding="utf-8"))
+            return names if isinstance(names, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def call(self, email, name):
+        """Give an account a short name, an empty one takes it away."""
+        if not isinstance(email, str) or not isinstance(name, str) or email not in [r.get("email") for r in self.asker.rows()]:
+            raise ValueError("wrong request")
+        with self.lock:
+            names = {**self.own_names(), email.lower(): " ".join(name.split())[:24]}
+            new = self.called.with_suffix(".tmp")
+            new.write_text(json.dumps({k: v for k, v in names.items() if v}, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(new, self.called)
+            self.data = {**self.data, "limits": self.limits(time.time())}
 
     def ask(self):
         """The slow questions beside the board. Only this computer is asked, not a Linux inside it."""
@@ -1010,6 +1030,8 @@ def handler(board, port):
                 if path == "/api/move":
                     if not board.move(given["id"], given["col"]):
                         raise texts.Refusal("board.no_card")
+                elif path == "/api/name":
+                    board.call(given["email"], given["name"])
                 elif path == "/api/quit":
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                 elif path in ("/api/open", "/api/stop"):

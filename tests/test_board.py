@@ -632,6 +632,36 @@ else:
             self.assertIsNone(board.asking.renewal(text, now), text)
 
     @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_an_account_gets_a_short_name(self):
+        self.account("anna@example.com")
+        self.programs(claude={"main": self.claude("anna@example.com", 20, 30)})
+        name = lambda: [(r["account"], r["email"], r["name"]) for r in self.board.data["limits"]]
+        self.assertEqual(name(), [("anna", "anna@example.com", None)])
+        self.board.call("anna@example.com", "  Моя   студия " + "я" * 40)
+        self.assertEqual(name(), [("anna", "anna@example.com", "Моя студия " + "я" * 13)])          # at once, without a new question
+        again = board.Board(self.board.fixed, self.home / "cache.json", self.home)
+        self.addCleanup(again.ledger.close)
+        self.assertEqual(again.own_names(), {"anna@example.com": "Моя студия " + "я" * 13})
+        for email, wrong in (("other@example.com", "x"), (None, "x"), ("anna@example.com", 5)):
+            self.assertRaises(ValueError, self.board.call, email, wrong)
+        self.board.call("anna@example.com", " ")
+        self.assertEqual((name(), again.own_names()), ([("anna", "anna@example.com", None)], {}))
+        (self.home / "board-accounts.json").write_text("[]", encoding="utf-8")
+        self.assertEqual(self.told(), [("claude", "anna", None, 80, 70)])
+
+    def test_signs_of_accounts(self):
+        """Names that look alike still differ, and a single account needs no sign."""
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        part = source[source.index("function badge(l)"):source.index("// A long name is cut")]
+        script = """const el=(t,c,x)=>({x,style:{setProperty(_,v){this.v=v}}});let D;
+""" + part + """
+const signs=(...names)=>{D={limits:names.map(([account,name])=>({service:'claude',account,name}))};return D.limits.map(l=>{const b=badge(l);return b&&[b.x,b.style.v]})};
+console.log(JSON.stringify([signs(['anna.sokolova.studio'],['anna.sokolova.school'],['garden']),signs(['anna']),signs(['a','Сад'],['b','Садик'],['c','С']),signs(['anna'],['...'])]))"""
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout.decode()), [[["St", "var(--a2)"], ["Sc", "var(--a1)"], ["Ga", "var(--a3)"]], [None],
+                                                           [["Са", "var(--a1)"], ["Сд", "var(--a2)"], ["С", "var(--a3)"]], [["An", "var(--a2)"], ["?", "var(--a1)"]]])
+
     def test_limits_on_the_page_are_only_text(self):
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         self.assertNotRegex(source, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
@@ -653,11 +683,11 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         hidden, rows, tags, bars, titles, low, away, words, empty = json.loads(done.stdout)
         self.assertEqual((hidden, away, empty), (False, True, True))
         self.assertEqual((low, words), (f"Claude · {evil}: less than 10%", 6))            # folded, it still tells about the one that runs out
-        self.assertRegex(rows[0], r"^\|Claude\|<img src=x onerror=alert\(1\)>\|+5 h\|5 %\|(\w+ )?\d\d:\d\d\|wk\|renewed$")   # a fresh time is not told
+        self.assertRegex(rows[0], r"^\|<img src=x onerror=al\|ert\(1\)>\|Claude\|+5 h\|5 %\|(\w+ )?\d\d:\d\d\|wk\|renewed$")   # a fresh time is not told
         self.assertRegex(rows[1], r"^\|Codex\|as of [^|]*\d\d:\d\d\|+5 h\|80 %\|$")
         self.assertRegex(rows[2], r"^\|Codex\|as of [^|]*Ubuntu\|")
-        self.assertRegex(rows[3], r"^\|Antigravity\|Gemini\|+5 h\|60 %\|(\w+ )?\d\d:\d\d")
-        self.assertEqual(set(tags), {"div", "p", "span", "small", "b", "i", "u", "svg", "path"})
+        self.assertRegex(rows[3], r"^\|Gemini\|+Antigravity\|+5 h\|60 %\|(\w+ )?\d\d:\d\d")
+        self.assertEqual(set(tags), {"div", "p", "span", "b", "i", "u", "svg", "path"})
         # The coloured part is what is left, the mark is the part of the time that is left. No mark without the end of the period, nothing coloured after it.
         self.assertEqual(bars, [["half bad", ["5%", "5%"]], ["half", ["80%"]], ["half", ["80%"]], ["half fast", ["60%", "75%"]]])
         self.assertEqual([x.split("\n")[-1] for x in titles], ["Not spent faster than evenly.", "80% left.", "80% left.", "Spent faster than evenly."])
