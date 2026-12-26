@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("board", str(ROOT / "bin" / "claude-board"))
 board = importlib.util.module_from_spec(importlib.util.spec_from_loader("board", loader))
 loader.exec_module(board)
-mark, moving, texts = board.mark, board.moving, board.texts
+mark, moving, starting, texts = board.mark, board.moving, board.starting, board.texts
 
 
 class Case(unittest.TestCase):
@@ -123,6 +123,132 @@ class Case(unittest.TestCase):
                 self.assertRaises(ValueError, call, chat)
         self.assertEqual([a[-2:] for a, _ in started], [["--resume", closed], ["attach", "0a1b2c3d"], ["stop", "0a1b2c3d"]])
         self.assertFalse([k for _, o in started for k in o["env"] if k.startswith("CLAUDE")])
+
+    # New chats from the board.
+
+    def project(self, name="garden", git=True):
+        """A project the board has seen, and a Claude that only says it has started."""
+        folder = self.home / "projects" / name
+        (folder / ".git" if git else folder).mkdir(parents=True)
+        self.chat("seen-" + name, (9, "user", "делай"), (8, "agent", "Готово."), cwd=str(folder / "src"))
+        self.calls, self.windows, self.answer = [], [], (0, "backgrounded · 0a1b2c3d · x\n", "")
+        full = "0a1b2c3d-0000-4000-8000-000000000001"
+
+        def run(args, **o):
+            self.calls.append((args, o))
+            code, out, err = (0, json.dumps([{"id": "0a1b2c3d", "sessionId": full}]), "") if "agents" in args else self.answer
+            return subprocess.CompletedProcess(args, code, out.encode(), err.encode())
+        self.board.run, self.board.popen = run, lambda args, **o: self.windows.append((args, o))
+        self.board.refresh()
+        folder = self.board.choices()[0]["projects"][0]["folder"]
+        return full, {"key": "press-0001", "place": next(iter(self.board.places)), "folder": folder, "agent": "claude", "account": "anna@example.com", "text": "Полей помидоры"}
+
+    def test_root_of_a_project(self):
+        for path, found in (("d:\\projects\\garden\\src", "D:\\projects\\garden"), ("D:/projects/garden-wt/new", "D:/projects/garden"), ("/home/a/projects/garden", "/home/a/projects/garden"),
+                            ("D:\\projects", None), ("D:\\Downloads", None), ("", None), (None, None)):
+            self.assertEqual(starting.root(path), found, path)
+
+    def test_start(self):
+        full, given = self.project()
+        text = '--всё "сразу" & del | %PATH% $HOME `id`\nвторая строка'
+        with unittest.mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CLAUDE_CONFIG_DIR": "/other"}):
+            told = self.board.start({**given, "text": text})
+        self.assertEqual(told, {"job": "0a1b2c3d", "session": full})
+        args, options = self.calls[0]
+        self.assertEqual((args[-3:-1], json.loads(args[-1])), (["--bg", "--settings"], {"worktree": {"bgIsolation": "none"}}))
+        self.assertEqual(options["input"].decode(), text)
+        self.assertNotIn("del", " ".join(args))
+        self.assertEqual(Path(options["cwd"]), Path(given["folder"]))
+        self.assertFalse([k for k in options["env"] if k.startswith("CLAUDE")])
+        card = next(c for c in self.board.data["cards"] if c.get("session") == full)
+        self.assertEqual((card["col"], card["project"], card["account"], card["job"], card["title"]), ("now", "garden", "anna", "0a1b2c3d", board.short(text, 70)))
+        self.assertEqual(self.board.start({**given, "text": text}), told)       # pressed twice
+        self.assertEqual(len(self.calls), 2)
+        self.board.refresh()
+        self.assertIn(full, [c.get("session") for c in self.board.data["cards"]])
+        self.chat(full, (1, "user", "Полей помидоры"), (0, "agent", "Полил. Удобрить?"), cwd=given["folder"])
+        self.board.refresh()
+        self.assertEqual([c["col"] for c in self.board.data["cards"] if c.get("session") == full], ["ask"])
+        self.assertFalse(self.board.begun)
+
+    def test_two_presses_at_once_start_one_chat(self):
+        _, given = self.project()
+        quick = self.board.run
+        self.board.run = lambda *a, **o: (time.sleep(0.05), quick(*a, **o))[1]
+        told = []
+        threads = [threading.Thread(target=lambda: told.append(self.board.start(given))) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((len(told), len(self.calls)), (4, 2))
+
+    def test_start_without_a_task_and_in_a_copy(self):
+        full, given = self.project()
+        self.board.start({**given, "text": "  ", "copy": True})
+        self.assertEqual((self.calls[0][1]["input"], json.loads(self.calls[0][0][-1])["worktree"]), (b"", {"bgIsolation": "worktree"}))
+        self.assertEqual(next(c["col"] for c in self.board.data["cards"] if c.get("session") == full), "ask")
+        # After the board starts anew it knows the chat only by the file of Claude.
+        self.board.begun.clear()
+        (self.home / ".claude" / "sessions" / "n.json").write_text(json.dumps(
+            {"pid": os.getpid(), "sessionId": full, "status": "idle", "kind": "bg", "jobId": "0a1b2c3d", "cwd": given["folder"], "startedAt": self.now * 1000}))
+        self.board.refresh()
+        card = next(c for c in self.board.data["cards"] if c.get("session") == full)
+        self.assertEqual((card["col"], card["project"], card["email"]), ("ask", "garden", "anna@example.com"))
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            self.board.open(full)
+        self.assertEqual(self.windows[0][0][-2:], ["attach", "0a1b2c3d"])
+
+    def test_start_and_open(self):
+        _, given = self.project()
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            self.board.start({**given, "open": True})
+            self.board.start({**given, "key": "press-0002", "window": True, "text": "& calc"})
+        self.assertEqual([a[:2] + a[3:] for a, _ in self.windows], [["cmd.exe", "/k", "attach", "0a1b2c3d"], ["cmd.exe", "/k"]])
+        self.assertEqual(len(self.calls), 2)        # a window starts nothing in the background
+
+    def test_start_takes_only_what_the_board_knows(self):
+        _, given = self.project()
+        self.project("plain", git=False)
+        folders = {p["project"]: p["folder"] for p in self.board.choices()[0]["projects"]}
+        for change, key in (({"folder": str(self.home)}, "unknown_folder"), ({"folder": given["folder"] + "/../plain"}, "unknown_folder"), ({"place": "Moon"}, "unknown_folder"),
+                            ({"account": "eve@example.com"}, "unknown_account"), ({"text": "я" * (starting.LONGEST + 1)}, "too_long"), ({"folder": folders["plain"], "copy": True}, "no_copy")):
+            with self.assertRaises(texts.Refusal) as said:
+                self.board.start({**given, "folder": folders["garden"], **change})
+            self.assertEqual(said.exception.key, "board." + key)
+        for change in ({"agent": "calc"}, {"key": ""}, {"key": 5}, {"text": ["x"]}):
+            self.assertRaises(ValueError, self.board.start, {**given, **change})
+        self.assertEqual(self.calls, [])
+
+    def test_start_tells_what_is_wrong(self):
+        _, given = self.project()
+        for answer, key in (((1, "", "Workspace not trusted. Run `claude` in x once"), "not_trusted"), ((1, "", "error: unknown option '--bg'"), "old_claude"),
+                            ((1, "", "boom"), "not_started"), ((0, "something new", ""), "not_started")):
+            self.answer = answer
+            with self.assertRaises(texts.Refusal) as said:
+                self.board.start(given)
+            self.assertEqual(said.exception.key, "board." + key)
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual(self.board.start(given)["job"], "0a1b2c3d")        # a failed press may be repeated
+
+        def gone(*_, **__):
+            raise FileNotFoundError(2, "no")
+        self.board.run = gone
+        with self.assertRaises(texts.Refusal) as said:
+            self.board.start({**given, "key": "press-0002"})
+        self.assertEqual(said.exception.key, "board.no_claude")
+
+    def test_trusted_folders_may_be_chosen(self):
+        for name in ("fresh", "other", "gone"):
+            (self.home / "projects" / name).mkdir(parents=True)
+        shutil.rmtree(self.home / "projects" / "gone")
+        path = lambda name: (self.home / "projects" / name).as_posix()
+        account = json.loads((self.home / ".claude.json").read_text())
+        account["projects"] = {path("fresh"): {"hasTrustDialogAccepted": True}, path("gone"): {"hasTrustDialogAccepted": True}, path("other"): {}}
+        (self.home / ".claude.json").write_text(json.dumps(account))
+        self.board.refresh()
+        here = self.board.choices()[0]
+        self.assertEqual(([p["project"] for p in here["projects"]], list(here["accounts"])), (["fresh"], ["anna@example.com"]))
 
     def test_account_folder_goes_with_the_chat(self):
         extra = self.home / ".claude-accounts" / "bob@example.com"
@@ -415,6 +541,17 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)
         self.assertEqual(ask("/api/move", body, Content_Type="application/json")[0], 200)
         self.assertEqual(self.board.data["cards"][0]["col"], "ok")
+        # What starts programs is behind the same door, and a long task is refused, not cut.
+        started = []
+        self.board.start = lambda given: started.append(given["text"]) or {"job": "0a1b2c3d"}
+        self.assertEqual(ask("/api/start", {"text": "x"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual(ask("/api/start", {"text": "x"}, Content_Type="text/plain")[0], 400)
+        self.assertEqual(ask("/api/start", {"text": "x" * board.LONGEST}, Content_Type="application/json")[0], 400)
+        self.assertEqual(started, [])
+        self.assertEqual(json.loads(ask("/api/start", {"text": "я" * 90000}, Content_Type="application/json")[1]), {"ok": True, "job": "0a1b2c3d"})
+        self.assertEqual([len(t) for t in started], [90000])
+        self.assertEqual(json.loads(ask("/api/choices")[1])[0]["accounts"], ["anna@example.com"])
+        self.assertEqual(ask("/api/choices", Origin="https://evil.example")[0], 403)
 
     @staticmethod
     def codex_id(n):
@@ -923,7 +1060,7 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
-        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py"))
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/starting.py"))
         server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
         self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
