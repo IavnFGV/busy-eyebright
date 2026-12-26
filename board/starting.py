@@ -15,6 +15,13 @@ LONGEST = 200_000       # letters of a task
 LINE = 30_000           # of a task that goes to a program as its argument: Windows takes 32767 for the whole line
 OTHERS = {"codex": "codex", "antigravity": "agy"}       # the agents that begin in a window, and their programs
 TASK = "EYEBRIGHT_TASK"
+RUN, WITH = "EYEBRIGHT_RUN", "EYEBRIGHT_WITH"           # a program for a window and its arguments
+# The window goes with the program; after an error it stays, so that the error can be read. The command line comes in variables: nothing of it is
+# read as commands. PowerShell and not cmd.exe, which takes 8191 letters at most.
+KEEPER = (f"$i = New-Object Diagnostics.ProcessStartInfo $env:{RUN}, $env:{WITH}; $i.UseShellExecute = $false; Remove-Item env:{RUN}, env:{WITH} -ErrorAction Ignore; "
+          "try { $p = [Diagnostics.Process]::Start($i); $p.WaitForExit(); $code = $p.ExitCode } "
+          "catch { Write-Host $_.Exception.GetBaseException().Message; $code = 1 }; if ($code) { cmd.exe /k }; exit 0")
+STAY = "{ bash; exit 0; }"      # the same in a Linux: its own shell stays, and the window does not ask again
 STARTED = re.compile(r"backgrounded\W+([0-9a-f]{8})\b")
 COLORS = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -51,6 +58,14 @@ def direct(name, find):
     return [node, str(script)] if name == "codex" and node and script.is_file() else None
 
 
+def kept(start, env):
+    """How to run a program in a window of Windows that closes by itself, unless something went wrong."""
+    line = subprocess.list2cmdline(start[1:])
+    if len(line.encode("utf-16-le")) // 2 + len(start[0]) > LINE + 2000:        # quotes make a task longer
+        raise texts.Refusal("board.too_long")
+    return ["powershell.exe", "-NoLogo", "-NoProfile", "-Command", KEEPER], {**env, RUN: start[0], WITH: line}
+
+
 def task_arguments(agent, text):
     """A task that begins with a dash stays a task."""
     return [] if not text else ["--", text] if agent == "codex" else ["--prompt-interactive", text]
@@ -62,7 +77,7 @@ def linux_script(agent):
     alone = 'alone=; command codex --help 2>/dev/null | grep -q -e --no-daemon && alone=--no-daemon; ' if agent == "codex" else ""
     run = 'command codex $alone' if agent == "codex" else f"command {program}"
     first = " ".join(task_arguments(agent, '"$task"'))
-    return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi; exec bash'
+    return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 
 def arguments(copy):
