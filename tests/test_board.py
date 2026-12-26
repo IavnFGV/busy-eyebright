@@ -423,6 +423,12 @@ class Case(unittest.TestCase):
         self.assertEqual([(i["kind"], i["what"]) for i in self.board.feed(key)["items"]], [
             ("me", "Полей"), ("did", ["run", "ls beds"]), ("did", ["write", "a.md"]), ("did", ["edit", "b.md"]), ("ask", "Удобрить?"), ("say", "Полил."), ("stop", "Лимит")])
 
+    def test_feed_of_antigravity(self):
+        key = self.antigravity("a", (9, "user", "Полей"), (8, "call", "beds/a.md"), (8, "step", "DONE"), (7, "error", "нет доступа"), (6, "system", "тайное"), (5, "say", "Полил."), (4, "step", "CANCELED"))
+        self.board.refresh()
+        self.assertEqual([(i["kind"], i["what"]) for i in self.board.feed(key)["items"]],
+                         [("me", "Полей"), ("did", ["read", "beds/a.md"]), ("say", "Полил."), ("cut", "")])
+
     def test_account_folder_goes_with_the_chat(self):
         extra = self.home / ".claude-accounts" / "bob@example.com"
         extra.mkdir(parents=True)
@@ -674,6 +680,27 @@ class Case(unittest.TestCase):
                 if child.poll() is None:
                     child.kill()
                     child.wait(timeout=2)
+
+    def test_a_working_chat_keeps_its_place(self):
+        self.chat("first", (20, "user", "делай"), (9, "agent", "Собираю."))
+        self.chat("second", (10, "user", "делай"), (8, "agent", "Собираю."))
+        self.live("first", "busy")
+        self.live("second", "busy")
+        self.assertEqual(list(self.cards()), ["second", "first"])
+        self.chat("first", (1, "agent", "Проверяю."))
+        self.assertEqual((list(self.cards()), self.cards()["first"]["note"]), (["second", "first"], "Проверяю."))
+        self.chat("first", (0.5, "user", "и ещё"))
+        self.assertEqual(list(self.cards()), ["first", "second"])
+
+    def test_a_deleted_chat_leaves_the_board(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        self.chat("b", (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        self.assertEqual(set(self.cards()), {"a", "b"})
+        os.remove(self.home / ".claude" / "projects" / "p" / "a.jsonl")
+        self.assertEqual(set(self.cards()), {"b"})
+        # A Linux that has stopped shows no files at all, but its chats are not deleted.
+        with unittest.mock.patch.object(board.Place, "transcripts", lambda *_: []), unittest.mock.patch.object(board.Place, "missing", lambda *_: []):
+            self.assertEqual(set(self.cards()), {"b"})
 
     def test_cache_and_folders(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
@@ -1381,12 +1408,13 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
-        for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok")):
+        for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
+                            ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
         code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/starting.py"))
         server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
-        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_"}, set())
+        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
         self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
 

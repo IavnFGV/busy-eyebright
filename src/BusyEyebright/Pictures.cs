@@ -60,6 +60,11 @@ internal static class Pictures
             if (await board.Page.Run("document.querySelector('#go').disabled||!document.querySelector('#ta [aria-pressed=true]')") != "false") throw new InvalidOperationException("The window of a new task has nothing to choose from.");
             await Paged("board-task");
             await board.Page.Run("document.querySelector('#tq').value='';document.querySelector('#task').close()");
+            await board.Page.Run("open(D.cards.find(c=>c.id=='demo-4'))");
+            for (var i = 0; i < 50 && await board.Page.Run("document.querySelectorAll('#fl .did').length") != "2"; i++) await Task.Delay(100);
+            if (await board.Page.Run("document.querySelectorAll('#fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty.");
+            await Paged("board-chat");
+            await board.Page.Run("hide()");
             await board.Page.Run("tab('limits')");
             await Paged("board-limits");
             await board.Page.Run("tab('now')");
