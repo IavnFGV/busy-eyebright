@@ -198,7 +198,8 @@ class Ledger:
             CREATE TABLE IF NOT EXISTS spent(key INTEGER PRIMARY KEY, at REAL, model TEXT, input INTEGER, write INTEGER, hour INTEGER, read INTEGER,
                 output INTEGER, fast INTEGER, account TEXT, session TEXT, helper INTEGER, dollars REAL);
             CREATE INDEX IF NOT EXISTS spent_at ON spent(at);
-            CREATE INDEX IF NOT EXISTS spent_session ON spent(session);
+            CREATE INDEX IF NOT EXISTS spent_chat ON spent(session,dollars,input,write,hour,read,output);
+            DROP INDEX IF EXISTS spent_session;
             CREATE TABLE IF NOT EXISTS chat(session TEXT PRIMARY KEY, project TEXT, title TEXT);
             CREATE TABLE IF NOT EXISTS source(session TEXT PRIMARY KEY, agent TEXT);
             CREATE TABLE IF NOT EXISTS account(id TEXT PRIMARY KEY, email TEXT);
