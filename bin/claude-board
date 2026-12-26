@@ -873,7 +873,7 @@ class Board:
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
         cards.sort(key=lambda c: -c.get("at", 0))
-        return {"ready": True, "now": now, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def newborn(self, now):
         """Chats in the background that have no words in a log yet: just started, or opened without a task."""

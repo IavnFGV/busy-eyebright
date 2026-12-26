@@ -1101,7 +1101,7 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertNotRegex(page, "[А-Яа-яЁё]")
         self.assertEqual(page.count('"%TEXTS%"'), 1)
         called = set(re.findall(r"""data-[ta]="([\w.]+)\"""", page))
-        for inside in re.findall(r"""(?:\btr|clock)\((?=([^()]*))""", page):
+        for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
         for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok")):

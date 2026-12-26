@@ -83,6 +83,7 @@ internal sealed class BoardDemo : IBoardRun
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),
+            "/api/choices" => (json, Bytes(Choices())),
             "/api/spending" => (json, Bytes(Spending())),
             _ when path.StartsWith("/api/") => (json, Bytes(new JsonObject { ["ok"] = true })),
             _ => ("text/plain", null),
@@ -128,8 +129,15 @@ internal sealed class BoardDemo : IBoardRun
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
-        return new() { ["ready"] = true, ["now"] = now, ["limits"] = Limits(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
     }
+
+    /// <summary>Where a new task may be started. Pressing the button starts nothing here.</summary>
+    private JsonArray Choices() => new(new JsonObject
+    {
+        ["place"] = "Windows", ["accounts"] = new JsonArray("anna@example.com", "studio@example.com"),
+        ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().Select(name => (JsonNode)new JsonObject { ["folder"] = @"C:\demo\" + (string)name!, ["project"] = (string)name!, ["git"] = true })]),
+    });
 
     /// <summary>What is left: one is almost used up, one is measured long ago.</summary>
     private JsonArray Limits(double now)

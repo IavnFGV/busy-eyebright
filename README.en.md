@@ -2,7 +2,7 @@
 <h1 align="center">Eyebright</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
-Watches over the chats of your AI agents: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts and Codex chats, in Windows and in running WSL. It used to be called `claude-board`.
+Starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts and Codex chats, in Windows and in running WSL. It used to be called `claude-board`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">
@@ -22,6 +22,21 @@ Watches over the chats of your AI agents: which one waits for your answer, which
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
 
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
+
+### A new task
+The "New task" button above the board starts a Claude Code chat: choose a project and an account, write what should be done and press "Start". No terminal is needed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">
+  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, an account with what is left of its limit, the text" width="792">
+</picture>
+
+- The chat works in the background, even when its window or Eyebright itself is closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
+- The account with the most left of its limit is chosen for you.
+- When a chat already works in the project, Eyebright suggests a separate copy (a git worktree), so that they do not change the same files.
+- The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute.
+- While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
+- Codex and Antigravity chats cannot be started from here yet.
 
 ### Spending
 The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. The history stays when old logs are deleted.
@@ -53,7 +68,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and the page of the board opens only on it.
+- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program `claude`. The page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md) once a day, and the feedback server of the author when you press "Send".
 
 ## Why Eyebright
@@ -64,4 +79,4 @@ Eyebright grows in the [Busy Garden](https://github.com/IavnFGV/busy-garden). Be
 
 How to build it is told in the [Russian README](README.md#разработка).
 
-License: [AGPL-3.0](LICENSE). Third-party libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+License: [AGPL-3.0](LICENSE). How to start chats in the background was learned from [Mizar](https://github.com/Przemotar/mizar) and [CodeShellManager](https://github.com/umage-ai/CodeShellManager). Third-party libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
