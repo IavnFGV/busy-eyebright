@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using BusyGarden.Motion;
 using BusyGarden.Wpf;
 
 namespace BusyEyebright;
@@ -14,13 +15,15 @@ internal sealed class BoardWindow : Window
     private readonly PageView page = new();
     private readonly TextBlock state = Block("SectionText"), title = Block("PageText"), about = Block("BodyText"), detail = Block("NoteText");
     private readonly Button settings = new(), main = new(), other = new();
-    private readonly StackPanel message;
+    private readonly StackPanel message, words;
+    private readonly FlowerUpdate flower = new(RayMotion.Current); // Its search is used: the eye looks to the sides until there is an answer.
     private readonly FlowerSign sign;
     private readonly TextBlock noteText = Block("BodyText");
     private readonly Button noteRead = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border note = new() { Margin = new Thickness(20, 0, 20, 10) };
     private Action? mainAction, otherAction;
     private bool ending;
+    private BoardStage? pressed; // Its button has been pressed: the buttons of that stage stay while the work goes on.
 
     internal BoardWindow(App app)
     {
@@ -47,13 +50,18 @@ internal sealed class BoardWindow : Window
         main.SetResourceReference(StyleProperty, "Primary");
         (main.Padding, other.Margin) = (new Thickness(18, 0, 18, 0), new Thickness(6, 4, 0, 4));
         (about.Margin, detail.Margin) = (new Thickness(0, 6, 0, 0), new Thickness(0, 8, 0, 0));
-        main.Click += (_, _) => mainAction?.Invoke();
-        other.Click += (_, _) => otherAction?.Invoke();
+        main.Click += (_, _) => Press(mainAction);
+        other.Click += (_, _) => Press(otherAction);
         AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Polite);
+        words = new StackPanel { Children = { title, about, detail } };
         message = new StackPanel
         {
             MaxWidth = 520, Margin = new Thickness(24), VerticalAlignment = VerticalAlignment.Center,
-            Children = { title, about, detail, new WrapPanel { Margin = new Thickness(0, 16, 0, 0), Children = { main, other } } },
+            Children =
+            {
+                new FlowerSign { Width = 112, Height = 112, Margin = new Thickness(0, 0, 0, 16), HorizontalAlignment = HorizontalAlignment.Left, Stage = flower },
+                words, new WrapPanel { Margin = new Thickness(0, 16, 0, 0), Children = { main, other } },
+            },
         };
         var scroll = new ScrollViewer { Content = message, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         noteRead.Click += (_, _) => app.Forgive();
@@ -110,8 +118,7 @@ internal sealed class BoardWindow : Window
         Title = Phrases.Name;
         settings.Content = Speech.Text("menu.settings");
         var now = app.State;
-        Moves.Words(state, Phrases.State(now));
-        page.Show(now is { Stage: BoardStage.Works, Address: { } address } ? Links.Page(address, Speech.Russian, app.Theme.Dark) : null);
+        page.Show(now is { Stage: BoardStage.Works, Reading: false, Address: { } address } ? Links.Page(address, Speech.Russian, app.Theme.Dark) : null);
         (noteText.Text, noteRead.Content) = (app.Problem, Speech.Text("board.read"));
         note.Visibility = app.Problem != "" && now.Stage is not (BoardStage.Moving or BoardStage.NotMoved) ? Visibility.Visible : Visibility.Collapsed;
         Tell();
@@ -141,38 +148,62 @@ internal sealed class BoardWindow : Window
     private void Tell()
     {
         message.Visibility = page.Ready ? Visibility.Collapsed : Visibility.Visible;
-        if (page.Ready) return;
         var now = app.State;
-        var again = Speech.Text("board.again");
-        switch (now.Stage)
+        var waits = !page.Ready && !page.Unable && now.Stage is BoardStage.Moving or BoardStage.Starting or BoardStage.Works;
+        // The board may know already that nobody waits, but its page is not here yet.
+        Moves.Words(state, waits && now is { Stage: BoardStage.Works, Reading: false, Waits.Count: 0 } ? Speech.Text("board.starting") : Phrases.State(now));
+        if (waits) flower.Check(Animations.Now);
+        else flower.Answer(page.Ready ? true : null, Animations.Now);
+        if (!waits)
         {
-            case BoardStage.Moving:
-                Say(Speech.Text("board.moving"), Speech.Text("board.moving-more"));
-                break;
-            case BoardStage.NotMoved:
-                Say(Speech.Text("board.not-moved"), Speech.Text("board.not-moved-more"), app.Problem, (again, app.Adopt), (Speech.Text("board.without-old"), app.StartWithoutOld));
-                break;
-            case BoardStage.Broken:
-                Say(Speech.Text("board.broken"), Speech.Text("board.broken-more"), "", (Speech.Text("board.releases"), () => Links.Open($"https://github.com/{app.Services.App.Repo}/releases")));
-                break;
-            case BoardStage.Failed:
-                Say(Speech.Text("board.failed"), Speech.Text("board.failed-more"), "", (again, app.Retry), (Speech.Text("sections.write"), () => app.ShowSettings(other, SettingsWindow.Write)));
-                break;
-            case BoardStage.Works when page.Unable:
-                Say(Speech.Text("page.unable"), Speech.Text("page.unable-more"), "", (Speech.Text("page.browser"), () => Links.Open(now.Address!.AbsoluteUri)), (Speech.Text("page.webview"), () => Links.Open(WebViewPage)));
-                break;
-            default:
-                Say(Speech.Text("board.starting"), Speech.Text("board.starting-more"));
-                break;
+            pressed = null;
+            words.MinHeight = 0;
         }
+        if (page.Ready) return;
+        var (say, more) = now switch
+        {
+            { Stage: BoardStage.Moving } => (Speech.Text("board.moving"), Speech.Text("board.moving-more")),
+            { Stage: BoardStage.NotMoved } => (Speech.Text("board.not-moved"), Speech.Text("board.not-moved-more")),
+            { Stage: BoardStage.Broken } => (Speech.Text("board.broken"), Speech.Text("board.broken-more")),
+            { Stage: BoardStage.Failed } => (Speech.Text("board.failed"), Speech.Text("board.failed-more")),
+            { Stage: BoardStage.Works } when page.Unable => (Speech.Text("page.unable"), Speech.Text("page.unable-more")),
+            { Stage: BoardStage.Works, Reading: true } => (Speech.Text("board.reading"), Speech.Text("board.reading-more")),
+            _ => (Speech.Text("board.starting"), Speech.Text("board.starting-more")),
+        };
+        (title.Text, about.Text, detail.Text) = (say, more, now.Stage == BoardStage.NotMoved ? app.Problem : "");
+        detail.Visibility = detail.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        Offer(pressed ?? now.Stage);
+        (main.IsEnabled, other.IsEnabled) = (!waits, !waits);
     }
 
-    private void Say(string words, string more, string small = "", (string Text, Action Act)? first = null, (string Text, Action Act)? second = null)
+    /// <summary>What can be done at this stage.</summary>
+    private void Offer(BoardStage stage)
     {
-        (title.Text, about.Text, detail.Text) = (words, more, small);
-        detail.Visibility = small == "" ? Visibility.Collapsed : Visibility.Visible;
+        (string Text, Action Act)? first = null, second = null;
+        switch (stage)
+        {
+            case BoardStage.NotMoved:
+                (first, second) = ((Speech.Text("board.again"), app.Adopt), (Speech.Text("board.without-old"), app.StartWithoutOld));
+                break;
+            case BoardStage.Broken:
+                first = (Speech.Text("board.releases"), () => Links.Open($"https://github.com/{app.Services.App.Repo}/releases"));
+                break;
+            case BoardStage.Failed:
+                (first, second) = ((Speech.Text("board.again"), app.Retry), (Speech.Text("sections.write"), () => app.ShowSettings(other, SettingsWindow.Write)));
+                break;
+            case BoardStage.Works when page.Unable:
+                (first, second) = ((Speech.Text("page.browser"), () => { if (app.State.Address is { } address) Links.Open(address.AbsoluteUri); }), (Speech.Text("page.webview"), () => Links.Open(WebViewPage)));
+                break;
+        }
         (main.Content, mainAction, main.Visibility) = (first?.Text, first?.Act, first == null ? Visibility.Collapsed : Visibility.Visible);
         (other.Content, otherAction, other.Visibility) = (second?.Text, second?.Act, second == null ? Visibility.Collapsed : Visibility.Visible);
+    }
+
+    /// <summary>The words that come next may be shorter: the button must not move from under the mouse.</summary>
+    private void Press(Action? act)
+    {
+        (pressed, words.MinHeight) = (app.State.Stage, words.ActualHeight);
+        act?.Invoke();
     }
 
     private static TextBlock Block(string style)

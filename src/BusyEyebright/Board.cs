@@ -28,6 +28,7 @@ internal sealed record BoardTimes(TimeSpan Ask, TimeSpan Start, TimeSpan Steady,
 internal sealed class Board(Func<IBoardRun> start, Action<string> log, BoardTimes? given = null) : IDisposable
 {
     private const int FallsToTell = 3, SilencesToEnd = 5;
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(1);
     private readonly BoardTimes times = given ?? BoardTimes.Usual;
     private readonly CancellationTokenSource end = new();
     // Without the proxy of the system: the address is on this computer.
@@ -94,7 +95,9 @@ internal sealed class Board(Func<IBoardRun> start, Action<string> log, BoardTime
                 Tell(new(BoardStage.Works, address, !said.Ready, said.Ready ? said.Waits : state.Waits));
             }
             else if (!run.Ended.IsCompleted && ++silences >= SilencesToEnd) return; // It hangs.
-            await Task.WhenAny(run.Ended, Task.Delay(times.Ask, end.Token));
+            // The user looks at the window until the logs are read, so the answer must not come late.
+            var soon = state.Reading && times.Ask > Soon ? Soon : times.Ask;
+            await Task.WhenAny(run.Ended, Task.Delay(soon, end.Token));
             end.Token.ThrowIfCancellationRequested();
         }
     }
