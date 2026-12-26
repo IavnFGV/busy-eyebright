@@ -132,14 +132,14 @@ internal sealed class BoardDemo : IBoardRun
     }
 
     /// <summary>What is left: one is almost used up, one is measured long ago.</summary>
-    private static JsonArray Limits(double now)
+    private JsonArray Limits(double now)
     {
         return new(One("codex", null, null, 40, 38, 9000, 21, 300000), One("claude", "anna", null, 60, 94, 4000, 45, 200000),
-            One("claude", "studio", null, 60, 30, 12000, 62, 420000), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
+            One("claude", "studio", null, 60, 30, 12000, 62, 420000, russian() ? "Студия" : "Studio"), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
 
-        JsonObject One(string service, string? account, string? group, double ago, int hours, double hoursEnd, int week, double weekEnd) => new()
+        JsonObject One(string service, string? account, string? group, double ago, int hours, double hoursEnd, int week, double weekEnd, string? name = null) => new()
         {
-            ["service"] = service, ["account"] = account, ["group"] = group, ["at"] = now - ago,
+            ["service"] = service, ["account"] = account, ["email"] = account == null ? null : account + "@example.com", ["name"] = name, ["group"] = group, ["at"] = now - ago,
             ["windows"] = new JsonArray(new JsonArray(300, hours, now + hoursEnd), new JsonArray(10080, week, now + weekEnd)),
         };
     }

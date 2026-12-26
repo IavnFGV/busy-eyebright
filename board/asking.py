@@ -212,7 +212,7 @@ class Asker:
             raise SignedOut(email)          # never the numbers of one account under the name of another
         if not windows or not owner.get("email"):
             raise NoAnswer(email)
-        return [{"service": "claude", "account": email.split("@")[0], "group": None, "at": at, "windows": windows}]
+        return [{"service": "claude", "account": email.split("@")[0], "email": email, "group": None, "at": at, "windows": windows}]
 
     def agy(self, place):
         if self.spends("agy"):
