@@ -25,7 +25,8 @@ internal sealed partial class PageView : Border
     private WebView2? view;
     private CoreWebView2? core;
     private Uri? wanted, going;
-    private ulong opening; // The last navigation that was let through.
+    private ulong opening; // The last navigation that was let through,
+    private string opened = ""; // and its address.
     private bool making, awake, ready, leaving, stale;
 
     internal PageView()
@@ -188,6 +189,7 @@ internal sealed partial class PageView : Border
     private async void Told(string source)
     {
         if (going == null || !source.StartsWith(going.AbsoluteUri, StringComparison.Ordinal)) return; // The page before this one.
+        later.Stop(); // It is here, there is nothing to open again.
         Refreshed();
         if (leaving || ready && !Loading) return;
         Loading = false;
@@ -224,7 +226,7 @@ internal sealed partial class PageView : Border
         core.NavigationStarting += (_, e) =>
         {
             e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
-            if (!e.Cancel) opening = e.NavigationId;
+            if (!e.Cancel) (opening, opened) = (e.NavigationId, e.Uri);
         };
         core.FrameNavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
         core.NewWindowRequested += (_, e) =>
@@ -252,6 +254,7 @@ internal sealed partial class PageView : Border
         core.NavigationCompleted += (_, e) =>
         {
             if (e.NavigationId != opening) return; // A refused link, or a page that has given way to the next one, as when the theme and the language change together.
+            if (going != null && !opened.StartsWith(going.AbsoluteUri, StringComparison.Ordinal)) return; // The same, but the next one has not even begun yet: opened again two seconds later, it would lose what the user has done.
             if (e.IsSuccess) return; // An empty page yet: it tells when its cards are there.
             Trouble = e.WebErrorStatus.ToString();
             (Loading, ready) = (false, false);
