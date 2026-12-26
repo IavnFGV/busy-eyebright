@@ -681,6 +681,35 @@ class Case(unittest.TestCase):
                     child.kill()
                     child.wait(timeout=2)
 
+    def test_a_chat_without_a_log_tells_by_its_own_state(self):
+        key, job = "0a1b2c3d-0000-4000-8000-000000000001", self.home / ".claude" / "jobs" / "0a1b2c3d"
+        job.mkdir(parents=True)
+
+        def told(status, state, detail, *said, ago=0):
+            at = datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat().replace("+00:00", "Z")
+            (self.home / ".claude" / "sessions" / "a.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": key, "status": status, "kind": "bg", "jobId": "0a1b2c3d",
+                "cwd": "D:\\projects\\garden", "startedAt": (self.now - 900) * 1000, "promptedAt": (self.now - 800) * 1000}))
+            (job / "state.json").write_text(json.dumps({"state": state, "detail": detail, "updatedAt": at, "intent": "Полей"}), encoding="utf-8")
+            (job / "timeline.jsonl").write_text("".join(json.dumps({"at": at, "state": state, "text": t}) + "\n" for t in said), encoding="utf-8")
+            self.board.refresh()
+            return self.board.data["cards"][0]
+        self.board.begun[key] = {"job": "0a1b2c3d", "at": self.now - 900, "text": "Полей", "cwd": "D:\\projects\\garden", "place": self.board.fixed[0].name,
+                                 "account": self.home / ".claude", "email": None}
+        card = told("busy", "working", "Иду к грядкам", "", ago=60)
+        self.assertEqual((card["col"], card["note"]), ("now", "Иду к грядкам"))
+        card = told("idle", "done", "Полил", "Иду.", "Полил.\n\nУдобрить?", "", ago=30)
+        self.assertEqual((card["col"], card["q"]), ("ask", ["Удобрить?"]))
+        feed = self.board.feed(key)
+        self.assertEqual([(i["kind"], i["what"]) for i in feed["items"]], [("me", "Полей"), ("say", "Полил.\n\nУдобрить?")])
+        self.assertEqual(self.board.feed(key, after=feed["end"])["items"], [])
+        self.assertTrue(self.board.move(card["id"], "ok"))
+        self.assertEqual([c["col"] for c in self.board.data["cards"]], ["ok"])
+        told("idle", "done", "Удобрил", "Удобрил всё.", ago=10)
+        card = next(c for c in self.board.data["cards"] if c["id"] != card["id"])
+        self.assertEqual((card["col"], card["note"]), ("ok", "Удобрил"))
+        told("waiting", "working", "x", ago=5)
+        self.assertIn([texts.say("board.permission")], [c.get("q") for c in self.board.data["cards"]])
+
     def test_a_working_chat_keeps_its_place(self):
         self.chat("first", (20, "user", "делай"), (9, "agent", "Собираю."))
         self.chat("second", (10, "user", "делай"), (8, "agent", "Собираю."))

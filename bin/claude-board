@@ -648,11 +648,23 @@ class Place:
                     s = json.loads(file.read_text(encoding="utf-8"))
                     if self.alive(s["pid"]):
                         found[s["sessionId"]] = {"status": s.get("status") or "idle", "name": s.get("name"), "folder": folder, "app": s.get("entrypoint"),
-                                                 "cwd": s.get("cwd"), "at": (s.get("startedAt") or 0) / 1000,
+                                                 "cwd": s.get("cwd"), "at": (s.get("startedAt") or 0) / 1000, "asked": (s.get("promptedAt") or 0) / 1000,
                                                  "job": s.get("jobId") if s.get("kind") == "bg" else None}
                 except (OSError, ValueError, KeyError):
                     continue
         return found
+
+    def job(self, live):
+        """What Claude itself keeps about a chat in the background: a chat may work for hours and have no log. None when it says nothing."""
+        folder = Path(live["folder"]) / "jobs" / str(live["job"])
+        try:
+            state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+            told = {"done": state.get("state") != "working", "note": short(str(state.get("detail") or "")), "at": seconds(state["updatedAt"]), "task": str(state.get("intent") or ""), "text": ""}
+            for line in (folder / "timeline.jsonl").read_text(encoding="utf-8").splitlines():
+                told["text"] = str(json.loads(line).get("text") or "").strip() or told["text"]
+            return told
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
 
     def written(self, session, folder):
         """Whether the chat has a transcript, however old."""
@@ -1025,8 +1037,9 @@ class Board:
                 cards.append(card)
         for key, info, words in self.newborn(now):
             about[key] = info
-            card = {"id": f"s:{key}:new", **info, **words}
-            if card["id"] not in self.items:
+            card = {"id": f"s:{key}:{words.pop('id', 'new')}", **info, **words}
+            own = [i for i in self.items.values() if i.get("session") == key and i.get("at", 0) >= info["user"] and not i["id"].startswith("s:")]
+            if card["id"] not in self.items and not (own and card["col"] in ("ask", "ok")):
                 cards.append(card)
         for item in self.items.values():
             info = about.get(item.get("session"), {})
@@ -1063,8 +1076,21 @@ class Board:
             email = begun["email"] if begun else next((place.owner(s) for s, f in place.settings() if f == folder), None)
             cwd, at, text = (begun or live)["cwd"], (begun or live)["at"], (begun or {}).get("text")
             info = {"session": key, "agent": "claude", "project": self.project(mark.folder(cwd)), "account": email and email.split("@")[0], "email": email,
-                    "title": text and short(text, 70) or texts.say("board.new_chat"), "model": None, "place": name, "cwd": cwd, "branch": None, "skills": [], "live": True,
+                    "title": text and short(text, 70) or (live or {}).get("name") or texts.say("board.new_chat"), "model": None, "place": name, "cwd": cwd, "branch": None, "skills": [], "live": True,
                     "user": at, "spent": None, "job": (live or begun)["job"], "app": "cli", "config": place.config(folder)}
+            told = place.job(live) if live and live["job"] else None
+            if told:
+                info["user"] = max(at, live["asked"])
+                if live["status"] == "waiting":
+                    yield key, info, {"col": "ask", "q": [texts.say("board.permission")], "at": told["at"]}
+                    continue
+                if told["done"] and live["status"] != "busy" and told["at"] >= info["user"]:
+                    q = questions(told["text"])
+                    yield key, info, {"id": int(told["at"]), **({"col": "ask", "q": q} if q else {"col": "ok", "note": told["note"]}), "at": told["at"]}
+                    continue
+                if live["status"] == "busy" and told["note"]:
+                    yield key, info, {"col": "now", "note": told["note"], "at": told["at"]}
+                    continue
             busy = text or live and live["status"] == "busy"
             yield key, info, {"col": "now", "note": texts.say("board.begins"), "at": at} if busy else {"col": "ask", "q": [texts.say("board.no_task")], "at": at}
 
@@ -1268,8 +1294,13 @@ class Board:
         """A piece of what is said and done in a chat."""
         path = next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
         if not path:
-            self.find(session)          # a chat without a word yet, or a refusal
-            return {"items": [], "start": 0, "end": 0, "older": False}
+            place, _, live, _ = self.find(session)          # a chat without a word yet, or a refusal
+            told = place.job(live)
+            stamp = int(told["at"] * 1000) if told else 0
+            if not told or after == stamp:
+                return {"items": [], "start": stamp, "end": stamp, "older": False}
+            words = [("me", live["at"], told["task"]), ("say", told["at"], told["text"])]
+            return {"items": [{"kind": kind, "at": at, "what": what[:feed.LONG]} for kind, at, what in words if what], "start": 0, "end": stamp, "older": False}
         chat = self.chats[path]
         try:
             return feed.read(path, chat.agent_name, chat.home, before, after)
