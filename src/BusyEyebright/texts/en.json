@@ -1,7 +1,7 @@
 {
   "about.garden": "Busy Garden",
   "about.licence": "Python inside the program has the PSF licence, Microsoft WebView2 has a licence of Microsoft.",
-  "about.network": "Once a day the program asks GitHub for the list of its versions and reads the public price pages of Anthropic and OpenAI. It sends nothing about you or your chats. The check for versions can be turned off on the Update page. It downloads a new version and sends a message to the developer only when you press the button, and you see everything in the message first. The logs of the chats stay on this computer.",
+  "about.network": "Once a day the program asks GitHub for the list of its versions and reads the public price pages of Anthropic and OpenAI. It sends nothing about you or your chats. It also asks about versions when you open the Update page, and the daily check can be turned off there. It downloads a new version and sends a message to the developer only when you press the button, and you see everything in the message first. The logs of the chats stay on this computer.",
   "about.purpose": "Shows which agents are working, which have finished and which wait for you.",
   "about.source": "Source code",
   "about.story": "Eyebright is an old name that means what it says: a clear eye. The Russian name, ochanka, comes from an old word for eyes too. The Greek one, euphrasia, is probably related to Euphrosyne, one of the three Graces, and means joy. The program keeps an eye on things for you: which agent is working, which is stuck and which waits for an answer. Its hero is the small eye in the middle of the flower, with a lid above it: when all is quiet, it dozes.",
@@ -31,7 +31,6 @@
   "hint.first-more": "The eye is open: somebody waits for you. It dozes: all is quiet. A double click opens the board.",
   "hint.moved": "The earlier data have moved",
   "hint.not-moved-more": "The old files are safe. Click to decide what to do.",
-  "hint.update-failed": "The update did not work",
   "hint.updated": "Busy Eyebright is updated",
   "hint.updated-more": "Version {0}, build {1}.",
   "menu.exit": "Exit",

@@ -222,7 +222,7 @@ try {
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
     $values = @{ FILE = $file; HASH = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash; ROOT = $app; PARENT = "$($window.Id)"; PARENT_EXE = $exe
-        RECEIPT = $receipt; TAG = "v$(Get-Version $next)"; DEMO = '0' }
+        RECEIPT = $receipt; TAG = "v$(Get-Version $next)"; DEMO = '0'; EXTRA = "/PROGRESS=`"$work\progress.txt`" /LOG=`"$([IO.Path]::ChangeExtension($receipt, '.log'))`"" }
     foreach ($name in $values.Keys) { $start.EnvironmentVariables["APP_UPDATE_$name"] = $values[$name] }
     $worker = [Diagnostics.Process]::Start($start)
     Check ((Read-Worker) -eq 'READY') 'the updater has checked the installer'
@@ -234,7 +234,13 @@ try {
     Check (-not $worker.HasExited -and (Test-Path "$app\app\old-module.dll")) 'it waits for the program to leave'
     $oldId = $window.Id
     Leave $window 'the program leaves'
-    Check ($worker.WaitForExit(300000)) 'the update finishes'
+    foreach ($i in 1..3000) { # The installer of the update is not seen.
+        if ($worker.HasExited) { break }
+        if (Get-Process | Where-Object { $_.ProcessName -like 'update*' -and $_.MainWindowHandle -ne [IntPtr]::Zero }) { throw 'FAILED: the installer has a window' }
+        Start-Sleep -Milliseconds 100
+    }
+    Check $worker.HasExited 'the update finishes and its installer is not seen'
+    Check ((Get-Content "$work\progress.txt" -Raw) -eq '100') 'the installer has told how much is done'
     [void](Wait-For { $script:new = Get-CimInstance Win32_Process -Filter "Name='BusyEyebright.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.ProcessId -ne $oldId } | Select-Object -First 1; $script:new } 40)
     Check ($new -and $new.CommandLine -match '--updated') 'the new program is started'
     $window = Get-Process -Id $new.ProcessId
