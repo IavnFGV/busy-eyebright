@@ -533,25 +533,25 @@ class Case(unittest.TestCase):
                   {"service": "codex", "account": None, "group": None, "at": now - 1200, "windows": [[300, 20, None]]},
                   {"service": "codex", "account": None, "group": None, "at": now - 60, "place": "Ubuntu", "windows": [[300, 20, None]]},
                   {"service": "antigravity", "account": None, "group": "Gemini", "at": now - 60, "windows": [[300, 40, now + 13500]]}]
-        script = """const node=(t,x)=>({t,c:'',kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},style:{setProperty(){}}});
-const el=(t,c,x)=>Object.assign(node(t,x),{c:c||''}),found={},document={createElementNS:(_,t)=>Object.assign(el(t),{setAttribute(){}})},$=s=>found[s]??=Object.assign(el('div'),{setAttribute(){}}),box=$('#lnow'),HOST=1,LANG='en',LOC='en-GB';
+        script = """const node=(t,x)=>({t,c:'',get className(){return this.c},set className(x){this.c=x},kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},style:{setProperty(){}}});
+const el=(t,c,x)=>Object.assign(node(t,x),{className:c||''}),found={},document={createElementNS:(_,t)=>Object.assign(el(t),{setAttribute(){}})},$=s=>found[s]??=Object.assign(el('div'),{setAttribute(){}}),box=$('#lnow'),HOST=1,LANG='en',LOC='en-GB';
 const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='string'?[]:[n,...n.kids.flatMap(all)];
 """ + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock=", "const mk="))) \
             + "\n" + source[source.index("let folded="):source.index("function card(c)")] \
-            + "\nlimit();const seen=all(box),full=[box.hidden,box.kids.map(flat),seen.map(n=>n.t),seen.filter(n=>n.c.startsWith('bar')).map(n=>[n.c,n.kids.map(k=>k.style.width||k.style.left)]),seen.filter(n=>n.title).map(n=>n.title)];" \
+            + "\nlimit();const seen=all(box),full=[box.hidden,box.kids.map(flat),seen.map(n=>n.t),seen.filter(n=>n.title&&n.c!='who').map(n=>[n.className||n.c,n.kids.filter(k=>k.t=='i'||k.t=='u').map(k=>k.style.width||k.style.left)]),seen.filter(n=>n.title&&n.c!='who').map(n=>n.title)];" \
             + "folded=true;limit();full.push($('#low').textContent,box.hidden,all($('#leach')).filter(n=>n.t=='p').length);D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
         hidden, rows, tags, bars, titles, low, away, words, empty = json.loads(done.stdout)
         self.assertEqual((hidden, away, empty), (False, True, True))
         self.assertEqual((low, words), (f"Claude · {evil}: less than 10%", 6))            # folded, it still tells about the one that runs out
-        self.assertRegex(rows[0], r"^\|Claude · <img src=x onerror=alert\(1\)>\|5 h\|+5 %\|(\w+ )?\d\d:\d\d\|week\|renewed$")   # a fresh time is not told
-        self.assertRegex(rows[1], r"^\|Codex\|as of [^|]*\d\d:\d\d\|5 h\|+80 %\|")
+        self.assertRegex(rows[0], r"^\|Claude\|<img src=x onerror=alert\(1\)>\|+5 h\|5 %\|(\w+ )?\d\d:\d\d\|wk\|renewed$")   # a fresh time is not told
+        self.assertRegex(rows[1], r"^\|Codex\|as of [^|]*\d\d:\d\d\|+5 h\|80 %\|$")
         self.assertRegex(rows[2], r"^\|Codex\|as of [^|]*Ubuntu\|")
-        self.assertRegex(rows[3], r"^\|Antigravity · Gemini\|5 h\|+60 %\|(\w+ )?\d\d:\d\d")
+        self.assertRegex(rows[3], r"^\|Antigravity\|Gemini\|+5 h\|60 %\|(\w+ )?\d\d:\d\d")
         self.assertEqual(set(tags), {"div", "p", "span", "small", "b", "i", "u", "svg", "path"})
-        # The bar is what is left, the mark is the part of the time that is left. No mark without the end of the period, no bar after it.
-        self.assertEqual(bars, [["bar bad", ["5%", "5%"]], ["bar", ["80%"]], ["bar", ["80%"]], ["bar fast", ["60%", "75%"]]])
+        # The coloured part is what is left, the mark is the part of the time that is left. No mark without the end of the period, nothing coloured after it.
+        self.assertEqual(bars, [["half bad", ["5%", "5%"]], ["half", ["80%"]], ["half", ["80%"]], ["half fast", ["60%", "75%"]]])
         self.assertEqual([x.split("\n")[-1] for x in titles], ["Not spent faster than evenly.", "80% left.", "80% left.", "Spent faster than evenly."])
 
     def test_codex_spending(self):

@@ -243,7 +243,7 @@
   "days": "{n} d",
   "today_at": "at {time}",
   "day_at": "on {day} at {time}",
-  "week": "week",
+  "week": "wk",
   "limit_renewed": "renewed",
   "limit_left": "{n}% left.",
   "limit_time": "The mark: {n}% of the time is left.",
