@@ -2,7 +2,7 @@
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
   "cards": [
     { "id": "demo-1", "col": "ask", "project": "Weather", "title": "Forecast for a week", "q": ["Which city comes first?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84 },
-    { "id": "demo-2", "col": "ask", "project": "Routes", "title": "A map for the bicycle", "q": ["A light map or a dark one?", "Show the climbs?"], "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },
+    { "id": "demo-2", "col": "ask", "project": "Routes", "title": "A map for the bicycle", "q": ["A light map or a dark one?", "Show the climbs?"], "link": "C:\\demo\\map\\bike.html", "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },
     { "id": "demo-3", "col": "stuck", "project": "Library", "title": "Search by author", "note": "The limit is used up, it renews in an hour", "ago": 5400, "account": "studio", "agent": "claude", "cost": 6.71 },
     { "id": "demo-4", "col": "now", "project": "Recipes", "title": "Shopping list", "note": "Adding up the same products from three recipes", "ago": 40, "account": "anna", "agent": "claude", "cost": 0.92 },
     { "id": "demo-5", "col": "now", "project": "Garden", "title": "Planting calendar", "note": "Checking the dates for tomatoes", "ago": 15, "account": null, "agent": "codex", "cost": 0.4 },
@@ -36,7 +36,7 @@
       ["me", "I need a map for the bicycle."],
       ["write", "map/bike.html"],
       ["run", "python build.py map"],
-      ["say", "The map with bicycle paths is ready and opens in a second."],
+      ["say", "The map with bicycle paths is ready and opens in a second. Both colourings side by side: `map/bike.html`"],
       ["ask", "A light map or a dark one?\nShow the climbs?"]
     ],
     "demo-3": [

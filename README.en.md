@@ -17,6 +17,7 @@ Starts chats of AI agents and watches over them: which one waits for your answer
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it, and the conversation opens beside the board.
+- When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
 - Answer in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
@@ -34,6 +35,7 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - What the agent does is folded into a line, such as "Files read: 2". Click it, or turn on "Show every action".
 - A long conversation opens at its end; "Show earlier" goes back to the beginning.
 - The output of commands and the text of edits are not shown here, they are in the chat itself.
+- **Links in a conversation open by a click:** addresses in the browser, and pages, pictures, texts and PDFs from the folder of the chat in their own program. Eyebright does not open programs or files on other computers.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 
 **A conversation can be detached** into a window of its own, for example on another screen: the "Detach" button above it, or a right click on the card.

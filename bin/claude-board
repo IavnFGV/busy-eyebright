@@ -40,6 +40,7 @@ import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import feed  # noqa: E402
+import showing  # noqa: E402
 import spending  # noqa: E402
 import starting  # noqa: E402
 import texts  # noqa: E402
@@ -831,6 +832,7 @@ class Board:
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.told = {}          # what Antigravity says about its chats, by the places
         self.popen, self.run = subprocess.Popen, subprocess.run
+        self.reveal = getattr(os, "startfile", None)
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
@@ -1336,6 +1338,28 @@ class Board:
         else:
             self.window(place, ["attach", live["job"]] if live else ["--resume", session], chat.home, config)
 
+    def look(self, given):
+        """Show a file that a chat or a mark speaks of: a page, a picture or a text, never a program."""
+        if not WIN:
+            raise texts.Refusal("board.no_windows")
+        key, path, here = str(given["id"]), given.get("path"), given.get("cwd")
+        item = self.items.get(key) or {}
+        if item.get("title"):       # a mark: its link is taken from the board itself, not from the page
+            place, folders = self.places.get(item.get("place")), [item.get("cwd")]
+            path = path or item.get("link")
+        else:
+            place, chat, _, _ = self.find(key)
+            folders = [here, chat.home]     # a chat may have moved to a copy of its project
+        if not isinstance(path, str) or not all(f is None or isinstance(f, str) for f in folders):
+            raise ValueError("wrong request")
+        if not place:
+            raise texts.Refusal("board.no_file", file=path[:200])
+        file = showing.find(path, dict.fromkeys(filter(None, folders)) or [None], place)
+        try:
+            self.reveal(file)
+        except OSError:
+            raise texts.Refusal("board.no_viewer", file=file) from None
+
     def stop(self, session):
         place, chat, live, config = self.find(session)
         if not live or not live["job"]:
@@ -1455,6 +1479,8 @@ def handler(board, port):
                     told = board.start(given)
                 elif path == "/api/quit":
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
+                elif path == "/api/look":
+                    board.look(given)
                 elif path in ("/api/open", "/api/stop"):
                     (board.open if path == "/api/open" else board.stop)(str(given["session"]))
                 else:
@@ -1475,7 +1501,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):

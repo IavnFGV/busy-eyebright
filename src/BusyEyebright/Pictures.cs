@@ -62,7 +62,7 @@ internal static class Pictures
             await board.Page.Run("document.querySelector('#tq').value='';document.querySelector('#task').close()");
             await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
             for (var i = 0; i < 50 && await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2"; i++) await Task.Delay(100);
-            if (await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty.");
+            if (await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty: " + await board.Page.Run("[document.hidden,beside.cur?.id,$('#feed').hidden,$('#feed .fl').innerText,$('#lost').hidden,location.search,Math.round(performance.now())].join(' | ')"));
             await Paged("board-chat");
             await board.Page.Run("document.querySelector('#feed .top button').click()"); // Off the board, into a window of its own.
             var chat = await Chat(1);
