@@ -519,17 +519,23 @@ class Place:
     def linux_home(self):
         return "/home/" + self.home.name
 
+    def real(self, folder):
+        """A folder of this place as the board itself reaches it."""
+        return str(self.home.parent.parent).rstrip("\\/") + folder if self.proc else folder
+
     def folder_of(self, email):
         return next((f for _, f in self.settings()[1:] if f.name == email), None)
 
-    def claude(self, args, cwd, config, window, program="claude"):
+    def claude(self, args, cwd, config, window, program="claude", whole=False):
         """What to start so that claude or codex runs here: the arguments and the options of Popen."""
         # The board may itself be started by a chat: its variables would make the new chat a part of that one.
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("CLAUDE") and (not k.upper().startswith("CODEX_") or k.upper() == "CODEX_HOME")}
         if self.proc:
-            script = f'command {program} "$@"; exec bash' if window else f'exec {program} "$@"'
+            # An interactive shell reads all the settings of the person and takes seconds. A new chat needs it whole, or it will not find node and the like;
+            # a short command goes there only when the program is not found without it.
+            script = f'command {program} "$@"; exec bash' if window else f'exec {program} "$@"' if whole else f'command -v {program} >/dev/null && exec {program} "$@"; exec bash -ic \'exec {program} "$@"\' {program} "$@"'
             start = ["wsl.exe", "-d", self.name, "-u", self.home.name, "--cd", cwd or "~", "-e", "env",
-                     *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "bash", "-lic", script, program, *args]
+                     *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "bash", "-lic" if window or whole else "-lc", script, program, *args]
             return start, {"env": env}
         if config:
             env["CLAUDE_CONFIG_DIR"] = config
@@ -885,8 +891,6 @@ class Board:
         """Where a chat may be started: projects the board has seen or the person has let Claude into, and accounts that are signed in."""
         found = []
         for place in list(self.places.values()):
-            if place.proc:
-                continue
             seen, accounts = {}, {}
             for path, chat in list(self.chats.items()):
                 folder = starting.root(chat.home) if self.where.get(path) == place.name and not chat.helper else None
@@ -900,10 +904,10 @@ class Board:
                     seen.setdefault(folder, 0)
             projects, same = [], set()
             for folder in sorted(seen, key=lambda f: (-seen[f], f.lower())):
-                key = os.path.normcase(folder)
-                if key not in same and os.path.isdir(folder):
+                key, real = folder if place.proc else os.path.normcase(folder), place.real(folder)
+                if key not in same and os.path.isdir(real):
                     same.add(key)
-                    projects.append({"folder": folder, "project": self.project(mark.folder(folder)), "git": os.path.exists(os.path.join(folder, ".git"))})
+                    projects.append({"folder": folder, "project": self.project(mark.folder(folder)), "git": os.path.exists(os.path.join(real, ".git"))})
             found.append({"place": place.name, "projects": projects, "accounts": accounts})
         return found
 
@@ -933,9 +937,9 @@ class Board:
             hidden = {"creationflags": 0x08000000} if WIN else {}
 
             def claude(args):
-                start, options = place.claude(args, cwd, config, False)
+                start, options = place.claude(args, cwd, config, False, whole="--bg" in args)
                 return start, {**options, **hidden}
-            job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")))
+            job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None)
             self.made[key] = {"job": job, "session": session}
             with self.lock:         # the card is there at once, the logs come later
                 if session:
@@ -945,6 +949,16 @@ class Board:
             if given.get("open"):
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
+
+    def wait(self, place, job, long=5):
+        """The full number of a chat just started: Claude writes its file about a second later."""
+        end = time.time() + long
+        while time.time() < end:
+            full = next((key for key, live in place.live().items() if live["job"] == job), None)
+            if full:
+                return full
+            time.sleep(0.2)
+        return None
 
     def window(self, place, args, cwd, config, program="claude"):
         if not WIN:

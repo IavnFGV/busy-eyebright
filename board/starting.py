@@ -38,12 +38,13 @@ def arguments(copy):
     return ["--bg", "--settings", json.dumps({"worktree": {"bgIsolation": "worktree" if copy else "none"}})]
 
 
-def launch(run, claude, text, copy):
-    """Start a chat and return its short number and, when Claude tells it, the full one. claude(args) gives what to run and how."""
+def launch(run, claude, text, copy, find=None):
+    """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
+    find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):
         start, options = claude(args)
         try:
-            done = run(start, input=given, capture_output=True, timeout=60, **options)
+            done = run(start, input=given, capture_output=True, timeout=120, **options)
         except FileNotFoundError:
             raise texts.Refusal("board.no_claude") from None
         return done.returncode, *(COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
@@ -52,12 +53,18 @@ def launch(run, claude, text, copy):
     code, out, err = ask(arguments(copy), text.encode("utf-8", "replace"))
     job = STARTED.search(out)
     if code or not job:
+        if code == 127:
+            raise texts.Refusal("board.no_claude")
+        # A shell of Linux without a terminal complains about that before anything else.
+        err = "\n".join(line for line in err.splitlines() if not line.startswith("bash: "))
         said = " ".join((err.strip() or out.strip()).split())
         if "not trusted" in said:
             raise texts.Refusal("board.not_trusted")
         if "unknown option" in said:
             raise texts.Refusal("board.old_claude")
         raise texts.Refusal("board.not_started", error=said[:300] or code)
+    if find:
+        return job[1], find(job[1])
     try:
         code, out, _ = ask(["agents", "--json"])
         full = next((x["sessionId"] for x in json.loads(out) if x.get("id") == job[1]), None)
