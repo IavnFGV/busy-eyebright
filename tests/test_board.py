@@ -1266,6 +1266,17 @@ console.log(JSON.stringify([signs(['anna.sokolova.studio'],['anna.sokolova.schoo
         self.assertEqual(json.loads(done.stdout.decode()), [[["St", "var(--a2)"], ["Sc", "var(--a1)"], ["Ga", "var(--a3)"]], [None],
                                                            [["Са", "var(--a1)"], ["Сд", "var(--a2)"], ["С", "var(--a3)"]], [["An", "var(--a2)"], ["?", "var(--a1)"]]])
 
+    def test_the_letter_leaves_when_the_conversation_shows_it(self):
+        """The bubble of the person goes away only for the same words, written after it was sent."""
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        part = next(x for x in source.splitlines() if x.startswith("const plain="))
+        rule = source[source.index("m.state!='refused'"):source.index(");if(n>=0)letters().splice")]
+        script = "const tr=0,LOC='en';" + part + "const seen=(m,i)=>" + rule + """;
+const m={state:'came',from:1000,text:'one\\n two'};console.log(JSON.stringify([seen(m,{at:1001,what:' one two @"C:/a.png"'}),seen(m,{at:5,what:'one two'}),seen(m,{at:1001,what:'three'}),seen({...m,state:'refused'},{at:1001,what:'one two'}),seen({...m,text:'x'.repeat(9000)},{at:1001,what:'x'.repeat(4000)+'…'})]))"""
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout), [True, False, False, False, True])
+
     def test_limits_on_the_page_are_only_text(self):
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         self.assertNotRegex(source, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
@@ -1565,13 +1576,13 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
-        for start, ends in (("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
+        for start, ends in (("reply_", "busy wait closed limit"), ("sent_", "sending came queued unknown"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
                             ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
         code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/showing.py", "board/starting.py"))
         server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
-        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_"}, set())
+        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
         self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
 
