@@ -326,6 +326,7 @@ class Case(unittest.TestCase):
             self.assertRaises(ValueError, self.board.start, {**given, **change})
         self.assertEqual(self.calls, [])
 
+    @unittest.mock.patch.object(board, "WIN", False)
     def test_start_tells_what_is_wrong(self):
         _, given = self.project()
         for answer, key in (((1, "", "Workspace not trusted. Run `claude` in x once"), "not_trusted"), ((1, "", "error: unknown option '--bg'"), "old_claude"),
@@ -344,6 +345,39 @@ class Case(unittest.TestCase):
             self.board.start({**given, "key": "press-0002"})
         self.assertEqual(said.exception.key, "board.no_claude")
 
+    @unittest.mock.patch.object(board, "WIN", True)
+    def test_a_folder_new_to_the_account_is_asked_about_in_a_window(self):
+        """The person agrees in the window of Claude, and the same press starts the chat with its task."""
+        _, given = self.project()
+        file, no = next(iter(self.board.places.values())).settings()[0][0], (1, "", "Workspace not trusted. Run `claude` in x once")
+
+        class Window:
+            code = None
+            def poll(self):
+                return self.code
+            def terminate(self):
+                self.code = 0
+        window = Window()
+        self.board.popen = lambda args, **o: self.windows.append((args, o)) or window
+        self.answer = no
+        self.assertEqual([self.board.start(given), self.board.start(given)], [{"waits": True}] * 2)
+        self.assertEqual((len(self.windows), len(self.calls)), (1, 1))      # one window, and Claude is not tried in vain
+        self.assertEqual((Path(self.windows[0][1]["cwd"]), self.windows[0][1]["creationflags"]), (Path(given["folder"]), 0x10))
+        self.assertNotIn(given["text"], str(self.windows))
+        os.utime(file, (1, 1))
+        self.assertEqual(self.board.start(given), {"waits": True})          # Claude has written there something else
+        os.utime(file, (2, 2))
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual(self.board.start(given)["job"], "0a1b2c3d")
+        self.assertEqual((window.code, self.board.agreeing), (0, {}))       # the board closes the window it has opened
+
+        window.code, self.answer = None, no
+        self.assertEqual(self.board.start({**given, "key": "press-0002"}), {"waits": True})
+        window.code = 1
+        with self.assertRaises(texts.Refusal) as said:
+            self.board.start({**given, "key": "press-0002"})
+        self.assertEqual((said.exception.key, self.board.agreeing), ("board.not_agreed", {}))
+
     def test_start_in_linux(self):
         home, full = self.home / "home" / "a", "0a1b2c3d-0000-4000-8000-000000000002"
         (home / ".claude" / "sessions").mkdir(parents=True)
@@ -361,7 +395,7 @@ class Case(unittest.TestCase):
         given = {"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/Tea", "agent": "claude", "account": "bob@example.com", "text": "$(rm -rf ~) \"чай\""}
         for code, err, key in ((127, "claude: not found", "no_claude"), (1, noise + "Workspace not trusted.", "not_trusted")):
             self.board.run = lambda args, **o: subprocess.CompletedProcess(args, code, b"", err.encode())
-            with self.assertRaises(texts.Refusal) as said:
+            with self.assertRaises(texts.Refusal) as said, unittest.mock.patch.object(board, "WIN", False):
                 self.board.start(given)
             self.assertEqual(said.exception.key, "board." + key)
 
@@ -985,7 +1019,21 @@ class Case(unittest.TestCase):
         self.chat("first", (1, "agent", "Проверяю."))
         self.assertEqual((list(self.cards()), self.cards()["first"]["note"]), (["second", "first"], "Проверяю."))
         self.chat("first", (0.5, "user", "и ещё"))
-        self.assertEqual(list(self.cards()), ["first", "second"])
+        self.assertEqual(list(self.cards()), ["second", "first"])
+        self.chat("third", (0.2, "user", "делай"))
+        self.live("third", "busy")
+        self.assertEqual(list(self.cards()), ["second", "first", "third"])     # a new one comes to the bottom
+        self.board.place_at("third", "second")
+        self.assertEqual([c["title"] for c in self.board.data["cards"]], ["Чат third", "Чат second", "Чат first"])
+        self.board.place_at("second", None)
+        self.assertEqual((list(self.cards()), [c["title"] for c in self.restarted().data["cards"]]), (["third", "first", "second"], ["Чат third", "Чат first", "Чат second"]))
+        for wrong in (("nobody", None), ("first", "nobody")):
+            self.assertRaises(texts.Refusal, self.board.place_at, *wrong)
+        self.chat("first", (0.1, "agent", "Выпустить?"))        # out of the column and back: at the bottom again
+        self.live("first", "idle")
+        self.assertEqual([k for k, c in self.cards().items() if c["col"] == "now"], ["third", "second"])
+        self.live("first", "busy")
+        self.assertEqual([k for k, c in self.cards().items() if c["col"] == "now"][:2], ["third", "second"])
 
     def test_a_deleted_chat_leaves_the_board(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
@@ -1415,10 +1463,10 @@ console.log(JSON.stringify([signs(['anna.sokolova.studio'],['anna.sokolova.schoo
         part = next(x for x in source.splitlines() if x.startswith("const plain="))
         rule = source[source.index("m.state!='refused'"):source.index(");if(n>=0)letters().splice")]
         script = "const tr=0,LOC='en';" + part + "const seen=(m,i)=>" + rule + """;
-const m={state:'came',from:1000,text:'one\\n two'};console.log(JSON.stringify([seen(m,{at:1001,what:' one two @"C:/a.png"'}),seen(m,{at:5,what:'one two'}),seen(m,{at:1001,what:'three'}),seen({...m,state:'refused'},{at:1001,what:'one two'}),seen({...m,text:'x'.repeat(9000)},{at:1001,what:'x'.repeat(4000)+'…'})]))"""
+const m={state:'came',from:1000,files:[],text:'one\\n two'};console.log(JSON.stringify([seen(m,{at:1001,what:' one two '}),seen(m,{at:5,what:'one two'}),seen(m,{at:1001,what:'three'}),seen({...m,state:'refused'},{at:1001,what:'one two'}),seen({...m,text:'x'.repeat(9000)},{at:1001,what:'x'.repeat(4000)+'…'}),seen({...m,text:'',files:[1]},{at:1001,what:'other'}),seen({...m,text:'',files:[1]},{at:1001,what:'',files:['a.png']})]))"""
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
-        self.assertEqual(json.loads(done.stdout), [True, False, False, False, True])
+        self.assertEqual(json.loads(done.stdout), [True, False, False, False, True, False, True])
 
     def test_limits_on_the_page_are_only_text(self):
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")

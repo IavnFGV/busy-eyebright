@@ -21,6 +21,7 @@ internal static class Pictures
     {
         AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-pictures");
         Directory.CreateDirectory(folder);
+        PageView.Plain = true;
         var app = new App(demo: true, updated: false) { Still = true };
         var code = 0;
         app.Dispatcher.InvokeAsync(async () =>
@@ -126,7 +127,7 @@ internal static class Pictures
                     && await board.Page.Run("document.querySelectorAll('.card.on').length") == $"{count}") return chat;
                 await Task.Delay(100);
             }
-            throw new InvalidOperationException($"{count} chats have not come to the window: {app.LastChat?.Page.Trouble}");
+            throw new InvalidOperationException($"{count} chats have not come to the window: {(app.LastChat == null ? "no window" : await app.LastChat.Page.Facts())} board: {await board.Page.Facts()}");
         }
 
         async Task Everywhere(Func<Task> shoot)
@@ -172,7 +173,7 @@ internal static class Pictures
         {
             var (shown, seen) = (window ?? board, view ?? board.Page);
             for (var i = 0; i < 300 && (!seen.Ready || seen.Loading); i++) await Task.Delay(100);
-            if (!seen.Ready) throw new InvalidOperationException("The page has not opened: " + seen.Trouble);
+            if (!seen.Ready) throw new InvalidOperationException("The page has not opened: " + await seen.Facts());
             await Settle();
             await Task.Delay(700); // Its font may come after the cards.
             if (await seen.Run("document.querySelector('#lost').hidden") != "true") throw new InvalidOperationException("The page could not draw the board: " + what);
