@@ -8,4 +8,6 @@
 
 Шрифт [Onest](https://github.com/googlefonts/onest) и сделанный из него шрифт названий Busy Garden Petal из [Делового сада](https://github.com/IavnFGV/busy-garden), лицензия у обоих SIL Open Font License 1.1. Её текст лежит рядом с программой: `app/licenses/Onest-OFL.txt` и `app/service/board/OFL.txt`.
 
+Контуры логотипов OpenAI и Claude взяты из набора [Simple Icons](https://simpleicons.org), лицензия CC0. Контур знака Antigravity взят со [страницы для прессы](https://antigravity.google/press/). Сами знаки принадлежат OpenAI, Anthropic и Google и стоят здесь только для того, чтобы было видно, о чьём лимите речь. Очанка с этими компаниями не связана.
+
 Установщик собран программой [Inno Setup](https://jrsoftware.org/isinfo.php).
