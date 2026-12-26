@@ -55,15 +55,26 @@ internal static class Pictures
             app.Pretend(works);
             await Paged("board");
             await board.Page.Run("document.querySelector('#new').click()");
-            await Task.Delay(300);
+            for (var i = 0; i < 100 && await board.Page.Run("document.querySelector('#tp').options.length>1&&!!places") != "true"; i++) await Task.Delay(100);
             await board.Page.Run($"document.querySelector('#tp').selectedIndex=1;chosen();document.querySelector('#tq').value='{(Speech.Russian ? "Добавь в список покупок отделы магазина" : "Group the shopping list by the sections of the shop")}'");
             if (await board.Page.Run("document.querySelector('#go').disabled||!document.querySelector('#ta [aria-pressed=true]')") != "false") throw new InvalidOperationException("The window of a new task has nothing to choose from.");
             await Paged("board-task");
             await board.Page.Run("document.querySelector('#tq').value='';document.querySelector('#task').close()");
-            await board.Page.Run("open(D.cards.find(c=>c.id=='demo-4'))");
-            for (var i = 0; i < 50 && await board.Page.Run("document.querySelectorAll('#fl .did').length") != "2"; i++) await Task.Delay(100);
-            if (await board.Page.Run("document.querySelectorAll('#fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty.");
+            await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
+            for (var i = 0; i < 50 && await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2"; i++) await Task.Delay(100);
+            if (await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty.");
             await Paged("board-chat");
+            await board.Page.Run("document.querySelector('#feed .top button').click()"); // Off the board, into a window of its own.
+            var chat = await Chat(1);
+            await board.Page.Run("tell('add','demo-1')");
+            await Chat(2);
+            (chat.Width, chat.Height) = (1000, 700);
+            await Paged("chats", chat, chat.Page);
+            await chat.Page.Run("leave('drop','demo-1')");
+            await Chat(1);
+            await chat.Page.Run("leave('back','demo-4')");
+            for (var i = 0; i < 100 && (app.Away.Any() || await board.Page.Run("!beside.cur") != "false"); i++) await Task.Delay(100);
+            if (app.LastChat != null || await board.Page.Run("beside.cur.id") != "\"demo-4\"") throw new InvalidOperationException("The chat has not come back to the board.");
             await board.Page.Run("hide()");
             await board.Page.Run("tab('limits')");
             await Paged("board-limits");
@@ -107,6 +118,17 @@ internal static class Pictures
 
         string Name() => (Speech.Russian ? "" : "english-") + (app.Theme.Dark ? "dark" : "light");
 
+        async Task<ChatWindow> Chat(int count)
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                if (app.LastChat is { Page: { Ready: true, Loading: false } } chat && await chat.Page.Run("document.querySelectorAll('#chats .fl .it').length>0&&cols.length") == $"{count}"
+                    && await board.Page.Run("document.querySelectorAll('.card.on').length") == $"{count}") return chat;
+                await Task.Delay(100);
+            }
+            throw new InvalidOperationException($"{count} chats have not come to the window: {app.LastChat?.Page.Trouble}");
+        }
+
         async Task Everywhere(Func<Task> shoot)
         {
             foreach (var language in new[] { LanguageChoice.Russian, LanguageChoice.English })
@@ -146,17 +168,18 @@ internal static class Pictures
         }
 
         // The page is not a part of the picture of the window, so it is put in its place.
-        async Task Paged(string what)
+        async Task Paged(string what, Window? window = null, PageView? view = null)
         {
-            for (var i = 0; i < 300 && (!board.Page.Ready || board.Page.Loading); i++) await Task.Delay(100);
-            if (!board.Page.Ready) throw new InvalidOperationException("The page has not opened: " + board.Page.Trouble);
+            var (shown, seen) = (window ?? board, view ?? board.Page);
+            for (var i = 0; i < 300 && (!seen.Ready || seen.Loading); i++) await Task.Delay(100);
+            if (!seen.Ready) throw new InvalidOperationException("The page has not opened: " + seen.Trouble);
             await Settle();
             await Task.Delay(700); // Its font may come after the cards.
-            if (await board.Page.Run("document.querySelector('#lost').hidden") != "true") throw new InvalidOperationException("The page could not draw the board: " + what);
-            using var stream = new MemoryStream(await board.Page.Picture());
+            if (await seen.Run("document.querySelector('#lost').hidden") != "true") throw new InvalidOperationException("The page could not draw the board: " + what);
+            using var stream = new MemoryStream(await seen.Picture());
             var page = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            var root = (FrameworkElement)VisualTreeHelper.GetChild(board, 0);
-            var place = board.Page.TransformToAncestor(root).TransformBounds(new Rect(board.Page.RenderSize));
+            var root = (FrameworkElement)VisualTreeHelper.GetChild(shown, 0);
+            var place = seen.TransformToAncestor(root).TransformBounds(new Rect(seen.RenderSize));
             var whole = new DrawingVisual();
             using (var canvas = whole.RenderOpen())
             {

@@ -36,6 +36,17 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - The output of commands and the text of edits are not shown here, they are in the chat itself.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 
+**A conversation can be detached** into a window of its own, for example on another screen: the "Detach" button above it, or a right click on the card.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chats-dark-en.png">
+  <img src="docs/images/chats-light-en.png" alt="Two conversations in one separate window" width="792">
+</picture>
+
+- One window can hold several chats side by side: right-click a card, "Add to the open window".
+- "To the board" brings the conversation back. Closing the window does not stop the chat.
+- The cards of open chats are outlined; a click on such a card brings its window up.
+
 ### A new task
 The "New task" button above the board starts a Claude Code, Codex or Antigravity chat: choose a project and who works, write what should be done and press "Start".
 
