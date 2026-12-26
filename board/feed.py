@@ -16,6 +16,8 @@ TOOLS = {"Bash": "run", "PowerShell": "run", "Monitor": "run", "Read": "read", "
          "Write": "write", "WebSearch": "web", "WebFetch": "web", "Agent": "helper", "Task": "helper", "Skill": "skill"}
 NAMED = ("description", "command", "file_path", "notebook_path", "pattern", "query", "url", "skill", "toolSummary", "CommandLine", "Path", "Role")
 SKIPPED = ("<", "This session is being continued", "Caveat:")
+ATTACHED = "attached"   # the folder of what the person has sent from the board; a chat gets a path into it
+FILE = re.compile(rf'\s*@?"[^"\n]*[\\/]{ATTACHED}[\\/][0-9a-f]{{32}}[\\/]([^"\\/\n]+)"')
 CHANGES = {"add": "write", "delete": "delete", "update": "edit"}
 
 
@@ -37,6 +39,13 @@ def written(content):
     return "\n".join(x.get("text") or "" for x in content or [] if isinstance(x, dict) and x.get("type") == "text").strip()
 
 
+def mine(text):
+    """The words of the person as they were written on the board: files by their names, and without the dot that keeps a slash from being a command."""
+    files = FILE.findall(text)
+    text = re.sub(r"\A\s*\. (?=/)", "", FILE.sub("", text) if files else text).strip()
+    return text, {"files": files} if files else {}
+
+
 def asked(given):
     """Questions with their choices, a line each."""
     return "\n".join("\n".join([str(q.get("question") or q.get("title") or ""), *("– " + str(o.get("label")) for o in q.get("options") or [] if isinstance(o, dict) and o.get("label"))])
@@ -56,13 +65,26 @@ def ran(command):
     return "\n".join(text if key == "q" or "://" in text else f"`{text}`" for key, text in sorted(said, key=lambda x: x[0] == "link"))
 
 
+def between(d):
+    """The words of the person that came while the agent worked: they are not a turn of their own."""
+    given = d.get("attachment") if d.get("type") == "attachment" else None
+    if isinstance(given, dict) and given.get("type") == "queued_command" and (given.get("origin") or {}).get("kind") == "human":
+        return written(given.get("prompt"))
+    return ""
+
+
 def claude(d, home):
+    if between(d):
+        yield "me", between(d)
     if d.get("type") not in ("user", "assistant") or d.get("isMeta"):
         return
     message = d["message"]
     content, text = message.get("content"), written(message.get("content"))
     if d["type"] == "user":
-        if text.startswith("[Request interrupted"):
+        answers = (d.get("toolUseResult") or {}).get("answers") if isinstance(d.get("toolUseResult"), dict) else None
+        if isinstance(answers, dict) and answers:
+            yield "me", "\n".join(map(str, answers.values()))
+        elif text.startswith("[Request interrupted"):
             yield "cut", ""
         elif text and not text.startswith(SKIPPED) and not (isinstance(content, list) and any(isinstance(x, dict) and x.get("type") == "tool_result" for x in content)):
             yield "me", text
@@ -149,7 +171,7 @@ def wanted(raw, agent):
         return b'"item_completed"' in raw[:400] or b"request_user_input" in raw or b'"turn_aborted"' in raw[:400] or b'"task_complete"' in raw[:400]
     if agent == "antigravity":
         return b'"USER_INPUT"' in raw or b'"PLANNER_RESPONSE"' in raw or b'"CANCELED"' in raw
-    return b'"type":"assistant"' in raw or b'"type":"user"' in raw or b'"type": "assistant"' in raw or b'"type": "user"' in raw
+    return b'"queued_command"' in raw or b'"type":"assistant"' in raw or b'"type":"user"' in raw or b'"type": "assistant"' in raw or b'"type": "user"' in raw
 
 
 def items(raw, agent, home):
@@ -159,7 +181,11 @@ def items(raw, agent, home):
         d = json.loads(raw)
         at = datetime.fromisoformat(d["created_at" if agent == "antigravity" else "timestamp"].replace("Z", "+00:00")).timestamp()
         moved = {"cwd": d["cwd"]} if agent == "claude" and d.get("cwd") and d["cwd"] != home else {}        # paths in the words are told from there
-        return [{"kind": kind, "at": at, "what": what[:LONG] + "…" if isinstance(what, str) and len(what) > LONG else what, **(moved if kind != "did" else {})} for kind, what in KINDS[agent](d, home)]
+        found = []
+        for kind, what in KINDS[agent](d, home):
+            what, files = mine(what) if kind == "me" else (what, {})
+            found.append({"kind": kind, "at": at, "what": what[:LONG] + "…" if isinstance(what, str) and len(what) > LONG else what, **files, **(moved if kind != "did" else {})})
+        return found
     except (ValueError, KeyError, TypeError, AttributeError):
         return []
 
