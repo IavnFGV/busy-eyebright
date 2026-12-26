@@ -69,7 +69,7 @@
 ## Что видит и что уходит в сеть
 
 - Журналы чатов Очанка только читает. Об остатках лимитов она спрашивает программы `claude`, `codex` и `agy`, а те – свои сервисы. Ключи входа Очанка не читает. Чаты, вопросы и расходы остаются на этом компьютере, а новую задачу Очанка передаёт программе `claude`. Страница доски открывается только на нём.
-- В сети программа обращается к GitHub за новой версией, к страницам цен [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) и [OpenAI](https://developers.openai.com/api/docs/pricing.md) раз в сутки и к серверу отзывов автора, когда вы нажали «Отправить».
+- В сети программа обращается к GitHub за новой версией, к страницам цен [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md), [OpenAI](https://developers.openai.com/api/docs/pricing.md) и [Google](https://ai.google.dev/gemini-api/docs/pricing) раз в сутки и к серверу отзывов автора, когда вы нажали «Отправить».
 
 ## Почему Очанка
 
