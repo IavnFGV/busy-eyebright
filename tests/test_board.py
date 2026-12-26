@@ -714,7 +714,8 @@ class Case(unittest.TestCase):
 
     def test_antigravity_columns(self):
         busy = {"status": "CASCADE_RUN_STATUS_RUNNING"}
-        held = {self.antigravity("works", (9, "user", "делай"), (9, "say", "Собираю."), (1, "call", "a.py"), **busy),
+        works = self.antigravity("works", (9, "user", "делай"), (9, "say", "Собираю."), (1, "call", "a.py"), **busy)
+        held = {works,
                 self.antigravity("asks", (9, "user", "делай"), (8, "call", "a.py"), has_waiting_steps=1, **busy),
                 self.antigravity("silent", (90, "user", "делай"), (50, "call", "a.py"), **busy),
                 self.antigravity("open", (9, "user", "делай"), (9, "say", "Готово."))}
@@ -724,7 +725,7 @@ class Case(unittest.TestCase):
         self.antigravity("stopped", (9, "user", "делай"), (8, "step", "CANCELED"))
         self.antigravity("", (9, "user", "первые слова"), (8, "say", "Готово."), preview="первые слова")
         self.antigravity("program", (9, "user", "делай"), (8, "say", "Продолжать?"), non_top_level=1)
-        self.antigravity("helper", (9, "user", "делай"), (8, "say", "Продолжать?"), parent_conversation_id=next(iter(held)), nesting_depth=1)
+        self.antigravity("helper", (9, "user", "делай"), (8, "say", "Продолжать?"), parent_conversation_id=works, nesting_depth=1)
         with unittest.mock.patch.object(board.Place, "antigravity_open", lambda _, key: key in held):
             cards = self.cards()
         self.assertEqual({k: c["col"] for k, c in cards.items()}, {"works": "now", "asks": "ask", "silent": "stuck", "open": "ok", "killed": "stuck", "denied": "stuck",
@@ -734,7 +735,7 @@ class Case(unittest.TestCase):
         card = cards["works"]
         self.assertEqual((card["agent"], card["project"], card["cwd"], card["model"], card["live"], card["account"]),
                          ("antigravity", "my garden", "D:\\projects\\my garden", "gemini-4-carbon-high", True, None))
-        self.assertEqual(card["spent"][1], 2 * 1110)
+        self.assertEqual(card["spent"][1], 3 * 1110)            # with its helper
         again = board.Board(self.board.fixed, self.board.cache, self.home)
         self.addCleanup(again.ledger.close)
         self.assertEqual([c.save() for c in again.chats.values()], [c.save() for c in self.board.chats.values()])
