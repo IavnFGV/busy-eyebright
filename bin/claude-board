@@ -473,6 +473,13 @@ def alive_windows(pid):
     return code.value == 259
 
 
+def stay_awake():
+    """Begin the count of idle time of Windows anew. Nothing is held: when the board stops asking, the computer sleeps as it is set to."""
+    if WIN:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(1)       # ES_SYSTEM_REQUIRED, the screen may go dark
+
+
 class Place:
     """One home folder with chats: this computer, or a Linux inside Windows."""
 
@@ -676,6 +683,7 @@ class Board:
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.lock, self.starting = threading.Lock(), threading.Lock()
+        self.awake = stay_awake
         self.made, self.begun = {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet
         try:
             saved = json.loads(self.cache.read_text(encoding="utf-8"))
@@ -715,6 +723,8 @@ class Board:
         self.count(self.chats)
         with self.lock:
             self.data = self.build(now)
+        if any(card["col"] == "now" for card in self.data["cards"]):
+            self.awake()
         self.keep()
 
     def codex(self, place, now):

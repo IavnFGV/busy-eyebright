@@ -273,6 +273,18 @@ class Case(unittest.TestCase):
         card = next(c for c in self.board.data["cards"] if c.get("session") == full)
         self.assertEqual((card["place"], card["project"], card["account"], card["col"]), ("Ubuntu", "Tea", "bob", "now"))
 
+    def test_computer_stays_awake_only_while_a_chat_works(self):
+        asked = []
+        self.board.awake = lambda: asked.append(1)
+        self.chat("a", (2, "user", "делай"), (1, "agent", "Готово. Сливать?"))
+        self.board.refresh()
+        self.assertEqual(asked, [])
+        self.project()
+        self.board.start({"key": "press-0001", "place": next(iter(self.board.places)), "folder": self.board.choices()[0]["projects"][0]["folder"], "agent": "claude",
+                          "account": "anna@example.com", "text": "Полей помидоры"})
+        self.board.refresh()
+        self.assertEqual(asked, [1])
+
     def test_trusted_folders_may_be_chosen(self):
         for name in ("fresh", "other", "gone"):
             (self.home / "projects" / name).mkdir(parents=True)
