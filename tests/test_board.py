@@ -462,66 +462,136 @@ class Case(unittest.TestCase):
         self.assertEqual([w[:2] for w in limit["windows"]], [[300, 37.0], [10080, 40.0]])
         self.assertAlmostEqual(limit["at"], self.now - 180, delta=1)
 
-    # What Limits Meter tells.
+    # What the programs answer about the limits.
 
-    def stamp(self, ahead):
-        return datetime.fromtimestamp(int(self.now) + ahead, timezone.utc).isoformat().replace("+00:00", "Z")
+    def programs(self, **answers):
+        """Stand in for claude, codex and agy. Claude answers by the folder it was started with, like the real one."""
+        (self.home / "fake.json").write_text(json.dumps(answers), encoding="utf-8")
+        (self.home / "fake.py").write_text("""import json, os, sys
+from pathlib import Path
+home, name, args = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
+told, folder = json.loads((home / "fake.json").read_text(encoding="utf-8")), os.environ.get("CLAUDE_CONFIG_DIR")
+with open(home / "calls.txt", "a") as calls:
+    calls.write(" ".join([name, *args]) + "\\n")
+if name == "codex":
+    for line in sys.stdin:
+        ask = json.loads(line)
+        if ask.get("id") == 1:
+            print(json.dumps({"method": "note"}), json.dumps({"id": 1, "result": {}}), sep="\\n", flush=True)
+        elif ask.get("id"):
+            print(json.dumps({"id": ask["id"], **told["codex"]}), flush=True)
+elif name == "agy":
+    print(json.dumps(told["agy"]))
+else:
+    mine = told["claude"][Path(folder).name if folder else "main"]
+    foreign = "ANTHROPIC_API_KEY" in os.environ
+    print(json.dumps(mine["status"] if args[0] == "auth" else {"num_turns": 0, "total_cost_usd": 0, **mine["usage"], **({"result": "of the key"} if foreign else {})}))
+""", encoding="utf-8")
 
-    def row(self, service="claude", ago=60, left=80, **more):
-        return {"service": service, "account": None, "measured_utc": self.stamp(-ago),
-                "windows": [{"name": "5h", "left_percent": left, "resets_utc": self.stamp(900)}, {"name": "week", "left_percent": 40, "resets_utc": None}], **more}
+        def find(name):
+            if name not in answers:
+                return None
+            file = self.home / (name + (".cmd" if board.WIN else ""))
+            file.write_text(f'@"{sys.executable}" "{self.home / "fake.py"}" "{self.home}" {name} %*\n' if board.WIN
+                            else f'#!/bin/sh\nexec "{sys.executable}" "{self.home / "fake.py"}" "{self.home}" {name} "$@"\n')
+            os.utime(file, (1, 1))
+            file.chmod(0o755)
+            return str(file)
+        self.board.asker.find = find
+        return self.ask()
 
-    def meter(self, *rows, **more):
-        self.board.meter = self.local / "LimitsMeter" / "limits.json"
-        self.board.meter.parent.mkdir(parents=True, exist_ok=True)
-        self.board.meter.write_text(json.dumps({"format": 1, "written_utc": self.stamp(0), "services": rows, **more}), encoding="utf-8")
+    def ask(self):
+        self.board.asker.refresh(self.board.fixed[0])
         return self.told()
 
     def told(self):
         self.board.refresh()
-        return [(r["service"], r["account"], r["group"], round(100 - r["windows"][0][1])) for r in self.board.data["limits"]]
+        return [(r["service"], r["account"], r["group"], *(round(100 - w[1]) for w in r["windows"])) for r in self.board.data["limits"]]
+
+    def account(self, email, folder=None):
+        folder = self.home / ".claude-accounts" / folder if folder else self.home / ".claude"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ".credentials.json").write_text("{}")
+        (folder / ".claude.json" if folder.name != ".claude" else self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": email, "emailAddress": email}}))
+
+    @staticmethod
+    def claude(email, hours, week, **more):
+        return {"status": {"loggedIn": True, "email": email}, "usage": {"result": f"Plan\n\nCurrent session: {hours}% used · 4m of 5h · resets 5:40pm (Europe/Kyiv)\nCurrent week (all models): {week}% used\nCurrent week (Opus): 99% used", **more}}
 
     def codex_log(self, ago, used):
         self.codex(1, (ago + 1, "user", "a"), (ago, "event", self.tokens(5, 0, 5, limits={"limit_id": "codex", "primary": {"used_percent": used, "window_minutes": 300, "resets_at": int(self.now) + 900}})))
 
-    def test_limits_of_every_service(self):
-        self.assertEqual(self.meter(self.row("codex", main=True), self.row(account="дом"), self.row(account="work", left=7.5), self.row("antigravity", group="Gemini"), self.row("antigravity", group="Claude + GPT")),
-                         [("codex", None, None, 80), ("claude", "дом", None, 80), ("claude", "work", None, 8), ("antigravity", None, "Gemini", 80), ("antigravity", None, "Claude + GPT", 80)])
-        first = self.board.data["limits"][0]
-        self.assertEqual((first["windows"], first["at"]), ([[300, 20, int(self.now) + 900], [10080, 60, None]], int(self.now) - 60))
-        self.assertEqual(self.meter(self.row(ago=86000), self.row(ago=87000), self.row(ago=-4000)), [("claude", None, None, 80)])       # older than a day; from the future
+    CODEX = {"result": {"rateLimits": {"primary": {"usedPercent": 6, "windowDurationMins": 10080, "resetsAt": 1798846914}, "secondary": {"usedPercent": 31, "windowDurationMins": 300}}}}
+    AGY = {"num_turns": 0, "command": {"data": {"groups": [{"buckets": [{"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.158, "reset_time": "2027-01-02T12:40:51Z"}, {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1}]},
+                                                           {"buckets": [{"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.5}, {"id": "3p-5h", "window": "5h", "remaining_fraction": "x"}]}]}}}
+
+    def test_every_account_is_asked_in_its_own_folder(self):
+        """A launcher had chosen another account, and its limits were shown under the name of the main one."""
+        self.account("anna@example.com")
+        self.account("ivan@example.com", "ivan")
+        self.account("anna@example.com", "twin")
+        answers = {"main": self.claude("Anna@example.com", 0, 0), "ivan": self.claude("ivan@example.com", 83, 13)}
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home / ".claude-accounts" / "ivan"), "ANTHROPIC_API_KEY": "x"}):
+            self.assertEqual(self.programs(claude=answers, codex=self.CODEX, agy=self.AGY),
+                             [("codex", None, None, 69, 94), ("claude", "anna", None, 100, 100), ("claude", "ivan", None, 17, 87), ("antigravity", None, "Gemini", 100, 16), ("antigravity", None, "Claude + GPT", 50)])
+        first = (self.home / "calls.txt").read_text().splitlines()
+        self.assertEqual(sum("/usage" in line for line in first), 2)                 # the same account in two folders is asked once
+        self.assertTrue(all(x in next(line for line in first if "/usage" in line) for x in ("--safe-mode", "--no-session-persistence", "--max-budget-usd 0.0001")))
+        self.assertEqual(self.board.data["limits"][0]["windows"][1], [10080, 6, 1798846914])
+
+        answers["main"]["status"]["email"] = "ivan@example.com"                       # somebody else answers from this folder
+        self.assertEqual([r[1] for r in self.programs(claude=answers)], ["ivan"])
+        answers["main"] = {"status": {"loggedIn": True}, "usage": {"result": "no numbers"}}
+        self.assertEqual([r[1] for r in self.programs(claude=answers)], ["ivan"])
+        self.account("ivan@other.example.com")
+        answers["main"] = self.claude("ivan@other.example.com", 5, 5)
+        self.assertEqual({r[1] for r in self.programs(claude=answers)}, {"ivan@example.com", "ivan@other.example.com"})
+        shutil.rmtree(self.home / ".claude-accounts" / "ivan")
+        self.assertEqual([r[1] for r in self.ask()], ["ivan"])
+
+    def test_no_answer_keeps_the_last_numbers_with_their_time(self):
+        self.account("anna@example.com")
+        self.programs(claude={"main": self.claude("anna@example.com", 20, 30)})
+        at = self.board.data["limits"][0]["at"]
+        self.assertEqual(self.programs(claude={"main": {"status": {"loggedIn": True, "email": "anna@example.com"}, "usage": {"result": "try later"}}}), [("claude", "anna", None, 80, 70)])
+        self.assertEqual(self.board.data["limits"][0]["at"], at)
+        self.board.asker.known[(1, "anna@example.com")][0]["at"] -= 90000
+        self.assertEqual(self.told(), [])                                             # older than a day
+        self.assertEqual(self.programs(claude={"main": {"status": {"loggedIn": False}, "usage": {"result": "Not logged in"}}}), [])
+
+    def test_a_program_that_spends_is_not_asked_again(self):
+        self.account("anna@example.com")
+        self.assertEqual(self.programs(claude={"main": self.claude("anna@example.com", 20, 30, num_turns=1, total_cost_usd=.02)}, agy={**self.AGY, "num_turns": 1}), [])
+        calls = (self.home / "calls.txt").read_text()
+        self.assertEqual(len(calls.splitlines()), 2)
+        self.ask()
+        self.assertEqual((self.home / "calls.txt").read_text(), calls)
 
     def test_codex_is_told_once_by_the_newer_word(self):
         self.codex_log(5, 37.0)
-        self.assertEqual(self.meter(self.row("codex", main=True, account="дом"), self.row("codex", main=False, account="work", left=9)), [("codex", "дом", None, 80), ("codex", "work", None, 9)])
-        self.assertEqual(self.meter(self.row("codex", ago=600, main=True, account="дом"), self.row("codex", main=False, account="work", left=9)), [("codex", "дом", None, 63), ("codex", "work", None, 9)])
-        self.assertAlmostEqual(self.board.data["limits"][0]["at"], self.now - 300, delta=1)
-        self.assertEqual(self.meter(self.row("codex", ago=600)), [("codex", None, None, 63)])       # an older writer does not say whose it is
-        self.assertEqual(self.meter(self.row("codex", main=False, account="work", left=9)), [("codex", None, None, 63), ("codex", "work", None, 9)])
+        self.assertEqual(self.told(), [("codex", None, None, 63)])
+        self.assertEqual(self.programs(codex=self.CODEX), [("codex", None, None, 69, 94)])
+        self.board.asker.known[(0, "")][0]["at"] -= 600
+        self.assertEqual(self.told(), [("codex", None, None, 63)])
+        self.assertEqual(self.programs(codex={"error": {"message": "codex account authentication required"}}), [("codex", None, None, 63)])
 
-    def test_a_bad_file_of_limits_changes_nothing(self):
-        self.codex_log(5, 37.0)
-        before = [("codex", None, None, 63)]
-        self.assertEqual(self.told(), before)
-        self.assertEqual(self.meter(self.row(), format=2), before)
-        for text in (b"", b"{broken", b"\xff\xfe\x00", b"[]", b"null", b'{"format": 1}', b'{"format": 1, "services": 5}', b'{"format": 1, "services": {"a": 1}}', b"[" * 90000, b" " * 200000):
-            self.board.meter.write_bytes(text)
-            self.assertEqual(self.told(), before, text[:40])
-        window = lambda **more: [{"name": "5h", "left_percent": 5, "resets_utc": None, **more}]
-        bad = [None, 5, "x", [], {}, self.row("gemini"), self.row(["claude"]), self.row(measured_utc="soon"), self.row(measured_utc=None), self.row(measured_utc="2026-12-25T00:00:00"), self.row(windows=None), self.row(windows=[]),
-               *(self.row(windows=window(**w)) for w in ({"left_percent": -1}, {"left_percent": 101}, {"left_percent": float("nan")}, {"left_percent": "5"}, {"left_percent": True}, {"name": "month"}, {"name": []}, {"resets_utc": 5}))]
-        for row in bad:
-            self.assertEqual(self.meter(row), before, row)
-            self.assertEqual(self.meter(row, self.row()), [*before, ("claude", None, None, 80)], row)       # one bad row does not hide the others
-        self.assertEqual(self.meter(self.row(account="a\ud800\u202e\n" + "b" * 99), self.row(account=5)), [*before, ("claude", "a" + "b" * 39, None, 80), ("claude", None, None, 80)])
-        json.dumps(self.board.data, ensure_ascii=False).encode()       # as it is sent to the page
-        self.board.meter.unlink()
-        self.assertEqual(self.told(), before)
+    def test_when_the_limits_are_asked(self):
+        asker, place = self.board.asker, self.board.fixed[0]
+        asker.find = lambda name: None
+        asker.refresh(place, now=1000)
+        self.assertEqual((asker.due(1599), asker.due(1600)), (False, True))
+        asker.refresh(place, busy=True, now=1000)
+        self.assertEqual((asker.due(1299), asker.due(1300)), (False, True))
+        with unittest.mock.patch.object(asker, "codex", lambda place: [{"at": 1000, "windows": [[300, 5, 1100]]}]):
+            asker.refresh(place, now=1000)          # it renews before the usual time
+        self.assertEqual((asker.due(1114), asker.due(1115)), (False, True))
 
-    def test_limits_are_read_only_from_windows(self):
-        self.assertEqual(self.board.meter, self.local / "LimitsMeter" / "limits.json" if board.WIN else None)
-        with unittest.mock.patch.object(board, "WIN", False):
-            self.assertIsNone(board.meter_file())
+    def test_times_of_claude(self):
+        now = datetime(2026, 12, 17, 19, 0).timestamp()
+        for text, at in (("Dec 17, 9:50pm", (2026, 12, 17, 21, 50)), ("Dec 22, 9pm", (2026, 12, 22, 21)), ("Jan 2 at 9am", (2027, 1, 2, 9)), ("1:30am ", (2026, 12, 18, 1, 30)), ("12am", (2026, 12, 18, 0))):
+            self.assertEqual(board.asking.renewal(text, now), datetime(*at).timestamp(), text)
+        for text in ("soon", "Foo 2, 9am", "Feb 31, 9am", ""):
+            self.assertIsNone(board.asking.renewal(text, now), text)
 
     @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
     def test_limits_on_the_page_are_only_text(self):
