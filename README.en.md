@@ -2,7 +2,7 @@
 <h1 align="center">Eyebright</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
-Starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts and Codex chats, in Windows and in running WSL. It used to be called `claude-board`.
+Starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">

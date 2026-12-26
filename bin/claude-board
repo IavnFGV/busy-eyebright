@@ -22,6 +22,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -411,8 +412,98 @@ class Codex(Chat):
             self.spent["codex|" + name] = row
 
 
+class Antigravity(Chat):
+    """One log of Antigravity: a line for every finished step. Its name, folder and state lie in a database beside; docs/antigravity.md tells how."""
+    FIELDS = (*Chat.FIELDS, "known", "turn", "stopped")
+    agent_name = "antigravity"
+
+    def __init__(self, path, saved=None, counters=False):
+        self.known = {}         # what the database says about the chat
+        self.turn = False       # the person has written and the agent has not said its last word
+        self.stopped = False    # by the person
+        super().__init__(path, saved, counters)
+        self.owner = "antigravity"
+
+    @property
+    def session(self):
+        return Path(self.path).parts[-4]
+
+    @property
+    def helper(self):
+        return bool(self.known.get("helper"))
+
+    @property
+    def main(self):
+        return self.known.get("parent") or self.session
+
+    def know(self, known):
+        self.known = known or self.known
+        self.home, self.title = self.known.get("home") or self.home, self.known.get("title") or self.title
+        return self
+
+    def update(self):
+        read, known = self.offset, self.known
+        super().update()
+        if not self.known:      # the log was written anew and is read from its beginning
+            self.know(known)
+        if self.offset != read:
+            # A step is written when it ends, with the time it began.
+            self.last = max(self.last, os.path.getmtime(self.path))
+            self.active(self.last)
+
+    def wanted(self, line):
+        return not self.counters or b'"USER_INPUT"' in line or b'"output_tokens"' in line
+
+    def line(self, d):
+        kind, at, text = d["type"], seconds(d["created_at"]), (d.get("content") or "").strip()
+        self.last = max(self.last, at)
+        self.active(at)
+        if d.get("model"):
+            self.model = d["model"]
+            row = [at, d["model"], d.get("input_tokens") or 0, 0, 0, d.get("cache_read_tokens") or 0, d.get("output_tokens") or 0, False, self.owner]
+            if sum(row[2:7]):
+                self.spent[f"antigravity|{self.session}|{d['step_index']}"] = row
+        if kind == "USER_INPUT":
+            asked = re.search(r"<USER_REQUEST>\s*(.*?)\s*(</USER_REQUEST>|$)", text, re.S)
+            self.first = self.first or short(asked[1] if asked else text, 70) or None
+            self.user, self.turn, self.stopped, self.error, self.reply = at, True, False, None, None        # its times are whole seconds, the order tells more
+        elif kind != "SYSTEM_MESSAGE":          # those come at any time and change nothing
+            calls = d.get("tool_calls") or []
+            self.error = short(d.get("error") or text) if d.get("status") == "ERROR" else None
+            self.stopped = d.get("status") == "CANCELED"
+            self.turn = not self.stopped and (kind != "PLANNER_RESPONSE" or bool(calls))
+            if kind == "PLANNER_RESPONSE" and text:
+                self.reply = {"at": at, "id": d["step_index"], "text": text[-6000:]}
+            for skill in SKILL_FILE.findall(json.dumps(calls, ensure_ascii=False)):
+                self.skills.setdefault(skill, "read")
+
+
 def kind_of(path):
-    return Codex if Path(path).name.startswith("rollout-") else Chat
+    name = Path(path).name
+    return Codex if name.startswith("rollout-") else Antigravity if name == "transcript.jsonl" else Chat
+
+
+def antigravity_state(chat, held, now):
+    """As state(). held: whether a program has the chat open, None when that is not seen. The database alone is not enough: a killed program leaves its chat running there."""
+    reply = chat.reply or {"at": 0, "id": "", "text": ""}
+    quiet = now - chat.last > SILENT
+    if held or held is None and not quiet:
+        if chat.known.get("waits"):
+            return "ask", {"q": [texts.say("board.permission")], "at": chat.last}
+        if chat.known.get("busy") or chat.turn and now - chat.last < 60:       # the database is a little late
+            if quiet:
+                return "stuck", {"note": texts.say("board.silent"), "at": chat.last}
+            return "now", {"note": short(reply["text"]) if chat.reply else texts.say("board.reads"), "at": chat.last}
+    if chat.stopped:
+        return None
+    if chat.turn:
+        return "stuck", {"note": chat.error or texts.say("board.quiet" if held else "board.cut"), "at": chat.last}
+    q = questions(reply["text"])
+    if q:
+        return "ask", {"q": q, "at": chat.last}
+    if now - chat.last < DAY and reply["text"]:
+        return "ok", {"note": short(re.split(r"\n\s*\n", reply["text"])[0]), "at": chat.last}
+    return None
 
 
 def codex_state(chat, now):
@@ -633,14 +724,63 @@ class Place:
             pass
         return found
 
+    def antigravity(self):
+        """What Antigravity knows about its chats, by their numbers. Columns it does not have are left out: nobody has promised them."""
+        file = self.home / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
+        if not file.is_file():
+            return {}
+        path, found = file.as_posix(), {}
+        try:
+            db = sqlite3.connect(f"file://{'' if path.startswith('/') else '/'}{urllib.parse.quote(path)}?mode=ro", uri=True, timeout=1)
+            try:
+                has = {row[1] for row in db.execute("PRAGMA table_info(conversation_summaries)")}
+                names = [n for n in ("conversation_id", "title", "preview", "workspace_uris", "status", "parent_conversation_id", "nesting_depth", "non_top_level",
+                                     "has_waiting_steps") if n in has]
+                rows = [dict(zip(names, row)) for row in db.execute(f"SELECT {','.join(names)} FROM conversation_summaries")] if "conversation_id" in names else []
+            finally:
+                db.close()
+        except sqlite3.Error as error:
+            raise OSError(str(error)) from error
+        for row in rows:
+            try:
+                home = urllib.parse.unquote(re.sub(r"^file://", "", json.loads(row.get("workspace_uris") or "[]")[0]))
+            except (ValueError, IndexError, TypeError):
+                home = ""
+            if re.match(r"/[A-Za-z]:", home):
+                home = home[1:].replace("/", "\\")
+            found[str(row["conversation_id"])] = {
+                "title": short(str(row.get("title") or row.get("preview") or ""), 70) or None, "home": home or None, "parent": row.get("parent_conversation_id") or None,
+                # One command of another program (agy -p) is a helper too, it has no parent.
+                "helper": bool(row.get("non_top_level") or row.get("nesting_depth") or row.get("parent_conversation_id")),
+                "busy": str(row.get("status") or "").endswith("RUNNING"), "waits": bool(row.get("has_waiting_steps"))}
+        return found
+
+    def antigravity_logs(self, chats, since=0):
+        found = []
+        for key in chats:
+            file = self.home / ".gemini" / "antigravity-cli" / "brain" / key / ".system_generated" / "logs" / "transcript.jsonl"
+            try:
+                if file.stat().st_mtime >= since:
+                    found.append(str(file))
+            except OSError:
+                continue
+        return found
+
+    def antigravity_open(self, session):
+        """Whether a program has the chat open; None when that is not seen from here."""
+        return None if self.proc else self.held(self.home / ".gemini" / "antigravity-cli" / "presence" / f"{session}.lock")
+
     def codex_open(self, session):
         """Codex holds a lock on a chat it has open. True is certain, False only says that no lock is seen."""
-        file = self.home / ".codex" / "thread-writer-locks" / f"{session}.lock"
-        if self.proc:
-            return False        # the locks of a Linux are not seen from Windows
+        return not self.proc and self.held(self.home / ".codex" / "thread-writer-locks" / f"{session}.lock")     # the locks of a Linux are not seen from Windows
+
+    @staticmethod
+    def held(file):
+        """Whether a program keeps the file locked. No more than its first byte is read: a lock of Antigravity has a secret inside."""
         try:
             if WIN:
-                file.read_bytes()
+                with open(file, "rb", buffering=0) as lock:
+                    lock.read(1)
                 return False
             return any(line.split()[5].endswith(f":{file.stat().st_ino}") for line in Path("/proc/locks").read_text().splitlines() if "->" not in line)
         except PermissionError:
@@ -677,6 +817,7 @@ class Board:
         self.sources = {}
         self.places, self.opened = {}, {}
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
+        self.told = {}          # what Antigravity says about its chats, by the places
         self.popen, self.run = subprocess.Popen, subprocess.run
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
@@ -711,8 +852,10 @@ class Board:
                 for key, item in mark.read(source).items():
                     self.items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
                     self.sources[key] = source
-                for path in [*place.transcripts(now - KEEP), *self.codex(place, now)]:
+                for path in [*place.transcripts(now - KEEP), *self.codex(place, now), *self.antigravity(place, now)]:
                     chat = self.chats.get(path) or kind_of(path)(path)
+                    if chat.agent_name == "antigravity":
+                        chat.know(self.told[place.name].get(chat.session))
                     chat.update()
                     self.chats[path], self.where[path] = chat, place.name
                     fresh.add(path)
@@ -739,10 +882,20 @@ class Board:
             del self.chats[path], self.where[path]
         return found
 
+    def antigravity(self, place, now):
+        try:
+            told = self.told[place.name] = place.antigravity()
+        except OSError:
+            return []           # busy for a moment: the chats stay as they were
+        found = place.antigravity_logs(told, now - KEEP)
+        for path in place.missing({p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "antigravity"} - set(found)):
+            del self.chats[path], self.where[path]
+        return found
+
     def count(self, chats):
         """Put the requests that were just read into the database."""
-        mains = {c.session: c for c in chats.values() if c.main == c.session and (c.agent_name == "codex" or not c.helper)}
-        above = {c.id: c.parent for c in chats.values() if c.agent_name == "codex" and c.parent}
+        mains = {c.session: c for c in chats.values() if c.main == c.session and (c.agent_name != "claude" or not c.helper)}
+        above = {c.session: c.main for c in chats.values() if c.agent_name != "claude" and c.main != c.session}
         rows, known = [], []
         for chat in chats.values():
             session = chat.main
@@ -759,12 +912,13 @@ class Board:
         for _, session, _, row in rows:
             began[session] = min(began.get(session, row[0]), row[0])
         self.ledger.add(sorted(rows, key=lambda r: (began[r[1]], r[1])))
-        self.ledger.know(known, {**self.names, "codex": "Codex"})
+        self.ledger.know(known, {**self.names, "codex": "Codex", "antigravity": "Antigravity"})
 
     def fill(self):
         """Once for every place: count the logs that are too old for the board."""
         for place in list(self.places.values()):
-            for done, groups in (("filled " + place.name, self.old_claude), ("filled codex " + place.name, self.old_codex)):
+            for done, groups in (("filled " + place.name, self.old_claude), ("filled codex " + place.name, self.old_codex),
+                                 ("filled antigravity " + place.name, self.old_antigravity)):
                 if self.ledger.meta(done):
                     continue
                 self.filling = True
@@ -772,6 +926,8 @@ class Board:
                     for group in groups(place):
                         chats = {file: kind_of(file)(file, counters=True) for file in group}
                         for chat in chats.values():
+                            if chat.agent_name == "antigravity":
+                                chat.know(self.told[place.name].get(chat.session))
                             chat.update()
                         self.count(chats)
                     self.ledger.meta(done, spending.today())
@@ -788,6 +944,10 @@ class Board:
     def old_codex(self, place):
         """All at once: a helper lies beside its chat, not under it."""
         return [[str(f) for name in ("sessions", "archived_sessions") for f in (place.home / ".codex" / name).glob("**/rollout-*.jsonl")]]
+
+    def old_antigravity(self, place):
+        self.told[place.name] = place.antigravity()
+        return [place.antigravity_logs(self.told[place.name])]
 
     def care(self):
         """The slow work beside the board: the old logs and the prices of the day."""
@@ -828,23 +988,28 @@ class Board:
         for path, chat in self.chats.items():
             if chat.helper or chat.last < now - KEEP:
                 continue
-            key, codex = chat.session, chat.agent_name == "codex"
+            key, codex, claude = chat.session, chat.agent_name == "codex", chat.agent_name == "claude"
             place = self.places.get(self.where[path])
-            live = ({"status": "open", "app": chat.app} if place and place.codex_open(key) else None) if codex else self.lives.get(key)
+            if claude:
+                live = self.lives.get(key)
+            else:
+                held = place and (place.codex_open(key) if codex else place.antigravity_open(key))
+                live = {"status": "open", "app": chat.app if codex else None} if held else None
             if (chat.entry or "").startswith("sdk") and not live or not chat.last:
                 continue        # started by a program, not by a person
             email = self.names.get(chat.owner)
             info = {"session": key, "agent": chat.agent_name, "project": self.project(chat.place()), "account": email and email.split("@")[0], "email": email,
                     "title": self.codex_names.get(key) or chat.title or (live or {}).get("name") or chat.first or texts.say("board.untitled"), "model": chat.model, "place": self.where[path], "cwd": chat.home,
                     "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
-                    "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": None if codex else self.config(self.where[path], email, live)}
+                    "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": self.config(self.where[path], email, live) if claude else None,
+                    "unseen": codex or not claude and held is None}
             about[key] = info
             day = days.setdefault(info["project"], [])
             day += [s for s in chat.seg if s[1] > now - DAY]
             if chat.last > now - DAY:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
-            found = codex_state(chat, now) if codex else state(chat, live and live["status"], now)
+            found = codex_state(chat, now) if codex else antigravity_state(chat, held, now) if not claude else state(chat, live and live["status"], now)
             if not found:
                 continue
             column, words = found
@@ -1045,6 +1210,9 @@ class Board:
         if chat.agent_name == "codex":
             chat.update()
             return place, chat, {"job": None} if place.codex_open(session) or chat.turn and time.time() - chat.last < SILENT else None, None
+        if chat.agent_name == "antigravity":
+            held = place.antigravity_open(session)
+            return place, chat, {"job": None} if held or held is None and chat.known.get("busy") and time.time() - chat.last < SILENT else None, None
         live = place.live().get(session)
         return place, chat, live, self.config(place.name, self.names.get(chat.owner), live)
 
@@ -1077,6 +1245,8 @@ class Board:
         self.opened[session] = time.time()
         if codex:
             self.window(place, ["resume", session], chat.home, None, "codex")
+        elif chat.agent_name == "antigravity":
+            self.window(place, ["--conversation", session], chat.home, None, "agy")
         else:
             self.window(place, ["attach", live["job"]] if live else ["--resume", session], chat.home, config)
 
