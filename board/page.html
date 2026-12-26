@@ -67,6 +67,7 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 #chart{position:relative}#chart svg{display:block;width:100%}#chart text{fill:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}#chart .hit{fill:transparent;outline:none}#chart g:hover .hit,#chart .hit:focus{fill:var(--tint)}
 .tip{position:absolute;top:0;pointer-events:none;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-size:13px;max-width:260px;box-shadow:0 4px 16px #0003}.tip p{display:flex;gap:12px;justify-content:space-between}.tip span{color:var(--muted)}
 #cbody.wait{opacity:.5}
+:root.wait .wrap{opacity:0}
 .lost{background:var(--warnt);color:var(--warn);border-radius:9px;padding:8px 12px;margin-top:12px}
 </style>
 </head>
@@ -93,6 +94,9 @@ const tr=(k,v={})=>TEXTS[LANG][k].replace(/\{(\w+)\}/g,(_,n)=>v[n]);
 const COLS=['ask','stuck','now','hand','later','ok'].map(k=>[k,tr('col_'+k),tr('col_'+k+'_note')]);
 const $=s=>document.querySelector(s), el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const LOST=APP?'lost_app':'lost';
+const HOST=APP&&window.chrome?.webview;if(HOST)document.documentElement.classList.add('wait');
+// The window keeps its flower until the first cards are drawn, then it shows the page and calls this.
+function appear(ms){$('.wrap').style.transition=ms?`opacity ${ms}ms`:'none';document.documentElement.classList.remove('wait')}
 document.documentElement.lang=LANG;document.title=tr('title');
 for(const e of document.querySelectorAll('[data-t]'))e.textContent=tr(e.dataset.t);for(const e of document.querySelectorAll('[data-a]'))e.setAttribute('aria-label',tr(e.dataset.a));
 $('#lost').textContent=tr(LOST);$('h1').hidden=APP;
@@ -175,7 +179,7 @@ function open(c){const P=$('#panel'),b=el('div','in'),h=el('div','top');h.append
  const dl=el('dl'),r=(a,v)=>{if(v)dl.append(el('dt','',a),el('dd','',v))};r(tr('agent'),AGENT[c.agent]);r(tr('account'),c.email);r(tr('model'),c.model);if(c.spent)r(tr('spent'),tr('spent_value',{money:usd(c.spent[0]),tokens:tok(c.spent[1])}));r(tr('place'),c.place);r(tr('folder'),c.cwd);r(tr('branch'),c.branch);r(tr('last_word'),ago(c.at)==tr('just_now')?ago(c.at):tr('ago',{ago:ago(c.at)}));r(tr('skills'),c.skills?.join(', '));b.append(dl);P.replaceChildren(b);P.showModal()}
 $('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
 for(const i of ['#per','#cp','#ca','#cg','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};$('#fg').onchange=e=>{fg=e.target.value;draw()};
-async function load(){try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready)return;D=d;const k=JSON.stringify([d.cards,d.skills,d.limits]);if(k!=seen||Date.now()-drawn>60000){if($('#board').contains(document.activeElement)&&document.activeElement!=$('#board')&&k==seen)return;seen=k;drawn=Date.now();draw()}}catch{$('#lost').hidden=false}}
+async function load(){let told=true;try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready){told=false;return}D=d;const k=JSON.stringify([d.cards,d.skills,d.limits]);if(k!=seen||Date.now()-drawn>60000){if($('#board').contains(document.activeElement)&&document.activeElement!=$('#board')&&k==seen)return;seen=k;drawn=Date.now();draw()}}catch{$('#lost').hidden=false}finally{if(told)HOST?.postMessage('drawn')}}
 let drawn=0;
 function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='costs')costs()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));

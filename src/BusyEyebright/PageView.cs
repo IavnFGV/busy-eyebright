@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BusyGarden.Motion.Data;
 using BusyGarden.Wpf;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -13,21 +14,36 @@ namespace BusyEyebright;
 /// <summary>The page of the board. Only the address of the board opens here; the rest goes to the browser, and only after a click.</summary>
 internal sealed class PageView : Border
 {
-    private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) };
+    private const string Drawn = "\"drawn\""; // The only word of the page to the window: its cards are there.
+    private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
     private CoreWebView2? core;
     private Uri? wanted, going;
-    private bool making, awake, ready;
+    private bool making, awake, ready, leaving, stale;
 
     internal PageView()
     {
         later.Tick += (_, _) => { later.Stop(); going = null; Follow(); };
+        soon.Tick += (_, _) => Refreshed(); // The old cards are better than none.
+        patience.Tick += (_, _) =>
+        {
+            (Late, ready) = (true, false);
+            Place();
+            Watch();
+            Changed?.Invoke();
+        };
     }
 
     /// <summary>Windows has no WebView2, or it does not start.</summary>
     internal bool Unable { get; private set; }
 
-    /// <summary>The page is there and can be seen.</summary>
+    /// <summary>The page has not drawn its cards for a long time. It may still do it.</summary>
+    internal bool Late { get; private set; }
+
+    /// <summary>What the window does before the page takes its place: the flower goes out.</summary>
+    internal Func<Task> Leave { get; set; } = () => Task.CompletedTask;
+
+    /// <summary>The page is there with its cards and can be seen.</summary>
     internal bool Ready => ready && wanted != null && !Unable;
 
     /// <summary>The page is being opened again, for example in another theme. The old one is seen until then.</summary>
@@ -47,8 +63,19 @@ internal sealed class PageView : Border
     {
         if (page != null && page.Authority != going?.Authority) ready = false; // The board has started again at another port.
         wanted = page;
+        if (page == null) Late = false;
         Paint();
         Place();
+        Watch();
+        Follow();
+    }
+
+    /// <summary>The user does not want to wait for the page any more.</summary>
+    internal void Again()
+    {
+        (Late, going) = (false, null);
+        Watch();
+        Changed?.Invoke();
         Follow();
     }
 
@@ -58,7 +85,11 @@ internal sealed class PageView : Border
         if (awake == on) return;
         awake = on;
         if (on && Unable) Unable = false; // Perhaps the user has installed it meanwhile.
+        stale = on && core != null && Ready; // Its cards are from the time when the window was hidden.
+        soon.IsEnabled = stale;
+        Late = false;
         Place();
+        Watch();
         Follow();
         if (core == null) return;
         try
@@ -66,7 +97,7 @@ internal sealed class PageView : Border
             if (on)
             {
                 core.Resume();
-                await core.ExecuteScriptAsync("typeof load=='function'&&load()"); // Or the first seconds would show the old cards.
+                await core.ExecuteScriptAsync("typeof load=='function'&&void load()"); // It tells when the new cards are there.
                 return;
             }
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
@@ -80,6 +111,7 @@ internal sealed class PageView : Border
         later.Stop();
         wanted = null;
         Forget();
+        Watch();
     }
 
     /// <summary>For pictures: WPF cannot draw a page, the page draws itself.</summary>
@@ -117,7 +149,45 @@ internal sealed class PageView : Border
         var tab = going?.Authority == wanted.Authority && Uri.TryCreate(core.Source, UriKind.Absolute, out var now) ? now.Fragment : "";
         going = wanted;
         Loading = true;
+        Watch();
         core.Navigate(wanted + tab);
+    }
+
+    /// <summary>A page without cards must not keep the flower for ever.</summary>
+    private void Watch()
+    {
+        var waits = awake && wanted != null && !Unable && !Late && (!ready || Loading);
+        if (waits != patience.IsEnabled) patience.IsEnabled = waits;
+    }
+
+    private void Refreshed()
+    {
+        soon.Stop();
+        if (!stale) return;
+        stale = false;
+        Place();
+    }
+
+    private async void Told(string source)
+    {
+        if (going == null || !source.StartsWith(going.AbsoluteUri, StringComparison.Ordinal)) return; // The page before this one.
+        Refreshed();
+        if (leaving || ready && !Loading) return;
+        Loading = false;
+        var (page, fresh) = (going, !ready);
+        if (fresh)
+        {
+            leaving = true;
+            try { await Leave(); }
+            finally { leaving = false; }
+            if (core == null || going != page || Loading) return; // Another one is on its way and will tell about itself.
+        }
+        (ready, Late, Trouble) = (true, false, "");
+        Place();
+        Watch();
+        Changed?.Invoke();
+        try { await core!.ExecuteScriptAsync($"appear({(fresh && Animations.Allowed ? (int)(Timings.Get("load-fade").Seconds * 1000) : 0)})"); }
+        catch (Exception error) when (error is COMException or InvalidOperationException) { }
     }
 
     private async Task Make()
@@ -131,7 +201,7 @@ internal sealed class PageView : Border
         Paint();
         var settings = core.Settings;
         (settings.AreDevToolsEnabled, settings.IsStatusBarEnabled, settings.AreBrowserAcceleratorKeysEnabled) = (false, false, false);
-        (settings.AreHostObjectsAllowed, settings.IsWebMessageEnabled) = (false, false);
+        (settings.AreHostObjectsAllowed, settings.IsWebMessageEnabled) = (false, true); // Only for the one word below.
         (settings.IsPasswordAutosaveEnabled, settings.IsGeneralAutofillEnabled, settings.IsReputationCheckingRequired) = (false, false, false); // The last one would ask Microsoft about the address.
         core.NavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
         core.FrameNavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
@@ -150,20 +220,25 @@ internal sealed class PageView : Border
                 if (e.MenuItems[i].Name is not ("copy" or "cut" or "paste" or "selectAll")) e.MenuItems.RemoveAt(i);
             e.Handled = e.MenuItems.Count == 0;
         };
+        core.WebMessageReceived += (_, e) => { if (e.WebMessageAsJson == Drawn) Told(e.Source); };
         core.NavigationCompleted += (_, e) =>
         {
-            (Loading, Trouble) = (false, e.WebErrorStatus.ToString());
-            ready = e.IsSuccess || ready && e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled; // A refused link leaves the page as it is.
-            if (!ready) later.Start();
+            if (e.IsSuccess) return; // An empty page yet: it tells when its cards are there.
+            Trouble = e.WebErrorStatus.ToString();
+            if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled && !Loading) return; // A refused link leaves the page as it is.
+            (Loading, ready) = (false, false);
+            later.Start();
             Place();
+            Watch();
             Changed?.Invoke();
         };
         core.ProcessFailed += (_, e) => Dispatcher.BeginInvoke(() =>
         {
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Forget();
             else if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return; // It restores the others itself.
-            (ready, going) = (false, null);
+            (ready, going, Loading) = (false, null, false);
             later.Start();
+            Watch();
             Changed?.Invoke();
         });
     }
@@ -196,13 +271,13 @@ internal sealed class PageView : Border
     {
         Child = null;
         view?.Dispose();
-        (view, core, going, ready) = (null, null, null, false);
+        (view, core, going, ready, Loading, stale) = (null, null, null, false, false, false);
     }
 
     // A hidden view still loads its page.
     private void Place()
     {
-        if (view != null) view.Visibility = awake && Ready ? Visibility.Visible : Visibility.Hidden;
+        if (view != null) view.Visibility = awake && Ready && !stale ? Visibility.Visible : Visibility.Hidden;
     }
 
     private void Paint()
