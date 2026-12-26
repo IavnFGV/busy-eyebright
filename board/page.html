@@ -47,13 +47,17 @@ code{font:13px/18px Consolas,ui-monospace,monospace}
 .col{background:var(--line);background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px;min-width:0}
 .col h2{margin:0 4px}.col>.note{margin:-6px 4px 2px}.col .n{font-weight:400;color:var(--muted)}.col .empty{margin:8px 4px}
 .card{display:grid;gap:4px;text-align:left;background:var(--raised);border-radius:9px;padding:10px 12px;width:100%;overflow-wrap:anywhere}.card:hover{background:var(--raised);border-color:var(--accent)}
-.card.ex{border-style:dashed}.card>*{min-width:0}
+.card.ex{border-style:dashed}.card>*{min-width:0}.card .top{flex-wrap:wrap;gap:0 8px}
 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .acc{font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}.acc.a2,.acc.a3{color:var(--others);font-weight:600}
-.acc.cx{color:var(--ink);font-weight:600;border:1px solid var(--line);border-radius:6px;padding:0 6px}.lim:not([hidden]){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:6px 32px;margin:4px 0 14px}
-.lim p{display:grid;grid-template-columns:165px repeat(var(--cells,2),minmax(0,1fr));gap:0 12px;align-items:center}.lim p>:first-child{color:var(--ink)}.lim small{display:block;font-size:13px;color:var(--muted)}
-.cell{display:flex;gap:8px;align-items:center;white-space:nowrap}.cell b{color:var(--ink);font-weight:600;min-width:34px;text-align:right}.cell b.bad{color:var(--warn)}.cell>:last-child{min-width:58px}
-.bar{flex:1;min-width:24px;position:relative;height:10px;border-radius:5px;background:var(--line)}.bar i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--s2)}.bar.fast i{background:var(--s3)}.bar.bad i{background:var(--warn)}.bar u{position:absolute;top:-3px;width:2px;height:16px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--surface)}
+.acc.cx{color:var(--ink);font-weight:600;border:1px solid var(--line);border-radius:6px;padding:0 6px}:root{--claude:#D97757;--codex:#12A594;--antigravity:#5B7BEA;--full:#00A37A;--fast:#D98200;--low:#E0303C}[data-theme=dark]{--full:#1FE0AC;--fast:#FFB83D;--low:#FF5F68}
+.lim:not([hidden]){display:grid;grid-template-columns:var(--row) var(--row);gap:8px 14px;align-items:center;margin:4px 0 16px}.lim p{display:contents}.lim p:nth-child(even)>:first-child{margin-left:22px}
+@media(max-width:1099px){.lim:not([hidden]){grid-template-columns:var(--row)}.lim p:nth-child(even)>:first-child{margin-left:0}}
+.who{color:var(--ink);font-size:15px;line-height:20px;font-weight:700}.who::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--of);box-shadow:0 0 7px var(--of)}.who small{display:block;margin-left:18px;font-size:13px;line-height:16px;font-weight:400;color:var(--muted)}
+.cell{display:flex;gap:8px;align-items:center;white-space:nowrap}.cell b{color:var(--ink);font-size:15px;font-weight:700;min-width:40px;text-align:right}b.bad,.cell b.bad{color:var(--warn)}.cell>:last-child{min-width:58px}
+.bar{--c:var(--full);flex:1;min-width:24px;position:relative;display:block;height:10px;border-radius:5px;background:color-mix(in srgb,var(--c) 22%,transparent)}.bar.fast{--c:var(--fast)}.bar.bad{--c:var(--low)}.bar i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--c);box-shadow:0 0 8px color-mix(in srgb,var(--c) 60%,transparent)}.bar u{position:absolute;top:-3px;width:2px;height:16px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--surface)}
+#lf::after{content:'';display:inline-block;width:7px;height:7px;margin:0 2px 3px 10px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}#lf[aria-expanded=true]::after{margin-bottom:-1px;transform:rotate(225deg)}#low{align-self:center;font-weight:600}
+.each{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px;margin-top:16px}.each>div{display:grid;gap:16px;align-content:start;background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.each .who{font-size:17px}.each .top b{font-size:20px}.each .bar{height:14px;border-radius:7px;margin:8px 0}.each .bar i{border-radius:7px}.each .bar u{height:20px}
 .bad{color:var(--warn)}
 .say{background:var(--tint);border-radius:6px;padding:6px 8px;margin-top:2px}.say.bad{background:var(--warnt)}.bad{color:var(--warn)}
 .foot{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px;line-height:18px;color:var(--muted);margin-top:2px}
@@ -80,10 +84,11 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 <header><h1 data-t="title"></h1><p class="note" id="sum" data-t="reading"></p><button class="quiet" id="theme"></button></header>
 <p class="lost" id="lost" hidden></p>
 <nav role="tablist" data-a="sections">
-<button role="tab" data-tab="now" data-t="tab_now"></button><button role="tab" data-tab="day" data-t="tab_day"></button><button role="tab" data-tab="costs" data-t="tab_costs"></button><button role="tab" data-tab="skills" data-t="tab_skills"></button></nav>
-<section role="tabpanel" id="now"><div class="filters"><select id="fp" data-a="project"></select><select id="fg" data-a="agent" hidden></select><select id="fa" data-a="account"></select></div><div class="note lim" hidden></div><div class="board" id="board" tabindex="0" data-a="tab_now"></div></section>
+<button role="tab" data-tab="now" data-t="tab_now"></button><button role="tab" data-tab="limits" data-t="tab_limits"></button><button role="tab" data-tab="day" data-t="tab_day"></button><button role="tab" data-tab="costs" data-t="tab_costs"></button><button role="tab" data-tab="skills" data-t="tab_skills"></button></nav>
+<section role="tabpanel" id="now"><div class="filters"><select id="fp" data-a="project"></select><select id="fg" data-a="agent" hidden></select><select id="fa" data-a="account"></select><button id="lf" data-t="tab_limits" aria-controls="lnow" hidden></button><span class="bad" id="low"></span></div><div class="note lim" id="lnow" hidden></div><div class="board" id="board" tabindex="0" data-a="tab_now"></div></section>
+<section role="tabpanel" id="limits" hidden><h2 data-t="limits_head"></h2><p class="note" id="lnote"></p><div class="each" id="leach"></div></section>
 <section role="tabpanel" id="day" hidden><h2 data-t="day_head"></h2><p class="note" data-t="day_note"></p><div class="scroll"><div class="time" id="time"></div></div></section>
-<section role="tabpanel" id="costs" hidden><div class="filters"><select id="per" data-a="period"><option value="1" data-t="period_1"></option><option value="7" selected data-t="period_7"></option><option value="30" data-t="period_30"></option><option value="90" data-t="period_90"></option><option value="0" data-t="period_0"></option></select><select id="cp" data-a="project"></select><select id="cg" data-a="agent" hidden></select><select id="ca" data-a="account"></select><select id="by" data-a="color_by"><option value="project" data-t="by_project"></option><option value="account" data-t="by_account"></option><option value="model" data-t="by_model"></option><option value="agent" data-t="by_agent"></option></select></div><div class="note lim" hidden></div>
+<section role="tabpanel" id="costs" hidden><div class="filters"><select id="per" data-a="period"><option value="1" data-t="period_1"></option><option value="7" selected data-t="period_7"></option><option value="30" data-t="period_30"></option><option value="90" data-t="period_90"></option><option value="0" data-t="period_0"></option></select><select id="cp" data-a="project"></select><select id="cg" data-a="agent" hidden></select><select id="ca" data-a="account"></select><select id="by" data-a="color_by"><option value="project" data-t="by_project"></option><option value="account" data-t="by_account"></option><option value="model" data-t="by_model"></option><option value="agent" data-t="by_agent"></option></select></div>
 <div id="cbody"><p class="note" id="cnote" data-t="counting"></p><div class="tiles" id="tiles"></div>
 <h2 id="ch"></h2><div class="legend" id="legend"></div><div id="chart"></div>
 <details class="more"><summary data-t="as_table"></summary><div class="scroll"><table class="num" id="ctable"></table></div></details>
@@ -100,7 +105,7 @@ const $=s=>document.querySelector(s), el=(t,c,x)=>{const e=document.createElemen
 const LOST=APP?'lost_app':'lost';
 const HOST=APP&&window.chrome?.webview;if(HOST)document.documentElement.classList.add('wait');
 // The window keeps its flower until the first cards are drawn, then it shows the page and calls this.
-function appear(ms){$('.wrap').style.transition=ms?`opacity ${ms}ms`:'none';document.documentElement.classList.remove('wait')}
+function appear(ms,fold){if(fold!=folded){folded=fold;limit()}$('.wrap').style.transition=ms?`opacity ${ms}ms`:'none';document.documentElement.classList.remove('wait')}
 document.documentElement.lang=LANG;document.title=tr('title');
 for(const e of document.querySelectorAll('[data-t]'))e.textContent=tr(e.dataset.t);for(const e of document.querySelectorAll('[data-a]'))e.setAttribute('aria-label',tr(e.dataset.a));
 $('#lost').textContent=tr(LOST);$('h1').hidden=APP;
@@ -141,18 +146,22 @@ function plot(sum,top){const W=Math.max(300,$('#chart').clientWidth),H=260,L=56,
   if(i%every==0&&(n-i>=every*.6||n<=every)){const t=mk('text',{x:L+w*i+w/2,y:H-6,'text-anchor':'middle'});t.textContent=day(p);svg.append(t)}});$('#chart').replaceChildren(svg,tip)}
 const order=()=>[...new Set(D.cards.map(c=>c.account).filter(Boolean))].sort();
 const clock=(t,today,other,v)=>{const d=new Date(t*1e3),time=d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'});return tr(d.toDateString()==new Date(D.now*1e3).toDateString()?today:other,{...v,time,day:d.toLocaleDateString(LOC,{day:'numeric',month:'long'})})};
-function limit(){const L=D.limits||[],M=[...new Set(L.flatMap(l=>l.windows.map(w=>w[0])))].sort((a,b)=>a-b);
- for(const b of document.querySelectorAll('.lim')){b.hidden=!L.length;b.style.setProperty('--cells',M.length);b.replaceChildren(...L.map(l=>{const p=el('p'),n=el('span','',[AGENT[l.service],l.account,l.group].filter(Boolean).join(' · ')),old=l.place?clock(l.at,'limit_seen_today','limit_seen',{place:l.place}):D.now-l.at>900?clock(l.at,'limit_at_today','limit_at'):'';
-  if(old)n.append(el('small','',old));p.append(n,...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(...w):el('span')}));return p}))}}
+let folded=!HOST&&localStorage.limits=='0';
+function who(l){const n=el('span','who',[AGENT[l.service],l.account,l.group].filter(Boolean).join(' · ')),old=l.place?clock(l.at,'limit_seen_today','limit_seen',{place:l.place}):D.now-l.at>900?clock(l.at,'limit_at_today','limit_at'):'';n.style.setProperty('--of',`var(--${l.service})`);if(old)n.append(el('small','',old));return n}
+function limit(){const L=D.limits||[],M=[...new Set(L.flatMap(l=>l.windows.map(w=>w[0])))].sort((a,b)=>a-b),b=$('#lnow');
+ b.hidden=!L.length||folded;b.style.setProperty('--row',`max-content repeat(${M.length||1},minmax(0,1fr))`);b.replaceChildren(...L.map(l=>{const p=el('p');p.append(who(l),...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(w):el('span')}));return p}));
+ $('#lf').hidden=!L.length;$('#lf').setAttribute('aria-expanded',!folded);
+ $('#low').textContent=folded?L.filter(l=>l.windows.some(([,used,to])=>!(to&&to<D.now)&&Math.round(100-used)<10)).map(l=>tr('limit_low',{name:[AGENT[l.service],l.account,l.group].filter(Boolean).join(' · ')})).join(', '):'';
+ $('#lnote').textContent=tr(L.length?'limits_note':'limits_none');$('#leach').replaceChildren(...L.map(l=>{const d=el('div');d.append(who(l),...l.windows.map(w=>gauge(w,true)));return d}))}
 // The bar is what is left, the mark is how much of the time is left: a bar shorter than that is spent faster than evenly.
-function gauge(m,used,to){const s=el('span','cell');s.append(el('span','',m==10080?tr('week'):m%1440?tr('hours',{n:Math.round(m/60)}):tr('days',{n:m/1440})));
- if(to&&to<D.now){s.append(el('span','',tr('limit_renewed')));return s}
- const left=Math.min(100,Math.max(0,Math.round(100-used))),time=to?Math.min(100,Math.max(0,Math.round((to-D.now)/m/.6))):null,fast=time!=null&&left<time,bar=el('span','bar'+(left<10?' bad':fast?' fast':'')),fill=el('i'),said=[tr('limit_left',{n:left})];
+function gauge([m,used,to],wide){const s=el(wide?'div':'span',wide?'':'cell'),name=wide&&m==300?tr('five_hours'):m==10080?tr(wide?'week_full':'week'):m%1440?tr('hours',{n:Math.round(m/60)}):tr('days',{n:m/1440}),h=wide?el('span','top'):s;h.append(el('span','',name));if(wide)s.append(h);
+ if(to&&to<D.now){h.append(el('span','',tr('limit_renewed')));return s}
+ const left=Math.min(100,Math.max(0,Math.round(100-used))),time=to?Math.min(100,Math.max(0,Math.round((to-D.now)/m/.6))):null,fast=time!=null&&left<time,bar=el('span','bar'+(left<10?' bad':fast?' fast':'')),fill=el('i'),said=[tr('limit_left',{n:left})],number=el('b',left<10?'bad':'',left+' %');let when='';
  fill.style.width=left+'%';bar.append(fill);
  if(time!=null){const mark=el('u'),d=new Date(to*1e3),same=d.toDateString()==new Date(D.now*1e3).toDateString();mark.style.left=time+'%';bar.append(mark);said.push(tr('limit_renews',{when:clock(to,'today_at','day_at')}),tr('limit_time',{n:time}),tr(fast?'limit_fast':'limit_even'));
-  s.append(bar,el('b',left<10?'bad':'',left+' %'),el('span','',(same?'':d.toLocaleDateString(LOC,m>10080?{day:'numeric',month:'short'}:{weekday:'short'})+' ')+d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'})))}
- else s.append(bar,el('b',left<10?'bad':'',left+' %'),el('span'));
- s.title=said.join('\n');return s}
+  when=(same?'':d.toLocaleDateString(LOC,m>10080?{day:'numeric',month:'short'}:{weekday:'short'})+' ')+d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'})}
+ if(wide){h.append(number);s.append(bar,...said.slice(1).map(x=>el('p','note',x)))}else{s.append(bar,number,el('span','',when));s.title=said.join('\n')}
+ return s}
 function card(c){const b=el('button','card');b.onclick=()=>open(c);
  const h=el('span','top');h.append(el('strong','',c.project));if(c.agent=='codex')h.append(el('span','acc cx','Codex'));else if(c.account)h.append(el('span','acc a'+(order().indexOf(c.account)%3+1),c.account));b.append(h,el('span','',c.title));
  if(c.col=='ask'&&c.q?.length){b.append(el('span','say',c.q.at(-1)));if(c.q.length>1)b.append(el('span','note',tr('more_questions',{n:c.q.length-1})))}
@@ -195,6 +204,7 @@ $('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
 for(const i of ['#per','#cp','#ca','#cg','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};$('#fg').onchange=e=>{fg=e.target.value;draw()};
 async function load(){let told=true;try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready){told=false;return}D=d;const k=JSON.stringify([d.cards,d.skills,d.limits]);if(k!=seen||Date.now()-drawn>60000){if($('#board').contains(document.activeElement)&&document.activeElement!=$('#board')&&k==seen)return;seen=k;drawn=Date.now();draw()}}catch{$('#lost').hidden=false}finally{if(told)HOST?.postMessage('drawn')}}
 let drawn=0;
+$('#lf').onclick=()=>{folded=!folded;if(HOST)HOST.postMessage(folded?'fold':'unfold');else localStorage.limits=folded?'0':'1';limit()};
 function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='costs')costs()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 const theme=d=>{document.documentElement.dataset.theme=d?'dark':'light';$('#theme').textContent=tr(d?'light':'dark')};
@@ -202,6 +212,6 @@ const given=['light','dark'].includes(ASKED.get('theme'))&&ASKED.get('theme');
 theme(given?given=='dark':localStorage.theme?localStorage.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches);
 $('#theme').hidden=APP||!!given;
 $('#theme').onclick=()=>{const d=document.documentElement.dataset.theme!='dark';localStorage.theme=d?'dark':'light';theme(d)};
-tab(['now','day','costs','skills'].includes(location.hash.slice(2))?location.hash.slice(2):'now');load();setInterval(load,5000);
+tab(['now','limits','day','costs','skills'].includes(location.hash.slice(2))?location.hash.slice(2):'now');load();setInterval(load,5000);
 </script>
 </body></html>

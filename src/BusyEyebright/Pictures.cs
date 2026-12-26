@@ -54,6 +54,12 @@ internal static class Pictures
         {
             app.Pretend(works);
             await Paged("board");
+            await board.Page.Run("tab('limits')");
+            await Paged("board-limits");
+            await board.Page.Run("tab('now')");
+            await board.Page.Run("document.querySelector('#lf').click()");
+            await Paged("board-folded");
+            await board.Page.Run("document.querySelector('#lf').click()");
             (board.Width, board.Height) = (board.MinWidth, board.MinHeight);
             await Paged("board-narrow");
             (board.Width, board.Height) = (1240, 820);

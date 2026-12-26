@@ -14,7 +14,7 @@ namespace BusyEyebright;
 /// <summary>The page of the board. Only the address of the board opens here; the rest goes to the browser, and only after a click.</summary>
 internal sealed class PageView : Border
 {
-    private const string Drawn = "\"drawn\""; // The only word of the page to the window: its cards are there.
+    private const string Drawn = "\"drawn\"", Fold = "\"fold\"", Unfold = "\"unfold\""; // All that the page can tell: its cards are there, the limits are folded or not.
     private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
     private CoreWebView2? core;
@@ -55,6 +55,10 @@ internal sealed class PageView : Border
     /// <summary>Opens a link outside the window; the tests put their own here.</summary>
     internal Func<string, bool> Open { get; set; } = Links.Open;
 
+    /// <summary>The page keeps nothing itself, so the window tells it whether the limits are folded, and hears when it changes.</summary>
+    internal Func<bool> Folded { get; set; } = () => false;
+
+    internal event Action<bool>? Folding;
     internal event Action? Changed;
     internal event Action<Exception>? Failed;
 
@@ -186,7 +190,7 @@ internal sealed class PageView : Border
         Place();
         Watch();
         Changed?.Invoke();
-        try { await core!.ExecuteScriptAsync($"appear({(fresh && Animations.Allowed ? (int)(Timings.Get("load-fade").Seconds * 1000) : 0)})"); }
+        try { await core!.ExecuteScriptAsync($"appear({(fresh && Animations.Allowed ? (int)(Timings.Get("load-fade").Seconds * 1000) : 0)},{(Folded() ? "true" : "false")})"); }
         catch (Exception error) when (error is COMException or InvalidOperationException) { }
     }
 
@@ -201,7 +205,7 @@ internal sealed class PageView : Border
         Paint();
         var settings = core.Settings;
         (settings.AreDevToolsEnabled, settings.IsStatusBarEnabled, settings.AreBrowserAcceleratorKeysEnabled) = (false, false, false);
-        (settings.AreHostObjectsAllowed, settings.IsWebMessageEnabled) = (false, true); // Only for the one word below.
+        (settings.AreHostObjectsAllowed, settings.IsWebMessageEnabled) = (false, true); // Only for the three words below.
         (settings.IsPasswordAutosaveEnabled, settings.IsGeneralAutofillEnabled, settings.IsReputationCheckingRequired) = (false, false, false); // The last one would ask Microsoft about the address.
         core.NavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
         core.FrameNavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
@@ -220,7 +224,11 @@ internal sealed class PageView : Border
                 if (e.MenuItems[i].Name is not ("copy" or "cut" or "paste" or "selectAll")) e.MenuItems.RemoveAt(i);
             e.Handled = e.MenuItems.Count == 0;
         };
-        core.WebMessageReceived += (_, e) => { if (e.WebMessageAsJson == Drawn) Told(e.Source); };
+        core.WebMessageReceived += (_, e) => { 
+            if (!Links.Inside(e.Source, going)) return;
+            if (e.WebMessageAsJson == Drawn) Told(e.Source);
+            else if (e.WebMessageAsJson is Fold or Unfold) Folding?.Invoke(e.WebMessageAsJson == Fold);
+        };
         core.NavigationCompleted += (_, e) =>
         {
             if (e.IsSuccess) return; // An empty page yet: it tells when its cards are there.

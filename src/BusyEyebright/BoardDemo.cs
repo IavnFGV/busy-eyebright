@@ -134,8 +134,8 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>What is left, as from the file of Limits Meter: one is almost used up, one is measured long ago.</summary>
     private static JsonArray Limits(double now)
     {
-        return new(One("codex", null, null, 40, 38, 9000, 21, 300000), One("claude", "home", null, 60, 94, 4000, 45, 200000),
-            One("claude", "work", null, 60, 30, 12000, 62, 420000), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
+        return new(One("codex", null, null, 40, 38, 9000, 21, 300000), One("claude", "anna", null, 60, 94, 4000, 45, 200000),
+            One("claude", "studio", null, 60, 30, 12000, 62, 420000), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
 
         JsonObject One(string service, string? account, string? group, double ago, int hours, double hoursEnd, int week, double weekEnd) => new()
         {
@@ -159,8 +159,8 @@ internal sealed class BoardDemo : IBoardRun
             ["cached"] = (long)(sum * 810_000), ["helpers"] = sum * .2, ["unpriced"] = new JsonArray(),
             ["points"] = new JsonArray([.. Enumerable.Range(0, 7).Select(day => (JsonNode)today.AddDays(day - 6).ToString("yyyy-MM-dd"))]),
             ["series"] = new JsonArray([.. names.Select((name, i) => (JsonNode)new JsonObject { ["name"] = name, ["color"] = i, ["values"] = new JsonArray([.. Enumerable.Range(0, 7).Select(day => (JsonNode)Cost(i, day))]) })]),
-            ["project"] = Rows([.. names.Select((name, i) => (name, totals[i] / sum))]), ["account"] = Rows(("work", .6), ("home", .4)), ["model"] = Rows(("claude-demo", .85), ("gpt-demo", .15)), ["agent"] = Rows(("claude", .85), ("codex", .15)),
-            ["chat"] = new JsonArray(), ["projects"] = Pairs(names), ["accounts"] = Pairs("home", "work"), ["agents"] = Pairs("claude", "codex"),
+            ["project"] = Rows([.. names.Select((name, i) => (name, totals[i] / sum))]), ["account"] = Rows(("studio", .6), ("anna", .4)), ["model"] = Rows(("claude-demo", .85), ("gpt-demo", .15)), ["agent"] = Rows(("claude", .85), ("codex", .15)),
+            ["chat"] = new JsonArray(), ["projects"] = Pairs(names), ["accounts"] = Pairs("anna", "studio"), ["agents"] = Pairs("claude", "codex"),
             ["prices"] = new JsonObject
             {
                 ["checked"] = today.ToString("yyyy-MM-dd"), ["changes"] = new JsonArray(),

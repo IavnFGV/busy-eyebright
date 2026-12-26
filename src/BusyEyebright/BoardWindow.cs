@@ -77,6 +77,8 @@ internal sealed class BoardWindow : Window
 
         page.Changed += Tell;
         page.Leave = Leave;
+        page.Folded = () => app.Settings.LimitsFolded;
+        page.Folding += folded => { app.Settings.LimitsFolded = folded; app.Settings.Save(); };
         page.Failed += error => app.Services.Log("page", error);
         app.Theme.Changed += ShowState;
         Speech.Changed += ShowState;
