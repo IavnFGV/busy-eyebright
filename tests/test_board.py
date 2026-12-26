@@ -297,6 +297,63 @@ class Case(unittest.TestCase):
         here = self.board.choices()[0]
         self.assertEqual(([p["project"] for p in here["projects"]], list(here["accounts"])), (["fresh"], ["anna@example.com"]))
 
+    # What is inside a chat.
+
+    def test_feed(self):
+        key, home = "0a1b2c3d-0000-4000-8000-000000000003", "D:\\projects\\garden"
+        tool = lambda name, **given: (5, "tool", {"name": name, "input": given})
+        self.chat(key, (9, "user", "Полей <b>помидоры</b>"), (9, "user", "<system-reminder>тайное</system-reminder>"), (8, "agent", "Сначала посмотрю."), tool("Read", file_path=home + "\\beds\\one.md"),
+                  tool("Edit", file_path="D:\\projects\\garden-wt\\x.md", new_string="секрет"), tool("Bash", command="ls\n-la", description="Look around"), tool("mcp__hose__open"),
+                  tool("AskUserQuestion", questions=[{"question": "Удобрить?", "options": [{"label": "Да"}, {"label": "Нет"}]}]), (4, "user", "[Request interrupted by user]"), (3, "error", "You've hit your limit"))
+        self.board.refresh()
+        told = self.board.feed(key)
+        self.assertEqual([(i["kind"], i["what"]) for i in told["items"]], [
+            ("me", "Полей <b>помидоры</b>"), ("say", "Сначала посмотрю."), ("did", ["read", "beds\\one.md"]), ("did", ["edit", "D:\\projects\\garden-wt\\x.md"]), ("did", ["run", "Look around"]),
+            ("did", ["other", "hose: open"]), ("ask", "Удобрить?\n– Да\n– Нет"), ("cut", ""), ("stop", "You've hit your limit")])
+        self.assertNotIn("секрет", json.dumps(told, ensure_ascii=False))
+        self.assertEqual((told["start"], told["older"]), (0, False))
+        # Then only what is new, and never half a line.
+        self.assertEqual(self.board.feed(key, after=told["end"])["items"], [])
+        self.chat(key, (1, "agent", "Полил."))
+        log = self.home / ".claude" / "projects" / "p" / f"{key}.jsonl"
+        whole = log.stat().st_size
+        with open(log, "ab") as out:
+            out.write(b'{"type":"assistant","timest')
+        new = self.board.feed(key, after=told["end"])
+        self.assertEqual(([i["what"] for i in new["items"]], new["end"]), (["Полил."], whole))
+        self.assertEqual(self.board.feed(key)["end"], whole)
+        # A log written anew is read from its end.
+        log.write_text("", encoding="utf-8")
+        self.chat(key, (1, "agent", "Заново."))
+        self.assertEqual([i["what"] for i in self.board.feed(key, after=whole)["items"]], ["Заново."])
+        for wrong in ("../../x", "0a1b2c3d-0000-4000-8000-00000000000f"):
+            self.assertRaises(texts.Refusal, self.board.feed, wrong)
+
+    def test_long_feed_in_pieces(self):
+        key = "0a1b2c3d-0000-4000-8000-000000000004"
+        self.chat(key, *((500 - i, "agent", f"{i} " + "слово " * (400 if i % 50 else 9000)) for i in range(300)))
+        self.board.refresh()
+        with unittest.mock.patch.object(board.feed, "PIECE", 30_000), unittest.mock.patch.object(board.feed, "MOST", 400_000):
+            told = self.board.feed(key)
+            seen, steps = told["items"], 0
+            self.assertTrue(len(seen) < 300 and told["older"])
+            while told["older"]:
+                told, steps = self.board.feed(key, before=told["start"]), steps + 1
+                seen = told["items"] + seen
+                self.assertLess(steps, 100)
+        self.assertEqual([int(i["what"].split()[0]) for i in seen], list(range(300)))
+        self.assertLessEqual(max(len(i["what"]) for i in seen), board.feed.LONG + 1)
+
+    def test_feed_of_codex(self):
+        done = lambda **item: (7, "event", {"type": "item_completed", "item": item})
+        key = self.codex(1, (9, "user", "Полей"), done(type="CommandExecution", command=["bash", "-lc", "ls beds"], aggregated_output="тайное"),
+                         done(type="FileChange", changes={"D:\\projects\\garden\\a.md": {"type": "add"}, "D:\\projects\\garden\\b.md": {"type": "update"}}), done(type="Reasoning"),
+                         (6, "item", {"type": "function_call", "name": "request_user_input", "arguments": json.dumps({"questions": [{"question": "Удобрить?"}]})}),
+                         (5, "end", "Полил."), (4, "error", {"message": "Лимит"}))
+        self.board.refresh()
+        self.assertEqual([(i["kind"], i["what"]) for i in self.board.feed(key)["items"]], [
+            ("me", "Полей"), ("did", ["run", "ls beds"]), ("did", ["write", "a.md"]), ("did", ["edit", "b.md"]), ("ask", "Удобрить?"), ("say", "Полил."), ("stop", "Лимит")])
+
     def test_account_folder_goes_with_the_chat(self):
         extra = self.home / ".claude-accounts" / "bob@example.com"
         extra.mkdir(parents=True)
@@ -599,6 +656,8 @@ class Case(unittest.TestCase):
         self.assertEqual([len(t) for t in started], [90000])
         self.assertEqual(json.loads(ask("/api/choices")[1])[0]["accounts"], ["anna@example.com"])
         self.assertEqual(ask("/api/choices", Origin="https://evil.example")[0], 403)
+        self.assertEqual(ask("/api/feed?session=x", Origin="https://evil.example")[0], 403)
+        self.assertEqual([ask("/api/feed?" + q)[0] for q in ("session=x", "", "session=x&after=y")], [400] * 3)
 
     @staticmethod
     def codex_id(n):

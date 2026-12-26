@@ -38,6 +38,7 @@ sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
 import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
+import feed  # noqa: E402
 import spending  # noqa: E402
 import starting  # noqa: E402
 import texts  # noqa: E402
@@ -1038,7 +1039,7 @@ class Board:
                     chat = Chat(session + ".jsonl")
                     chat.home = live["cwd"]
                     return place, chat, live, place.config(live["folder"])
-        if not place or not re.fullmatch(r"[0-9a-f-]{36}", session):
+        if not path or not place or not re.fullmatch(r"[0-9a-f-]{36}", session):
             raise texts.Refusal("board.no_chat")
         chat = self.chats[path]
         if chat.agent_name == "codex":
@@ -1046,6 +1047,18 @@ class Board:
             return place, chat, {"job": None} if place.codex_open(session) or chat.turn and time.time() - chat.last < SILENT else None, None
         live = place.live().get(session)
         return place, chat, live, self.config(place.name, self.names.get(chat.owner), live)
+
+    def feed(self, session, before=None, after=None):
+        """A piece of what is said and done in a chat."""
+        path = next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
+        if not path:
+            self.find(session)          # a chat without a word yet, or a refusal
+            return {"items": [], "start": 0, "end": 0, "older": False}
+        chat = self.chats[path]
+        try:
+            return feed.read(path, chat.agent_name, chat.home, before, after)
+        except OSError:
+            raise texts.Refusal("board.no_chat") from None
 
     def open(self, session):
         """Open the chat in a new terminal window. One that is open in a window stays there: two windows spoil its transcript."""
@@ -1138,6 +1151,12 @@ def handler(board, port):
                 self.send(200, texts.translate(data, lang))
             elif path == "/api/state":
                 self.send(200, texts.translate(board.state(), lang))
+            elif path == "/api/feed":
+                try:
+                    self.send(200, board.feed(query.get("session", ""), *(int(query[k]) if query.get(k) else None for k in ("before", "after"))))
+                except ValueError as error:
+                    known = isinstance(error, texts.Refusal)
+                    self.send(400, {"error": error.say(lang) if known else "wrong request", "code": error.key if known else None})
             elif path == "/api/choices":
                 self.send(200, texts.translate([{**c, "accounts": list(c["accounts"])} for c in board.choices()], lang))
             elif path == "/api/spending":
@@ -1200,7 +1219,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, starting.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):
