@@ -40,6 +40,7 @@ import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import feed  # noqa: E402
+import sending  # noqa: E402
 import showing  # noqa: E402
 import spending  # noqa: E402
 import starting  # noqa: E402
@@ -184,6 +185,8 @@ class Chat:
             self.owner = d.get("accountUuid") or self.owner
         if kind == "assistant":
             self.spend(d)
+        if kind == "attachment" and not d.get("isSidechain") and feed.between(d):
+            self.user = max(self.user, seconds(d["timestamp"]))
         if kind in ("user", "assistant") and not d.get("isSidechain"):
             at = seconds(d["timestamp"])
             self.last = max(self.last, at)
@@ -244,7 +247,8 @@ class Chat:
                 name, given = x.get("name"), x.get("input") or {}
                 self.tool = {"name": name}
                 if name == "AskUserQuestion":
-                    self.tool["q"] = [q.get("question") for q in given.get("questions") or []]
+                    asked = given.get("questions") or []
+                    self.tool.update(q=[q.get("question") for q in asked], many=len(asked) > 1 or any(q.get("multiSelect") for q in asked))
                 if name == "Skill":
                     self.skills[given.get("skill")] = "called"
                 else:
@@ -648,7 +652,7 @@ class Place:
                 try:
                     s = json.loads(file.read_text(encoding="utf-8"))
                     if self.alive(s["pid"]):
-                        found[s["sessionId"]] = {"status": s.get("status") or "idle", "name": s.get("name"), "folder": folder, "app": s.get("entrypoint"),
+                        found[s["sessionId"]] = {"status": s.get("status") or "idle", "waits": s.get("waitingFor"), "name": s.get("name"), "folder": folder, "app": s.get("entrypoint"),
                                                  "cwd": s.get("cwd"), "at": (s.get("startedAt") or 0) / 1000, "asked": (s.get("promptedAt") or 0) / 1000,
                                                  "job": s.get("jobId") if s.get("kind") == "bg" else None}
                 except (OSError, ValueError, KeyError):
@@ -852,8 +856,14 @@ class Board:
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.looks, self.over = folder / "board-seen.json", {}         # until when the person has seen the chats; chats in the background that are over
+        self.lines = folder / "board-order.json"        # working chats from top to bottom
+        try:
+            self.line = [str(key) for key in json.loads(self.lines.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            self.line = None
         self.lock, self.starting = threading.Lock(), threading.Lock()
         self.awake, self.program = stay_awake, asking.program
+        self.sender = sending.Sender(self, folder)
         self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
         try:
             looked = json.loads(self.looks.read_text(encoding="utf-8"))
@@ -1032,7 +1042,7 @@ class Board:
             key, codex, claude = chat.session, chat.agent_name == "codex", chat.agent_name == "claude"
             place = self.places.get(self.where[path])
             if claude:
-                live = self.lives.get(key)
+                live, held = self.lives.get(key), None
             else:
                 held = place and (place.codex_open(key) if codex else place.antigravity_open(key))
                 live = {"status": "open", "app": chat.app if codex else None} if held else None
@@ -1044,6 +1054,8 @@ class Board:
                     "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
                     "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": self.config(self.where[path], email, live) if claude else None,
                     "unseen": codex or not claude and held is None}
+            if place:
+                info["reply"] = self.sender.how(place, chat, live if claude else None, held)
             about[key] = info
             day = days.setdefault(info["project"], [])
             day += [s for s in chat.seg if s[1] > now - DAY]
@@ -1067,7 +1079,8 @@ class Board:
                 marks.setdefault(item["session"], []).append(item)
         for key, own in marks.items():
             lead = max(own, key=lambda m: (m["col"] != "ok", m["at"]))
-            cards.append(self.card({"session": key, "lost": True, "project": self.project_of(lead), "title": lead["title"], "place": lead.get("place"), "user": 0},
+            cards.append(self.card({"session": key, "lost": True, "project": self.project_of(lead), "title": lead["title"], "place": lead.get("place"), "user": 0,
+                                    "reply": {"how": "no", "why": texts.say("board.no_chat")}},
                                    None, [f"s:{key}:lost"], own, 0, "", now))
         for item in self.items.values():
             if not item.get("session") and not (item["col"] == "ok" and item["at"] < now - DAY):
@@ -1078,9 +1091,35 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
-        # A working chat says something every minute. It keeps its place until the person writes to it: cards must not jump under the hand.
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
+        cards = self.in_line(cards)
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+
+    def in_line(self, cards):
+        """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
+        works = {c.get("session") or c["id"]: c for c in cards if c["col"] == "now"}
+        known = [k for k in works if self.line is None] or [k for k in self.line or [] if k in works]
+        line = known + sorted((k for k in works if k not in known), key=lambda k: works[k].get("user") or 0)
+        if line != self.line:
+            self.keep_line(line)
+        return [works[k] for k in line] + [c for c in cards if c["col"] != "now"]
+
+    def keep_line(self, line):
+        self.line = line
+        self.store(self.lines, line)
+
+    def place_at(self, key, before):
+        """Move a working chat before another one, or to the end."""
+        with self.lock:
+            cards = self.data.get("cards", [])
+            line = [c.get("session") or c["id"] for c in cards if c["col"] == "now"]
+            if key not in line or before is not None and before not in line:
+                raise texts.Refusal("board.no_card")
+            if key != before:
+                line.remove(key)
+                line.insert(len(line) if before is None else line.index(before), key)
+                self.keep_line(line)
+                self.data = {**self.data, "cards": self.in_line(cards)}
 
     def project_of(self, item):
         return self.project(item["project"]) if item.get("project") is not None else item.get("shown") or texts.say("board.shared")
@@ -1124,13 +1163,17 @@ class Board:
 
     def keep_looked(self, looked):
         self.looked = looked
+        self.store(self.looks, looked)
+
+    @staticmethod
+    def store(file, what):
         try:
-            self.looks.parent.mkdir(parents=True, exist_ok=True)
-            new = self.looks.with_suffix(".tmp")
-            new.write_text(json.dumps(looked), encoding="utf-8")
-            os.replace(new, self.looks)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            new = file.with_suffix(".tmp")
+            new.write_text(json.dumps(what), encoding="utf-8")
+            os.replace(new, file)
         except OSError:
-            pass            # the signs live until the board ends
+            pass            # it lives until the board ends
 
     def newborn(self, now, held=()):
         """Chats in the background that have no words in a log: just started, opened without a task, or finished and known only to Claude itself.
@@ -1152,6 +1195,10 @@ class Board:
             info = {"session": key, "agent": "claude", "project": self.project(mark.folder(cwd)), "account": email and email.split("@")[0], "email": email,
                     "title": text and short(text, 70) or (live or {}).get("name") or texts.say("board.new_chat"), "model": None, "place": name, "cwd": cwd, "branch": None, "skills": [], "live": True,
                     "user": at, "spent": None, "job": (live or begun)["job"], "app": "cli", "config": place.config(folder)}
+            if live:
+                empty = Chat(key + ".jsonl")
+                empty.home = cwd
+                info["reply"] = self.sender.how(place, empty, live)
             told = place.job(live) if live and live["job"] else None
             if told:
                 info["user"] = max(at, live["asked"])
@@ -1178,7 +1225,8 @@ class Board:
                 email = next((place.owner(s) for s, f in place.settings() if f == live["folder"]), None)
                 info = {"session": key, "agent": "claude", "project": self.project(mark.folder(live["cwd"])), "account": email and email.split("@")[0], "email": email,
                         "title": live["name"] or short(told["task"], 70) or texts.say("board.untitled"), "model": None, "place": place.name, "cwd": live["cwd"], "branch": None, "skills": [],
-                        "live": False, "user": live["at"], "spent": None, "job": None, "app": "cli", "config": place.config(live["folder"]), "bare": True}
+                        "live": False, "user": live["at"], "spent": None, "job": None, "app": "cli", "config": place.config(live["folder"]), "bare": True,
+                        "reply": {"how": "no", "why": texts.say("board.no_log")}}
                 words = self.ended(told)
                 yield key, info, words if told["at"] > now - DAY else {**words, "col": None}, told["text"]
         self.over = over
@@ -1537,10 +1585,13 @@ def handler(board, port):
             self.end_headers()
             self.wfile.write(body)
 
+        def known(self):
+            origin = self.headers.get("Origin")
+            return self.headers.get("Host") in hosts and (not origin or origin.split("://")[-1] in hosts)
+
         def allowed(self):
             """Other sites must neither read the board nor press its buttons."""
-            origin = self.headers.get("Origin")
-            if self.headers.get("Host") in hosts and (not origin or origin.split("://")[-1] in hosts):
+            if self.known():
                 return True
             self.send(403, {"error": "forbidden"})
             return False
@@ -1580,7 +1631,44 @@ def handler(board, port):
             else:
                 self.send(404, {"error": "not found"})
 
+        def attach(self):
+            """A file for a chat, as it is. It goes to the disk piece by piece and gets a number; the page never hears where it lies."""
+            try:
+                left = size = max(0, int(self.headers.get("Content-Length") or 0))
+            except ValueError:
+                left = size = 0
+
+            def read(n):
+                nonlocal left
+                piece = self.rfile.read(min(n, left))
+                left = left - len(piece) if piece else 0
+                return piece
+
+            def rest():         # read before a refusal, as below, but not for ever
+                over = left - 2 * sending.FILE
+                while left > max(0, over):
+                    read(65536)
+            if not self.known():
+                rest()
+            if not self.allowed():
+                return
+            _, query, lang = self.asked()
+            try:
+                if self.headers.get("Content-Type") != "application/octet-stream":
+                    raise ValueError("wrong request")
+                told = {"ok": True, "file": board.sender.files.put(query.get("name", ""), read, size)}
+            except ValueError as error:
+                rest()
+                known = isinstance(error, texts.Refusal)
+                return self.send(400, {"ok": False, "error": error.say(lang) if known else str(error), "code": error.key if known else None})
+            except OSError as error:
+                rest()
+                return self.send(500, {"ok": False, "error": texts.say("board.not_kept", lang, error=error)})
+            self.send(200, told)
+
         def do_POST(self):
+            if self.path.partition("?")[0] == "/api/attach":
+                return self.attach()
             # Read before any refusal: Windows drops the answer when a connection closes with unread data.
             try:
                 size = max(0, int(self.headers.get("Content-Length") or 0))
@@ -1602,12 +1690,16 @@ def handler(board, port):
                 if path == "/api/move":
                     if not board.move(given["id"], given["col"]):
                         raise texts.Refusal("board.no_card")
+                elif path == "/api/place":
+                    board.place_at(str(given["id"]), None if given["before"] is None else str(given["before"]))
                 elif path == "/api/seen":
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
                     board.call(given["email"], given["name"])
                 elif path == "/api/start":
                     told = board.start(given)
+                elif path == "/api/reply":
+                    told = board.sender.reply(given)
                 elif path == "/api/quit":
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                 elif path == "/api/look":
@@ -1632,7 +1724,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):

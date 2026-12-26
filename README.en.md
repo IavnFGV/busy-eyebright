@@ -19,9 +19,10 @@ Starts chats of AI agents and watches over them: which one waits for your answer
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it, and the conversation opens beside the board.
 - **One chat is one card.** What the chat asks you to check, has postponed or has done is written inside it, and every note has its own "Done" button. The card of a finished chat stays for one more day, and with open notes until you close them.
 - **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
+- **In the "Working" column the cards keep their places.** A new chat comes to the bottom. You can move a card yourself: drag it, or right-click it.
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
-- Answer in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
+- Reply [right from the board](#inside-a-chat) or in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
 
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">

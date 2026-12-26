@@ -57,6 +57,9 @@ internal sealed partial class PageView : Border
     /// <summary>The page is being opened again, for example in another theme. The old one is seen until then.</summary>
     internal bool Loading { get; private set; }
 
+    /// <summary>For pictures and tests: without the video card. Its driver sometimes keeps a new browser waiting for half a minute, see issue #61.</summary>
+    internal static bool Plain { get; set; }
+
     /// <summary>For pictures and tests: why there is no page.</summary>
     internal string Trouble { get; private set; } = "";
 
@@ -139,6 +142,16 @@ internal sealed partial class PageView : Border
         return memory.ToArray();
     }
 
+    /// <summary>For pictures and tests: where the page stands.</summary>
+    internal async Task<string> Facts()
+    {
+        var told = $"making {making}, core {core != null}, awake {awake}, ready {ready}, loading {Loading}, late {Late}, unable {Unable}, wanted {wanted}, going {going}, opening {opening} {opened}, source {core?.Source}, trouble {Trouble}";
+        if (core == null) return told;
+        const string page = "[document.readyState,document.hidden,typeof D,document.querySelectorAll('.card').length,document.querySelectorAll('.card.on').length,document.querySelectorAll('.fl .it').length,document.querySelector('#lost')?.hidden,location.href,Math.round(performance.now()),performance.getEntriesByType('resource').map(x=>x.name.slice(-30)+' '+Math.round(x.startTime)+'+'+Math.round(x.duration)).join(',').slice(-900)].join(' | ')";
+        var asked = core.ExecuteScriptAsync(page);
+        return told + Environment.NewLine + (await Task.WhenAny(asked, Task.Delay(3000)) == asked ? await asked : "The page does not answer.");
+    }
+
     /// <summary>For pictures and tests.</summary>
     internal Task<string> Run(string script) => core!.ExecuteScriptAsync(script);
 
@@ -211,7 +224,7 @@ internal sealed partial class PageView : Border
 
     private async Task Make()
     {
-        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")));
+        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")), new() { AdditionalBrowserArguments = Plain ? "--disable-gpu" : "" });
         var environment = await shared;
         Child = view = new WebView2();
         Paint();

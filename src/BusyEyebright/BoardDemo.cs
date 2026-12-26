@@ -134,7 +134,7 @@ internal sealed class BoardDemo : IBoardRun
             card.Remove("cost");
             foreach (var (key, value) in new (string, JsonNode?)[]
             {
-                ("at", now - ago), ("user", now - ago - 600), ("spent", new JsonArray(cost, (long)(cost * 900_000))), ("session", (string)card["id"]!), ("place", "Windows"), ("live", (string)card["col"]! == "now"), ("reply", new JsonObject { ["how"] = (string)card["col"]! switch { "now" => "busy", "ask" => "wait", "stuck" => "limit", _ => "closed" } }),
+                ("at", now - ago), ("user", now - ago - 600), ("spent", new JsonArray(cost, (long)(cost * 900_000))), ("session", (string)card["id"]!), ("place", "Windows"), ("live", (string)card["col"]! == "now"), ("job", (string)card["col"]! == "now" && !codex ? "demo" : null), ("reply", new JsonObject { ["how"] = (string)card["col"]! switch { "now" => "busy", "ask" => "wait", "stuck" => "limit", _ => "closed" } }),
                 ("app", "cli"), ("model", codex ? "gpt-demo" : "claude-demo"), ("skills", new JsonArray()), ("cwd", @"C:\demo"), ("email", card["account"] == null ? null : (string)card["account"]! + "@example.com"),
             }) card[key] = value;
             var fresh = (bool?)card["fresh"] == true;
