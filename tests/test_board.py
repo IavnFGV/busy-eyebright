@@ -219,6 +219,44 @@ class Case(unittest.TestCase):
         self.board.refresh()
         self.assertAlmostEqual(self.board.report({"days": "0"})["dollars"], 36.0505)       # the log is gone, the history stays
 
+    def test_an_old_log_is_read_once(self):
+        self.chat("old", (8 * 1440, "user", "делай"), (8 * 1440 - 1, "agent", "Готово."))
+        with unittest.mock.patch.object(board.Chat, "line", autospec=True, side_effect=board.Chat.line) as read:
+            self.assertNotIn("old", self.cards())
+            first = read.call_count
+            self.assertGreater(first, 0)
+            self.board.refresh()
+            self.board.refresh()
+            self.assertEqual(read.call_count, first)
+            self.board.saved = 0
+            self.board.keep()
+            again = board.Board([board.Place("Windows" if board.WIN else "Linux", self.home)], self.home / "cache.json", self.home)
+            self.addCleanup(lambda: again.ledger.close())
+            again.refresh()
+            again.refresh()
+            self.assertEqual(read.call_count, first)
+            self.assertNotIn("Чат old", [c["title"] for c in again.data["cards"]])
+
+    def test_an_old_log_with_new_words_is_shown(self):
+        self.chat("old", (8 * 1440, "user", "делай"), (8 * 1440 - 1, "agent", "Готово."))
+        with unittest.mock.patch.object(board.Chat, "line", autospec=True, side_effect=board.Chat.line) as read:
+            self.assertNotIn("old", self.cards())
+            first = read.call_count
+            self.chat("old", (1, "user", "ещё"))
+            self.assertIn("old", self.cards())
+            self.assertEqual(read.call_count, first + 3)
+
+    def test_an_old_log_is_counted_once(self):
+        self.chat("old", (8 * 1440, "user", "делай"))
+        self.spend("old.jsonl", (8 * 1440, "r1", "claude-opus-5-6", 1_000_000, 0, 0, 0))
+        for _ in range(3):
+            self.board.refresh()
+        self.assertAlmostEqual(self.board.report({"days": "0"})["dollars"], 4)
+        self.spend("old.jsonl", (1, "r2", "claude-opus-5-6", 1_000_000, 0, 0, 0))
+        self.board.refresh()
+        self.board.refresh()
+        self.assertAlmostEqual(self.board.report({"days": "0"})["dollars"], 8)
+
     def test_prices_are_learned_from_the_page(self):
         spending = board.spending
         head = "text\n| Model | Base input tokens | 5m | 1h | Cache hits | Output tokens |\n| :- | :- | :- | :- | :- | :- |\n"
