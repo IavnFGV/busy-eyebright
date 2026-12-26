@@ -76,6 +76,8 @@ internal sealed class BoardWindow : Window
         Content = new DockPanel { Children = { header, note, new Grid { Children = { scroll, page } } } };
 
         page.Changed += Tell;
+        page.Changed += TellAway;
+        page.Asked += app.Ask;
         page.Leave = Leave;
         page.Folded = () => app.Settings.LimitsFolded;
         page.Folding += folded => { app.Settings.LimitsFolded = folded; app.Settings.Save(); };
@@ -95,6 +97,21 @@ internal sealed class BoardWindow : Window
     }
 
     internal PageView Page => page;
+
+    /// <summary>The page marks the chats that are in windows of their own.</summary>
+    internal void TellAway()
+    {
+        if (page.Ready && !page.Loading) _ = Told($"away([{string.Join(',', app.Away.Select(key => $"'{key}'"))}])");
+    }
+
+    /// <summary>A chat comes back from its window. The keys are checked by the page view: letters, digits and dashes.</summary>
+    internal void Back(string key) => _ = Told($"back('{key}')");
+
+    private async Task Told(string script)
+    {
+        try { await page.Run(script); }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or NullReferenceException) { }
+    }
 
     private void Place()
     {

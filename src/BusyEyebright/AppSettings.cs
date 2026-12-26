@@ -20,6 +20,9 @@ public sealed class AppSettings
     /// <summary>Left, top, width and height of that window when it is not over the whole screen.</summary>
     public double[]? BoardPlace { get; set; }
 
+    /// <summary>The same of the last window with chats.</summary>
+    public double[]? ChatPlace { get; set; }
+
     /// <summary>The limits over the board are folded away; they have a tab of their own.</summary>
     public bool LimitsFolded { get; set; }
 

@@ -24,7 +24,8 @@ def folder(cwd):
     """The project folder of a path: work trees (name-wt/branch) belong to their project."""
     parts = [p for p in str(cwd or "").replace("\\", "/").split("/") if p]
     low = [p.lower() for p in parts]
-    if "projects" not in low or ".claude" in low:
+    # ~/.claude/projects is where the logs lie; projects/x/.claude/worktrees/y is a separate copy of x.
+    if "projects" not in low or ".claude" in low[:low.index("projects")]:
         return ""
     rest = parts[low.index("projects") + 1:]
     if not rest:

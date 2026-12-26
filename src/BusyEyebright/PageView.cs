@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -12,13 +13,19 @@ using Microsoft.Web.WebView2.Wpf;
 namespace BusyEyebright;
 
 /// <summary>The page of the board. Only the address of the board opens here; the rest goes to the browser, and only after a click.</summary>
-internal sealed class PageView : Border
+internal sealed partial class PageView : Border
 {
-    private const string Drawn = "\"drawn\"", Fold = "\"fold\"", Unfold = "\"unfold\""; // All that the page can tell: its cards are there, the limits are folded or not.
+    /// <summary>What the page may ask about one chat: to move it between the board and a window.</summary>
+    [GeneratedRegex("^\"(detach|add|show|back|drop):([0-9a-z-]{5,36})\"$")]
+    private static partial Regex Request();
+    private static Task<CoreWebView2Environment>? shared; // One browser for all the windows.
+
+    private const string Drawn = "\"drawn\"", Fold = "\"fold\"", Unfold = "\"unfold\""; // All that the page can tell besides the requests about a chat: its cards are there, the limits are folded or not.
     private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
     private CoreWebView2? core;
     private Uri? wanted, going;
+    private ulong opening; // The last navigation that was let through.
     private bool making, awake, ready, leaving, stale;
 
     internal PageView()
@@ -58,6 +65,11 @@ internal sealed class PageView : Border
     /// <summary>The page keeps nothing itself, so the window tells it whether the limits are folded, and hears when it changes.</summary>
     internal Func<bool> Folded { get; set; } = () => false;
 
+    /// <summary>The end of the address at the first opening.</summary>
+    internal string Tab { get; set; } = "";
+
+    internal event Action<string, string>? Asked;
+    internal event Action<string>? Titled;
     internal event Action<bool>? Folding;
     internal event Action? Changed;
     internal event Action<Exception>? Failed;
@@ -105,7 +117,7 @@ internal sealed class PageView : Border
                 return;
             }
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-            if (!awake) await core.TrySuspendAsync();
+            if (!awake && core is { } still) await still.TrySuspendAsync(); // The window may have been closed meanwhile.
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { }
     }
@@ -150,10 +162,11 @@ internal sealed class PageView : Border
         }
         if (going == wanted) return;
         // The same board in another language or theme opens at the same tab.
-        var tab = going?.Authority == wanted.Authority && Uri.TryCreate(core.Source, UriKind.Absolute, out var now) ? now.Fragment : "";
+        var tab = going?.Authority == wanted.Authority && Uri.TryCreate(core.Source, UriKind.Absolute, out var now) ? now.Fragment : Tab;
         going = wanted;
         Loading = true;
         Watch();
+        opening = 0;
         core.Navigate(wanted + tab);
     }
 
@@ -196,7 +209,8 @@ internal sealed class PageView : Border
 
     private async Task Make()
     {
-        var environment = await CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")));
+        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")));
+        var environment = await shared;
         Child = view = new WebView2();
         Paint();
         Place();
@@ -205,9 +219,13 @@ internal sealed class PageView : Border
         Paint();
         var settings = core.Settings;
         (settings.AreDevToolsEnabled, settings.IsStatusBarEnabled, settings.AreBrowserAcceleratorKeysEnabled) = (false, false, false);
-        (settings.AreHostObjectsAllowed, settings.IsWebMessageEnabled) = (false, true); // Only for the three words below.
+        (settings.AreHostObjectsAllowed, settings.IsWebMessageEnabled) = (false, true); // Only for the few words below.
         (settings.IsPasswordAutosaveEnabled, settings.IsGeneralAutofillEnabled, settings.IsReputationCheckingRequired) = (false, false, false); // The last one would ask Microsoft about the address.
-        core.NavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
+        core.NavigationStarting += (_, e) =>
+        {
+            e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
+            if (!e.Cancel) opening = e.NavigationId;
+        };
         core.FrameNavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
         core.NewWindowRequested += (_, e) =>
         {
@@ -228,12 +246,14 @@ internal sealed class PageView : Border
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
             else if (e.WebMessageAsJson is Fold or Unfold) Folding?.Invoke(e.WebMessageAsJson == Fold);
+            else if (Request().Match(e.WebMessageAsJson) is { Success: true } asked) Dispatcher.BeginInvoke(() => Asked?.Invoke(asked.Groups[1].Value, asked.Groups[2].Value)); // Not from inside its own event: the window may close.
         };
+        core.DocumentTitleChanged += (_, _) => Titled?.Invoke(core?.DocumentTitle ?? "");
         core.NavigationCompleted += (_, e) =>
         {
+            if (e.NavigationId != opening) return; // A refused link, or a page that has given way to the next one, as when the theme and the language change together.
             if (e.IsSuccess) return; // An empty page yet: it tells when its cards are there.
             Trouble = e.WebErrorStatus.ToString();
-            if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled && !Loading) return; // A refused link leaves the page as it is.
             (Loading, ready) = (false, false);
             later.Start();
             Place();
@@ -242,7 +262,7 @@ internal sealed class PageView : Border
         };
         core.ProcessFailed += (_, e) => Dispatcher.BeginInvoke(() =>
         {
-            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Forget();
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) { shared = null; Forget(); }
             else if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return; // It restores the others itself.
             (ready, going, Loading) = (false, null, false);
             later.Start();

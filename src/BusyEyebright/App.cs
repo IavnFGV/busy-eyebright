@@ -15,6 +15,7 @@ internal sealed class App(bool demo, bool updated) : Application
     private TrayMenu? menu;
     private TrayHint? hint;
     private BoardWindow? window;
+    private readonly List<ChatWindow> chats = []; // The last one was used last.
     private SettingsWindow? settings;
     private bool closing, pretended;
 
@@ -154,6 +155,7 @@ internal sealed class App(bool demo, bool updated) : Application
         tray?.Update(Phrases.Tip(State));
         menu?.SetState(Phrases.State(State));
         window?.ShowState();
+        foreach (var each in chats) each.ShowState();
     }
 
     /// <summary>For pictures: the look, the services and a made-up state.</summary>
@@ -199,6 +201,7 @@ internal sealed class App(bool demo, bool updated) : Application
     internal void End()
     {
         closing = true;
+        foreach (var each in chats.ToArray()) each.Close();
         window?.CloseForGood();
         settings?.CloseForGood();
         menu?.CloseForGood();
@@ -255,6 +258,46 @@ internal sealed class App(bool demo, bool updated) : Application
         window.Open();
     }
 
+    /// <summary>The chats that are in windows of their own.</summary>
+    internal IEnumerable<string> Away => chats.SelectMany(each => each.Keys);
+
+    /// <summary>What a page asks about one chat.</summary>
+    internal void Ask(string what, string key)
+    {
+        if (closing) return;
+        var home = chats.Find(each => each.Keys.Contains(key));
+        if (what is "back" or "drop")
+        {
+            home?.Leave(key);
+            if (what == "back" && window is { } board)
+            {
+                ShowBoard();
+                board.Back(key);
+            }
+        }
+        else if (home != null) home.Come();
+        else if (what == "add" && chats.Count > 0) chats[^1].Take(key);
+        else if (what is "add" or "detach") MakeChat(key);
+        window?.TellAway();
+    }
+
+    private void MakeChat(string key)
+    {
+        var made = Dress(new ChatWindow(this, key, chats.Count));
+        chats.Add(made);
+        made.Activated += (_, _) => { if (chats.Remove(made)) chats.Add(made); };
+        made.Closed += (_, _) =>
+        {
+            chats.Remove(made);
+            if (!closing) window?.TellAway();
+        };
+        if (Still) (made.WindowStartupLocation, made.Left, made.Top, made.ShowActivated, made.ShowInTaskbar) = (WindowStartupLocation.Manual, window!.Left, 0, false, false);
+        made.Show();
+    }
+
+    /// <summary>For pictures and tests.</summary>
+    internal ChatWindow? LastChat => chats.LastOrDefault();
+
     /// <param name="from">The button that asks; null is the menu near the clock.</param>
     internal void ShowSettings(FrameworkElement? from, int? section = null)
     {
@@ -296,7 +339,8 @@ internal sealed class App(bool demo, bool updated) : Application
     {
         void Paint() => made.Icon = IconPicture.ForWindow(EyePainter.Icon(Theme.Flower, () => BusyGarden.Motion.EyePose.Calm));
         Paint();
-        Theme.IconChanged += Paint; // The windows live as long as the program.
+        Theme.IconChanged += Paint;
+        made.Closed += (_, _) => Theme.IconChanged -= Paint;
         return made;
     }
 }

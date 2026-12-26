@@ -218,6 +218,21 @@ public sealed class BoardTests : IDisposable
         Assert.True(eyes.Window.At(now + 9).Open < 1);
     }
 
+    /// <summary>A window that is closed drops its requests, also those that nobody has taken yet.</summary>
+    [Fact]
+    public async Task MadeUpBoardOutlivesDroppedRequests()
+    {
+        using var demo = new BoardDemo(AppContext.BaseDirectory, () => false);
+        var address = (await demo.Address)!;
+        await Parallel.ForAsync(0, 400, async (_, stop) =>
+        {
+            using var dropped = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { LingerState = new(true, 0) };
+            await dropped.ConnectAsync(address.Host, address.Port, stop);
+        });
+        using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        Assert.Contains("demo-1", await client.GetStringAsync(new Uri(address, "/api/board")));
+    }
+
     [Fact]
     public async Task MadeUpBoardAnswersLikeTheRealOne()
     {

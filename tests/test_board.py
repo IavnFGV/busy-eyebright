@@ -737,8 +737,9 @@ class Case(unittest.TestCase):
         again = board.Board(self.board.fixed, self.board.cache, self.home)
         self.addCleanup(again.ledger.close)
         self.assertEqual([c.save() for c in again.chats.values()], [c.save() for c in self.board.chats.values()])
-        self.assertEqual([mark.folder(p) for p in ("D:\\projects\\live-call-wt\\daisy", "/home/a/projects/x/y", "C:\\Users\\a", "C:\\Users\\a\\.claude\\projects\\p")],
-                         ["live-call", "x", "", ""])
+        self.assertEqual([mark.folder(p) for p in ("D:\\projects\\live-call-wt\\daisy", "/home/a/projects/x/y", "C:\\Users\\a", "C:\\Users\\a\\.claude\\projects\\p",
+                                                   "D:\\projects\\garden\\.claude\\worktrees\\beds")],
+                         ["live-call", "x", "", "", "garden"])
 
     def test_only_this_computer_may_read_and_press(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))

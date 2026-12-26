@@ -48,7 +48,8 @@ internal sealed class BoardDemo : IBoardRun
                 var client = await listener.AcceptTcpClientAsync();
                 _ = Task.Run(() => Serve(client));
             }
-            catch (Exception error) when (error is SocketException or ObjectDisposedException or InvalidOperationException) { return; }
+            catch (SocketException) { } // The page was closed before its request was taken: the others are still waiting.
+            catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { return; }
     }
 
     private async Task Serve(TcpClient client)

@@ -117,6 +117,7 @@ public sealed class Tests
         var board = new Uri("http://127.0.0.1:9000/");
         Assert.Equal("http://127.0.0.1:9000/?app=1&lang=ru&theme=dark", Links.Page(board, true, true).AbsoluteUri);
         Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light", Links.Page(board, false, false).AbsoluteUri);
+        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light&chats=1", Links.Chats(board, false, false).AbsoluteUri);
     }
 
     /// <summary>Every key of the code is in both dictionaries, and nothing there is left over.</summary>
@@ -177,7 +178,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 4 * (8 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 4 * (9 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)
@@ -249,6 +250,18 @@ public sealed class Tests
         Assert.Equal("true", await board.Page.Run(cards));
         demo.Slow = default;
 
+        // The theme and the language change together: the page is opened once, not again after a while.
+        foreach (var (theme, language) in new[] { (ThemeChoice.Dark, LanguageChoice.Russian), (ThemeChoice.Light, LanguageChoice.English) })
+        {
+            app.Theme.Choose(theme);
+            await Task.Delay(30); // The first page is on its way.
+            Speech.Choose(language);
+            await Until(() => board.Page is { Ready: true, Loading: false });
+            await board.Page.Run("window.mine='yes'");
+            await Task.Delay(2500);
+            Assert.Equal("\"yes\"", await board.Page.Run("window.mine"));
+        }
+
         // The limits are folded with a button, and the next page knows it.
         const string seen = "!document.querySelector('#lnow').hidden";
         Assert.Equal("true", await board.Page.Run(seen));
@@ -262,6 +275,30 @@ public sealed class Tests
         Assert.Equal("false", await board.Page.Run(seen));
         await board.Page.Run("document.querySelector('#lf').click()");
         await Until(() => !app.Settings.LimitsFolded);
+
+        // A chat goes to a window of its own and back. Nothing but the few known words is heard.
+        foreach (var wrong in new[] { "detach:../../etc", "detach:demo-1')//", "detach:", "open:demo-1", "DETACH:demo-1" }) await board.Page.Run($"HOST.postMessage(\"{wrong}\")");
+        await board.Page.Run("tell('detach','demo-1')");
+        await Until(() => app.LastChat?.Page.Ready == true);
+        var chat = app.LastChat!;
+        Assert.Equal(["demo-1"], app.Away);
+        await board.Page.Run("tell('detach','demo-1')"); // It is there already.
+        await board.Page.Run("tell('add','demo-2')");
+        await Until(() => app.Away.Count() == 2);
+        Assert.Same(chat, app.LastChat);
+        Assert.Equal(["demo-1", "demo-2"], chat.Keys);
+        chat.Page.Stop(); // The new page takes both from its address.
+        chat.ShowState();
+        await Until(() => chat.Page.Ready);
+        Assert.Equal("2", await chat.Page.Run("document.querySelectorAll('#chats>.chat .fh h2').length"));
+        await chat.Page.Run("leave('drop','demo-1')");
+        await Until(() => app.Away.Count() == 1);
+        await chat.Page.Run("leave('back','demo-2')");
+        await Until(() => app.LastChat == null);
+        for (var i = 0; i < 100 && await board.Page.Run("beside.cur?.id") != "\"demo-2\""; i++) await Task.Delay(50);
+        Assert.Equal("\"demo-2\"", await board.Page.Run("beside.cur?.id"));
+        await board.Page.Run("tell('detach','demo-1')"); // It is still open at the exit.
+        await Until(() => app.LastChat?.Page.Ready == true);
 
         // The usual settings come back, and what is not a choice stays.
         settings.Section = 1;
