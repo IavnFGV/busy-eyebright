@@ -667,11 +667,24 @@ class Place:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
+    def over(self, since, held):
+        """Chats in the background that Claude still keeps, by their sessions: the lately changed ones and those whose folder is in held."""
+        found = {}
+        for _, folder in self.settings():
+            for file in (folder / "jobs").glob("*/state.json"):
+                try:
+                    if file.parent.name in held or file.stat().st_mtime >= since:
+                        state = json.loads(file.read_text(encoding="utf-8"))
+                        found[state["sessionId"]] = {"folder": folder, "job": file.parent.name, "cwd": state.get("cwd"), "name": state.get("name"), "at": seconds(state["createdAt"])}
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    continue
+        return found
+
     def written(self, session, folder):
         """Whether the chat has a transcript, however old."""
         return any((folder / "projects").glob(f"*/{session}.jsonl"))
 
-    def transcripts(self, since):
+    def transcripts(self, since, held=()):
         seen = {}
         for _, folder in self.settings():
             for file in (folder / "projects").glob("*/*.jsonl"):
@@ -679,7 +692,7 @@ class Place:
                     at = file.stat().st_mtime
                 except OSError:
                     continue
-                if at >= since:
+                if at >= since or file.stem in held:
                     seen.setdefault(file.stem, (at, str(file)))
         found = []
         for _, path in sorted(seen.values(), reverse=True):
@@ -838,9 +851,15 @@ class Board:
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
+        self.looks, self.over = folder / "board-seen.json", {}         # until when the person has seen the chats; chats in the background that are over
         self.lock, self.starting = threading.Lock(), threading.Lock()
         self.awake, self.program = stay_awake, asking.program
         self.made, self.begun = {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet
+        try:
+            looked = json.loads(self.looks.read_text(encoding="utf-8"))
+            self.looked = {"from": float(looked["from"]), "chats": {str(k): float(at) for k, at in looked["chats"].items()}}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.keep_looked({"from": time.time(), "chats": {}})        # the first start: nothing old is new
         try:
             saved = json.loads(self.cache.read_text(encoding="utf-8"))
             if saved.get("format") == FORMAT and not self.ledger.new:
@@ -857,7 +876,7 @@ class Board:
         self.items = {}
         self.sources = {}
         self.places = {place.name: place for place in places}
-        fresh = set()
+        fresh, held = set(), set()          # held: chats with open marks, their logs are read however old
         for index, place in enumerate(places):
             try:
                 self.names.update(place.accounts())
@@ -866,8 +885,9 @@ class Board:
                 for key, item in mark.read(source).items():
                     self.items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
                     self.sources[key] = source
-                claude = place.transcripts(now - KEEP)
-                known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "claude" and c.last >= now - KEEP}
+                held |= {i["session"] for i in self.items.values() if i.get("session") and i["col"] != "ok"}
+                claude = place.transcripts(now - KEEP, held)
+                known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "claude" and (c.last >= now - KEEP or c.main in held)}
                 for path in place.missing(known - set(claude)):         # the person has deleted the chat
                     del self.chats[path], self.where[path]
                 for path in [*claude, *self.codex(place, now), *self.antigravity(place, now)]:
@@ -880,12 +900,12 @@ class Board:
             except OSError:
                 continue        # a Linux may stop at any moment
         # A log changed lately may hold only old words. It is remembered all the same, or it would be read from its beginning every time.
-        for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP]:
+        for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP and c.main not in held]:
             del self.chats[path], self.where[path]
         self.count(self.chats)
         with self.lock:
             self.data = self.build(now)
-        if any(card["col"] == "now" for card in self.data["cards"]):
+        if any(card.get("works") for card in self.data["cards"]):
             self.awake()
         self.keep()
 
@@ -1001,10 +1021,13 @@ class Board:
 
     def build(self, now):
         cards, days, skills = [], {}, []
-        about = {}
+        about, marks = {}, {}
+        for item in self.items.values():
+            if item.get("session") and not item["id"].startswith("s:"):
+                marks.setdefault(item["session"], []).append(item)
         spent = self.ledger.of_chats({c.main for c in self.chats.values()})
         for path, chat in self.chats.items():
-            if chat.helper or chat.last < now - KEEP:
+            if chat.helper or chat.last < now - KEEP and not any(m["col"] != "ok" for m in marks.get(chat.session, [])):
                 continue
             key, codex, claude = chat.session, chat.agent_name == "codex", chat.agent_name == "claude"
             place = self.places.get(self.where[path])
@@ -1028,32 +1051,30 @@ class Board:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
             found = codex_state(chat, now) if codex else antigravity_state(chat, held, now) if not claude else state(chat, live and live["status"], now)
-            if not found:
-                continue
-            column, words = found
-            own = [i for i in self.items.values() if i.get("session") == key and i.get("at", 0) >= chat.user and not i["id"].startswith("s:")]
-            if column in ("ask", "ok") and own:
-                continue        # the chat has said it better itself
-            card = {"id": f"s:{key}:{(chat.reply or {}).get('id') if column in ('ask', 'ok') else int(chat.user)}", "col": column, **info, **words}
-            if card["id"] not in self.items:
-                cards.append(card)
-        for key, info, words in self.newborn(now):
+            reply, text = (chat.reply or {}), (chat.reply or {}).get("text") or ""
+            ids = [f"s:{key}:{reply.get('id')}", f"s:{key}:{int(chat.user)}"]
+            if found:
+                ids = ids[:1] if found[0] in ("ask", "ok") else ids[1:]
+            said = max(reply.get("at", 0), chat.last if found and found[0] == "ask" else 0)
+            cards.append(self.card(info, found, ids, marks.pop(key, []), said, text, now))
+        for key, info, words, text in self.newborn(now, {k for k, own in marks.items() if any(m["col"] != "ok" for m in own)}):
             about[key] = info
-            card = {"id": f"s:{key}:{words.pop('id', 'new')}", **info, **words}
-            own = [i for i in self.items.values() if i.get("session") == key and i.get("at", 0) >= info["user"] and not i["id"].startswith("s:")]
-            if card["id"] not in self.items and not (own and card["col"] in ("ask", "ok")):
-                cards.append(card)
+            ids, column = [f"s:{key}:{words.pop('id', 'new')}"], words.pop("col")
+            cards.append(self.card(info, (column, words) if column else None, ids, marks.pop(key, []), words["at"] if text else 0, text, now))
+        # What is left has no chat: it is deleted, or it was never seen from here.
         for item in self.items.values():
-            info = about.get(item.get("session"), {})
-            card = {**{k: v for k, v in info.items() if k != "title"}, **{k: v for k, v in item.items() if k != "project" and not (k == "place" and info)},
-                    "project": self.project(item["project"]) if item.get("project") is not None else item.get("shown") or info.get("project") or texts.say("board.shared")}
-            if card.get("col") == "ask" and info.get("user", 0) > item.get("at", 0):
-                continue        # answered in the same chat
-            if card.get("col") == "ok" and item.get("at", 0) < now - DAY:
-                continue
-            cards.append(card)
+            if item["id"].startswith("s:") and item.get("session") and item["session"] not in about:
+                marks.setdefault(item["session"], []).append(item)
+        for key, own in marks.items():
+            lead = max(own, key=lambda m: (m["col"] != "ok", m["at"]))
+            cards.append(self.card({"session": key, "lost": True, "project": self.project_of(lead), "title": lead["title"], "place": lead.get("place"), "user": 0},
+                                   None, [f"s:{key}:lost"], own, 0, "", now))
+        for item in self.items.values():
+            if not item.get("session") and not (item["col"] == "ok" and item["at"] < now - DAY):
+                cards.append({**item, "project": self.project_of(item), "notes": []})
+        cards = [card for card in cards if card]
         for card in cards:
-            if card["col"] in ("ask", "stuck") and card["id"].startswith("s:"):
+            if card["col"] in ("ask", "stuck") and card["id"].startswith("s:") and not any(n["col"] == "ask" for n in card["notes"]):
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
@@ -1061,8 +1082,59 @@ class Board:
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
-    def newborn(self, now):
-        """Chats in the background that have no words in a log yet: just started, or opened without a task."""
+    def project_of(self, item):
+        return self.project(item["project"]) if item.get("project") is not None else item.get("shown") or texts.say("board.shared")
+
+    def card(self, info, found, ids, marks, said, text, now):
+        """The one card of a chat, with all its marks inside; None when there is nothing to show.
+        found: what state() says; ids: the cards the person may have moved by hand; said: when the agent spoke last; text: its last words."""
+        column, words = found or (None, {})
+        if column == "ask" and any(m["at"] >= info["user"] for m in marks) and words.get("q") == questions(text):
+            # The question is only a guess from the last words, and the chat has said it better itself.
+            column, words = ("ok" if words["at"] > now - DAY else None), {"note": short(re.split(r"\n\s*\n", text)[0]), "at": words["at"]}
+        moved = column != "now" and next((self.items[i] for i in ids if i in self.items), None)
+        if moved:
+            column = None if moved["col"] == "ok" and moved["at"] < now - DAY else moved["col"]
+            words = {**{k: moved[k] for k in ("q", "note", "why") if moved.get(k)}, **words, "at": moved["at"]}
+        notes = [{k: m[k] for k in ("id", "col", "title", "note", "why", "advice", "link", "q", "at") if m.get(k)} for m in sorted(marks, key=lambda m: -m["at"])
+                 if not (m["col"] == "ask" and info["user"] > m["at"] or m["col"] == "ok" and m["at"] < now - DAY)]      # answered in the chat, or done long ago
+        has = {n["col"] for n in notes} | {column}
+        shown = "ask" if "ask" in has else column if column in ("now", "stuck") else next((c for c in ("hand", "later", "ok") if c in has), None)
+        if not shown:
+            return None
+        asks = [n for n in notes if n["col"] == "ask"]
+        seen = max(self.looked["from"], self.looked["chats"].get(info["session"], 0), info["user"])
+        card = {"id": ids[0], **info, **words, "col": shown, "notes": notes, "works": column == "now", "seen": seen, "fresh": said > seen,
+                "at": max([n["at"] for n in notes if n["col"] == shown] + ([words["at"]] if column == shown else []))}
+        if asks:
+            card["q"] = [q for n in reversed(asks) for q in n.get("q") or [n["title"]]] + ((words.get("q") or []) if column == "ask" else [])
+        if shown == "ask" and column == "stuck":
+            card["trouble"] = words.get("note")
+        return card
+
+    def look_at(self, session):
+        """The person has the chat open: all its words so far are seen."""
+        with self.lock:
+            if not any(c.get("session") == session for c in self.data.get("cards", [])):
+                raise texts.Refusal("board.no_chat")
+            now = time.time()
+            chats = {k: at for k, at in {**self.looked["chats"], session: now}.items() if at > now - 2 * KEEP}
+            self.keep_looked({**self.looked, "chats": chats})
+            self.data = {**self.data, "cards": [{**c, "seen": now, "fresh": False} if c.get("session") == session else c for c in self.data["cards"]]}
+
+    def keep_looked(self, looked):
+        self.looked = looked
+        try:
+            self.looks.parent.mkdir(parents=True, exist_ok=True)
+            new = self.looks.with_suffix(".tmp")
+            new.write_text(json.dumps(looked), encoding="utf-8")
+            os.replace(new, self.looks)
+        except OSError:
+            pass            # the signs live until the board ends
+
+    def newborn(self, now, held=()):
+        """Chats in the background that have no words in a log: just started, opened without a task, or finished and known only to Claude itself.
+        held: chats whose marks are still open. Gives the session, about the chat, the words for its card and what it said last."""
         written = {c.session for c in self.chats.values() if c.last}
         for key in [k for k, b in self.begun.items() if k in written or now - b["at"] > 60 and k not in self.lives]:
             del self.begun[key]
@@ -1084,17 +1156,37 @@ class Board:
             if told:
                 info["user"] = max(at, live["asked"])
                 if live["status"] == "waiting":
-                    yield key, info, {"col": "ask", "q": [texts.say("board.permission")], "at": told["at"]}
+                    yield key, info, {"col": "ask", "q": [texts.say("board.permission")], "at": told["at"]}, ""
                     continue
                 if told["done"] and live["status"] != "busy" and told["at"] >= info["user"]:
-                    q = questions(told["text"])
-                    yield key, info, {"id": int(told["at"]), **({"col": "ask", "q": q} if q else {"col": "ok", "note": told["note"]}), "at": told["at"]}
+                    yield key, info, self.ended(told), told["text"]
                     continue
                 if live["status"] == "busy" and told["note"]:
-                    yield key, info, {"col": "now", "note": told["note"], "at": told["at"]}
+                    yield key, info, {"col": "now", "note": told["note"], "at": told["at"]}, ""
                     continue
             busy = text or live and live["status"] == "busy"
-            yield key, info, {"col": "now", "note": texts.say("board.begins"), "at": at} if busy else {"col": "ask", "q": [texts.say("board.no_task")], "at": at}
+            yield key, info, {"col": "now", "note": texts.say("board.begins"), "at": at} if busy else {"col": "ask", "q": [texts.say("board.no_task")], "at": at}, ""
+        over = {}
+        for place in self.places.values():
+            for key, live in place.over(now - DAY, {k[:8] for k in held}).items():
+                if key in written or key in self.lives or key in self.begun or key in over or place.written(key, live["folder"]):
+                    continue
+                told = place.job(live)
+                if not told or not told["done"] or told["at"] < now - DAY and key not in held:
+                    continue
+                over[key] = place, live
+                email = next((place.owner(s) for s, f in place.settings() if f == live["folder"]), None)
+                info = {"session": key, "agent": "claude", "project": self.project(mark.folder(live["cwd"])), "account": email and email.split("@")[0], "email": email,
+                        "title": live["name"] or short(told["task"], 70) or texts.say("board.untitled"), "model": None, "place": place.name, "cwd": live["cwd"], "branch": None, "skills": [],
+                        "live": False, "user": live["at"], "spent": None, "job": None, "app": "cli", "config": place.config(live["folder"]), "bare": True}
+                words = self.ended(told)
+                yield key, info, words if told["at"] > now - DAY else {**words, "col": None}, told["text"]
+        self.over = over
+
+    @staticmethod
+    def ended(told):
+        q = questions(told["text"])
+        return {"id": int(told["at"]), **({"col": "ask", "q": q} if q else {"col": "ok", "note": told["note"]}), "at": told["at"]}
 
     def choices(self):
         """Where a chat may be started: projects the board has seen or the person has let Claude into, and accounts that are signed in."""
@@ -1263,12 +1355,13 @@ class Board:
         if place and self.asker.due(now):
             with self.lock:
                 cards = self.data.get("cards", [])
-            self.asker.refresh(place, busy=any(c["col"] == "now" for c in cards))
+            self.asker.refresh(place, busy=any(c.get("works") for c in cards))
 
     def state(self):
         with self.lock:
             data = self.data
-        waits = [{"id": c["id"], "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
+        # A new question in a chat that waits already is a new id: the eye must notice it.
+        waits = [{"id": next((n["id"] for n in c["notes"] if n["col"] == "ask" and n["at"] == c["at"]), c["id"]), "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
                  for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old")]
         return {"ready": data["ready"], "waits": waits}
 
@@ -1303,7 +1396,7 @@ class Board:
         """A piece of what is said and done in a chat."""
         path = next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
         if not path:
-            place, _, live, _ = self.find(session)          # a chat without a word yet, or a refusal
+            place, live = self.over.get(session) or self.find(session)[::2]         # a chat without a log, or a refusal
             told = place.job(live)
             stamp = int(told["at"] * 1000) if told else 0
             if not told or after == stamp:
@@ -1370,15 +1463,25 @@ class Board:
             raise texts.Refusal("board.not_stopped", error=short((done.stderr or done.stdout).decode("utf-8", "replace")))
 
     def move(self, key, column):
+        """Move one mark, or a chat with the marks that hold it in its column. What is postponed stays so until the person is done with it too."""
         with self.lock:
-            card = next((c for c in self.data.get("cards", []) if c["id"] == key), None)
-        if not card or column not in ("ask", "hand", "later", "ok"):
+            cards = self.data.get("cards", [])
+        card = next((c for c in cards if c["id"] == key), None)
+        if column not in ("ask", "hand", "later", "ok") or not card and not any(n["id"] == key for c in cards for n in c["notes"]):
             return False
-        event = {"id": key, "col": column, "at": time.time()}
-        if key not in self.items:
-            event.update({k: card[k] for k in ("title", "q", "note", "why", "session", "place") if card.get(k)}, shown=card["project"])
-        mark.write(self.sources.get(key, self.marks), event)
-        self.items = {**self.items, key: {**self.items.get(key, {}), **event}}
+        at, events = time.time(), []
+        if not card or not card.get("session"):
+            events.append({"id": key, "col": column, "at": at})
+        else:
+            held = {"ok": ("later",) if card["col"] == "later" else ("ask", "hand"), "later": ("ask", "hand")}.get(column, ())
+            events += [{"id": n["id"], "col": column, "at": at} for n in card["notes"] if n["col"] in held]
+            if card.get("lost"):        # there is no chat to ask, only its mark
+                events += [{"id": n["id"], "col": column, "at": at} for n in card["notes"][:1] if column == "ask"]
+            elif not card["works"]:     # a working chat says itself how it goes
+                events.append({"id": key, "col": column, "at": at, **{k: card[k] for k in ("title", "q", "note", "why", "session", "place") if card.get(k)}, "shown": card["project"]})
+        for event in events:
+            mark.write(self.sources.get(event["id"], self.marks), event)
+            self.items = {**self.items, event["id"]: {**self.items.get(event["id"], {}), **event}}
         with self.lock:
             self.data = self.build(time.time())
         return True
@@ -1473,6 +1576,8 @@ def handler(board, port):
                 if path == "/api/move":
                     if not board.move(given["id"], given["col"]):
                         raise texts.Refusal("board.no_card")
+                elif path == "/api/seen":
+                    board.look_at(str(given["session"]))
                 elif path == "/api/name":
                     board.call(given["email"], given["name"])
                 elif path == "/api/start":
