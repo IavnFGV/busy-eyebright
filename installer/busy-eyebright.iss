@@ -15,6 +15,9 @@ DisableDirPage=no
 DisableProgramGroupPage=yes
 DefaultGroupName={cm:Name}
 PrivilegesRequired=lowest
+; This guard passes to all that Setup starts: the new program and every chat begun from it would not open folders that are links,
+; and Claude would keep no log. Setup has no rights to protect here.
+RedirectionGuard=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0

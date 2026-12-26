@@ -9,6 +9,8 @@ internal static class Program
         if (demo) AppFolder.Path = AppFolder.Of("demo");
         if (arguments is ["--shot", var folder, ..]) return Pictures.Make(folder);
 
+        if (Freedom.Lacks && !arguments.Contains(Freedom.Again) && Freedom.Start([.. arguments, Freedom.Again])) return 0;
+
         // One program near the clock. A second start shows the window of the first.
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BusyEyebright.Show" + (demo ? ".Demo" : ""), out var first);
         if (!first) { show.Set(); return 0; }
