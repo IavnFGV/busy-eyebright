@@ -609,6 +609,25 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join(''),tags=n=>typeof n=='
             ledger.db.commit()
             ledger.close()
 
+    def test_sums_of_the_chats_leave_the_requests_alone(self):
+        """The board asks for them every few seconds: reading every request for it was gigabytes an hour."""
+        path = self.home / "sums.db"
+        prices = board.spending.Prices(self.home / "own.json")
+        board.spending.Ledger(path, prices).close()
+        db = sqlite3.connect(path)          # as the board before left it
+        db.executescript("DROP INDEX IF EXISTS spent_chat; CREATE INDEX IF NOT EXISTS spent_session ON spent(session);")
+        db.close()
+        ledger = board.spending.Ledger(path, prices)
+        self.addCleanup(ledger.close)
+        ledger.add([("r", "a", False, [self.now, "claude-opus-5-6", 1_000_000, 0, 0, 0, 0, False, "u1"])])
+        asked = []
+        ledger.db.set_trace_callback(asked.append)
+        self.assertEqual(ledger.of_chats(["a", "b"])["a"][1], 1_000_000)
+        ledger.db.set_trace_callback(None)
+        plan = " ".join(row[3] for row in ledger.db.execute("EXPLAIN QUERY PLAN " + asked[0]))
+        self.assertIn("COVERING INDEX", plan)
+        self.assertEqual(ledger.db.execute("SELECT name FROM sqlite_master WHERE name='spent_session'").fetchall(), [])
+
     def test_codex_opens_in_a_terminal(self):
         here = str(self.home)
         closed = self.codex(1, (9, "user", "a"), (8, "end", "Выпустить?"), cwd=here)
