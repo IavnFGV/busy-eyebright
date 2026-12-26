@@ -20,6 +20,7 @@
   "board.quiet": "Nobody is waiting",
   "board.read": "Got it",
   "board.reading": "Reading the logs of the chats",
+  "board.reading-more": "Usually they wait for you, now you wait for them. The first time it takes up to a couple of minutes.",
   "board.releases": "Open the releases page",
   "board.starting": "The board is starting",
   "board.starting-more": "It usually takes a few seconds.",

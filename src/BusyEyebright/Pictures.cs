@@ -73,6 +73,8 @@ internal static class Pictures
                 app.Pretend(new(stage));
                 await Shoot(board, "board-" + stage.ToString().ToLowerInvariant());
             }
+            app.Pretend(new(BoardStage.Works, address));
+            await Shoot(board, "board-reading");
             app.Pretend(works);
             await Sections("section");
             settings.Section = 1;

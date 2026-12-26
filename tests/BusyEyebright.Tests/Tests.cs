@@ -177,7 +177,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 4 * (4 + 4 + 5 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 4 * (4 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings)
@@ -215,6 +215,27 @@ public sealed class Tests
         Assert.False(stranger.Pending(), "The page has reached another address");
         stranger.Stop();
 
+        // Until the logs are read there is a flower and no word that nobody waits; a pressed button stays where it was and goes out.
+        var works = app.State;
+        app.Pretend(new(BoardStage.Works, works.Address));
+        await Pictures.Settle();
+        Assert.False(board.Page.Ready);
+        Assert.Contains("Reading the logs of the chats", Seen());
+        Assert.DoesNotContain("Nobody is waiting", Seen());
+        app.Pretend(new(BoardStage.Failed));
+        await Pictures.Settle();
+        var again = Parts<Button>(board).Single(button => button.IsVisible && button.Content as string == "Try now");
+        var place = again.TranslatePoint(default, board);
+        again.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        app.Pretend(new(BoardStage.Starting));
+        await Pictures.Settle();
+        Assert.Equal((true, false, "Try now"), (again.IsVisible, again.IsEnabled, again.Content));
+        Assert.Equal(place, again.TranslatePoint(default, board));
+        app.Pretend(new(BoardStage.Failed));
+        Assert.True(again.IsEnabled);
+        app.Pretend(works);
+        await Until(() => board.Page.Ready);
+
         // The usual settings come back, and what is not a choice stays.
         settings.Section = 1;
         (app.Settings.CheckUpdates, app.Settings.Pair, app.Settings.Theme, app.Settings.Animation, app.WithWindows, app.Settings.Adopted) = (false, "berry", "Dark", false, true, true);
@@ -240,6 +261,8 @@ public sealed class Tests
         Assert.Equal("Очанка", board.Title);
         app.End();
         Assert.Empty(app.Windows);
+
+        string[] Seen() => [.. Parts<TextBlock>(board).Where(block => block.IsVisible).Select(block => block.Text)];
 
         void Press(string name) => Parts<Button>(settings).Single(button => button.IsVisible && button.Content as string == name)
             .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
