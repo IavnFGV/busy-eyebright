@@ -1,4 +1,5 @@
-"""New chats of Claude Code from the board: `claude --bg` keeps them in a service of its own, so no window has to stay open.
+"""New chats from the board. Claude Code: `claude --bg` keeps them in a service of its own, so no window has to stay open.
+Codex and Antigravity begin in a window of their own and live as long as it does.
 
 The approach and the traps come from Mizar and CodeShellManager, see issue #25. Python 3.8+, no packages.
 """
@@ -11,6 +12,9 @@ import mark
 import texts
 
 LONGEST = 200_000       # letters of a task
+LINE = 30_000           # of a task that goes to a program as its argument: Windows takes 32767 for the whole line
+OTHERS = {"codex": "codex", "antigravity": "agy"}       # the agents that begin in a window, and their programs
+TASK = "EYEBRIGHT_TASK"
 STARTED = re.compile(r"backgrounded\W+([0-9a-f]{8})\b")
 COLORS = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -32,6 +36,33 @@ def trusted(settings):
         return [path for path, about in known.items() if isinstance(about, dict) and about.get("hasTrustDialogAccepted")]
     except (OSError, ValueError, AttributeError):
         return []
+
+
+def direct(name, find):
+    """How to run a program without cmd.exe, which would take & and % of a task for commands: npm installs Codex as a .cmd around a script. None when it is not here."""
+    path = find(name)
+    if not path:
+        return None
+    path = Path(path)
+    if path.suffix.lower() not in (".cmd", ".bat", ".ps1") and not path.with_name(path.name + ".cmd").is_file():
+        return [str(path)]
+    script, node = path.parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js", path.parent / "node.exe"
+    node = str(node) if node.is_file() else find("node")
+    return [node, str(script)] if name == "codex" and node and script.is_file() else None
+
+
+def task_arguments(agent, text):
+    """A task that begins with a dash stays a task."""
+    return [] if not text else ["--", text] if agent == "codex" else ["--prompt-interactive", text]
+
+
+def linux_script(agent):
+    """The task comes in a variable: on the way through wsl.exe a command line would be taken apart once more."""
+    program = OTHERS[agent]
+    alone = 'alone=; command codex --help 2>/dev/null | grep -q -e --no-daemon && alone=--no-daemon; ' if agent == "codex" else ""
+    run = 'command codex $alone' if agent == "codex" else f"command {program}"
+    first = " ".join(task_arguments(agent, '"$task"'))
+    return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi; exec bash'
 
 
 def arguments(copy):

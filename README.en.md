@@ -24,19 +24,19 @@ Starts chats of AI agents and watches over them: which one waits for your answer
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
 
 ### A new task
-The "New task" button above the board starts a Claude Code chat: choose a project and an account, write what should be done and press "Start". No terminal is needed.
+The "New task" button above the board starts a Claude Code, Codex or Antigravity chat: choose a project and who works, write what should be done and press "Start".
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">
-  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, an account with what is left of its limit, the text" width="792">
+  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, who works, an account with what is left of its limit, the text" width="792">
 </picture>
 
-- The chat works in the background, even when its window or Eyebright itself is closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
+- A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
 - The account with the most left of its limit is chosen for you.
-- When a chat already works in the project, Eyebright suggests a separate copy (a git worktree), so that they do not change the same files.
+- When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
 - The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
-- Codex and Antigravity chats cannot be started from here yet.
+- Codex and Antigravity chats open in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card. In a new folder the program first asks whether to trust it.
 
 ### Spending
 The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. The history stays when old logs are deleted.
@@ -68,7 +68,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program `claude`. The page of the board opens only on it.
+- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. The page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md), [OpenAI](https://developers.openai.com/api/docs/pricing.md) and [Google](https://ai.google.dev/gemini-api/docs/pricing) once a day, and the feedback server of the author when you press "Send".
 
 ## Why Eyebright

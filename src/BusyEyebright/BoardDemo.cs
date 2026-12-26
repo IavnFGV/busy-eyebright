@@ -135,7 +135,7 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>Where a new task may be started. Pressing the button starts nothing here.</summary>
     private JsonArray Choices() => new(new JsonObject
     {
-        ["place"] = "Windows", ["accounts"] = new JsonArray("anna@example.com", "studio@example.com"),
+        ["place"] = "Windows", ["accounts"] = new JsonArray("anna@example.com", "studio@example.com"), ["agents"] = new JsonArray("claude", "codex", "antigravity"),
         ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().Select(name => (JsonNode)new JsonObject { ["folder"] = @"C:\demo\" + (string)name!, ["project"] = (string)name!, ["git"] = true })]),
     });
 
