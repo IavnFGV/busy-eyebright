@@ -276,6 +276,19 @@ public sealed class Tests
         await board.Page.Run("document.querySelector('#lf').click()");
         await Until(() => !app.Settings.LimitsFolded);
 
+        // One chat is one card with its marks inside, also when an older board names it by a mark. What is new has a sign until the chat is opened.
+        const string signs = "[...document.querySelectorAll('.card')].filter(b=>b.querySelector('.pill')).map(b=>b.of.id).sort().join()";
+        Assert.Equal("\"demo-1,demo-6,demo-8\"", await board.Page.Run(signs));
+        Assert.Equal("9", await board.Page.Run("document.querySelectorAll('.card').length"));
+        Assert.Equal("2", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of.id=='demo-4').querySelectorAll('.nt').length"));
+        Assert.Equal("\"demo-6\"", await board.Page.Run("key(find('nt6aa'))"));
+        await board.Page.Run("show(find('nt6aa'))");
+        for (var i = 0; i < 100 && await board.Page.Run("document.querySelectorAll('#feed .newline').length") != "1"; i++) await Task.Delay(50);
+        Assert.Equal("true", await board.Page.Run("document.querySelector('#feed .newline').nextElementSibling.matches('.it')&&document.querySelector('#feed .fl').lastElementChild.matches('.outs')"));
+        Assert.Equal("[2,1]", await board.Page.Run("[document.querySelectorAll('#feed .nr').length,document.querySelectorAll('#feed .nr button').length]"));
+        Assert.Equal("\"demo-1,demo-8\"", await board.Page.Run(signs));
+        await board.Page.Run("hide()");
+
         // A chat goes to a window of its own and back. Nothing but the few known words is heard.
         foreach (var wrong in new[] { "detach:../../etc", "detach:demo-1')//", "detach:", "open:demo-1", "DETACH:demo-1" }) await board.Page.Run($"HOST.postMessage(\"{wrong}\")");
         await board.Page.Run("tell('detach','demo-1')");
