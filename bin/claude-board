@@ -856,10 +856,15 @@ class Board:
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.looks, self.over = folder / "board-seen.json", {}         # until when the person has seen the chats; chats in the background that are over
+        self.lines = folder / "board-order.json"        # working chats from top to bottom
+        try:
+            self.line = [str(key) for key in json.loads(self.lines.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            self.line = None
         self.lock, self.starting = threading.Lock(), threading.Lock()
         self.awake, self.program = stay_awake, asking.program
         self.sender = sending.Sender(self, folder)
-        self.made, self.begun = {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet
+        self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
         try:
             looked = json.loads(self.looks.read_text(encoding="utf-8"))
             self.looked = {"from": float(looked["from"]), "chats": {str(k): float(at) for k, at in looked["chats"].items()}}
@@ -1086,9 +1091,35 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
-        # A working chat says something every minute. It keeps its place until the person writes to it: cards must not jump under the hand.
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
+        cards = self.in_line(cards)
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+
+    def in_line(self, cards):
+        """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
+        works = {c.get("session") or c["id"]: c for c in cards if c["col"] == "now"}
+        known = [k for k in works if self.line is None] or [k for k in self.line or [] if k in works]
+        line = known + sorted((k for k in works if k not in known), key=lambda k: works[k].get("user") or 0)
+        if line != self.line:
+            self.keep_line(line)
+        return [works[k] for k in line] + [c for c in cards if c["col"] != "now"]
+
+    def keep_line(self, line):
+        self.line = line
+        self.store(self.lines, line)
+
+    def place_at(self, key, before):
+        """Move a working chat before another one, or to the end."""
+        with self.lock:
+            cards = self.data.get("cards", [])
+            line = [c.get("session") or c["id"] for c in cards if c["col"] == "now"]
+            if key not in line or before is not None and before not in line:
+                raise texts.Refusal("board.no_card")
+            if key != before:
+                line.remove(key)
+                line.insert(len(line) if before is None else line.index(before), key)
+                self.keep_line(line)
+                self.data = {**self.data, "cards": self.in_line(cards)}
 
     def project_of(self, item):
         return self.project(item["project"]) if item.get("project") is not None else item.get("shown") or texts.say("board.shared")
@@ -1132,13 +1163,17 @@ class Board:
 
     def keep_looked(self, looked):
         self.looked = looked
+        self.store(self.looks, looked)
+
+    @staticmethod
+    def store(file, what):
         try:
-            self.looks.parent.mkdir(parents=True, exist_ok=True)
-            new = self.looks.with_suffix(".tmp")
-            new.write_text(json.dumps(looked), encoding="utf-8")
-            os.replace(new, self.looks)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            new = file.with_suffix(".tmp")
+            new.write_text(json.dumps(what), encoding="utf-8")
+            os.replace(new, file)
         except OSError:
-            pass            # the signs live until the board ends
+            pass            # it lives until the board ends
 
     def newborn(self, now, held=()):
         """Chats in the background that have no words in a log: just started, opened without a task, or finished and known only to Claude itself.
@@ -1292,7 +1327,7 @@ class Board:
             if given.get("copy") and not project["git"]:
                 raise texts.Refusal("board.no_copy")
             place, account, cwd = self.places[here["place"]], here["accounts"][given["account"]], project["folder"]
-            config = place.config(account)
+            config, file = place.config(account), next(f for f, folder in place.settings() if folder == account)
             if given.get("window"):         # to say yes to a new folder, or when Claude cannot work in the background
                 self.window(place, [], cwd, config)
                 return {}
@@ -1301,7 +1336,26 @@ class Board:
             def claude(args):
                 start, options = place.claude(args, cwd, config, False, whole="--bg" in args)
                 return start, {**options, **hidden}
-            job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None)
+            asked, stamp = self.agreeing.get(key), starting.stamp(file)
+            if asked and asked["stamp"] == stamp:
+                return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
+            try:
+                job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None)
+            except texts.Refusal as error:
+                if error.key != "board.not_trusted" or not WIN:
+                    if asked:
+                        starting.close(self.agreeing.pop(key)["window"])
+                    raise
+                if not asked:
+                    start, options = place.claude([], cwd, config, True)
+                    if not place.proc:
+                        start[:1] = starting.direct("claude", self.program) or start[:1]
+                    # Without the keeper of the window: when the person says no, it closes too, and the board knows.
+                    asked = self.agreeing[key] = {"window": self.popen(start, creationflags=0x10, **options), "until": time.time() + 600}
+                asked["stamp"] = stamp
+                return self.agreed(key, asked)
+            if asked:
+                starting.close(self.agreeing.pop(key)["window"])
             self.made[key] = {"job": job, "session": session}
             with self.lock:         # the card is there at once, the logs come later
                 if session:
@@ -1311,6 +1365,13 @@ class Board:
             if given.get("open"):
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
+
+    def agreed(self, key, asked):
+        """Claude asks in its window whether to trust the folder. The page comes again with the same key until the person has answered."""
+        if asked["window"].poll() is None and time.time() < asked["until"]:
+            return {"waits": True}
+        del self.agreeing[key]
+        raise texts.Refusal("board.not_agreed")
 
     def wait(self, place, job, long=5):
         """The full number of a chat just started: Claude writes its file about a second later."""
@@ -1629,6 +1690,8 @@ def handler(board, port):
                 if path == "/api/move":
                     if not board.move(given["id"], given["col"]):
                         raise texts.Refusal("board.no_card")
+                elif path == "/api/place":
+                    board.place_at(str(given["id"]), None if given["before"] is None else str(given["before"]))
                 elif path == "/api/seen":
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
