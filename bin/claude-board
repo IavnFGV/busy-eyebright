@@ -1074,7 +1074,8 @@ class Board:
                 marks.setdefault(item["session"], []).append(item)
         for key, own in marks.items():
             lead = max(own, key=lambda m: (m["col"] != "ok", m["at"]))
-            cards.append(self.card({"session": key, "lost": True, "project": self.project_of(lead), "title": lead["title"], "place": lead.get("place"), "user": 0},
+            cards.append(self.card({"session": key, "lost": True, "project": self.project_of(lead), "title": lead["title"], "place": lead.get("place"), "user": 0,
+                                    "reply": {"how": "no", "why": texts.say("board.no_chat")}},
                                    None, [f"s:{key}:lost"], own, 0, "", now))
         for item in self.items.values():
             if not item.get("session") and not (item["col"] == "ok" and item["at"] < now - DAY):
@@ -1189,7 +1190,8 @@ class Board:
                 email = next((place.owner(s) for s, f in place.settings() if f == live["folder"]), None)
                 info = {"session": key, "agent": "claude", "project": self.project(mark.folder(live["cwd"])), "account": email and email.split("@")[0], "email": email,
                         "title": live["name"] or short(told["task"], 70) or texts.say("board.untitled"), "model": None, "place": place.name, "cwd": live["cwd"], "branch": None, "skills": [],
-                        "live": False, "user": live["at"], "spent": None, "job": None, "app": "cli", "config": place.config(live["folder"]), "bare": True}
+                        "live": False, "user": live["at"], "spent": None, "job": None, "app": "cli", "config": place.config(live["folder"]), "bare": True,
+                        "reply": {"how": "no", "why": texts.say("board.no_log")}}
                 words = self.ended(told)
                 yield key, info, words if told["at"] > now - DAY else {**words, "col": None}, told["text"]
         self.over = over

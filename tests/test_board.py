@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import unittest.mock
 import urllib.error
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("board", str(ROOT / "bin" / "claude-board"))
 board = importlib.util.module_from_spec(importlib.util.spec_from_loader("board", loader))
 loader.exec_module(board)
-mark, moving, showing, starting, texts = board.mark, board.moving, board.showing, board.starting, board.texts
+mark, moving, sending, showing, starting, texts = board.mark, board.moving, board.sending, board.showing, board.starting, board.texts
 
 
 class Case(unittest.TestCase):
@@ -1723,7 +1724,7 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
         code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py"))
-        server = set(re.findall(r"""(?:say|Refusal|attempt)\(["'](\w+\.\w+)["']""", code))
+        server = set(re.findall(r"""(?:say|Refusal|attempt|no)\(["'](\w+\.\w+)["']""", code))
         self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
         self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
@@ -2017,6 +2018,359 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
     def test_mark_of_linux(self):
         done = subprocess.run(["sh", str(ROOT / "skills" / "board" / "mark.sh"), "later", "--title", "Дело «раз»"], stdout=subprocess.PIPE, timeout=60)
         self.assertEqual((done.returncode, [x["title"] for x in mark.read(mark.store(self.home)).values()]), (0, ["Дело «раз»"]))
+
+    # Answers from the board
+
+    KEY = "0a1b2c3d-0000-4000-8000-000000000001"
+
+    def said(self, key, text):
+        """The chat has got the words of the person."""
+        self.chat(key, (0, "user", text))
+
+    def running(self, key, status="idle", **more):
+        (self.home / ".claude" / "sessions" / f"{key}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": key, "status": status, "kind": "bg", "jobId": key[:8], **more}))
+
+    def quick(self):
+        """Waiting costs nothing."""
+        clock = [time.time()]
+        fake = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + max(s, 0.01)))
+        for what in (unittest.mock.patch.object(sending, "time", fake), unittest.mock.patch.object(sending, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True)):
+            what.start()
+            self.addCleanup(what.stop)
+
+    def reply(self, session, text="да", files=(), key=None):
+        return self.board.sender.reply({"session": session, "text": text, "files": list(files), "key": key or os.urandom(8).hex()})["state"]
+
+    def refused(self, *given, **more):
+        with self.assertRaises(texts.Refusal) as told:
+            self.reply(*given, **more)
+        return told.exception.key.replace("board.", "")
+
+    def file(self, name, body):
+        left = [body]
+
+        def read(n):
+            piece, left[0] = left[0][:n], left[0][n:]
+            return piece
+        return self.board.sender.files.put(name, read, len(body))
+
+    def console(self, screens, typed, key=None, deaf=0):
+        """A made-up window of Claude Code: screens(text) gives what is shown when the text stands in its line."""
+        case = self
+
+        class Console:
+            def __init__(self, args, env, cwd=None):
+                self.text, self.deaf = "", deaf
+                typed.append(args)
+
+            def type(self, keys):
+                if keys != "\r":
+                    self.text += keys.replace(sending.BEGIN, "").replace(sending.END, "")
+                elif self.deaf:
+                    self.deaf -= 1
+                else:
+                    typed.append(self.text)
+                    if key:
+                        case.said(key, self.text)
+                    self.text = ""
+
+            def screen(self):
+                return sending.picture(screens(self.text))
+
+            def close(self):
+                typed.append("closed")
+        self.board.sender.console, self.board.sender.programs = Console, lambda: "claude attach 99999999"
+
+    @staticmethod
+    def line_of(text, hint=""):
+        return "\x1b[2J\x1b[H● готово\r\n" + "─" * 30 + " чат ─\r\n❯\xa0" + text.replace("\n", "\r\n  ") + hint + "\x1b[K\r\n" + "─" * 40 + "\r\n  auto mode on"
+
+    def test_reply_to_a_closed_chat(self):
+        self.quick()
+        self.chat(self.KEY, (9, "user", "делай"), (8, "agent", "Выпустить?"), cwd=str(self.home))
+        ran, answer = [], [f"backgrounded · {self.KEY[:8]} · чат", "note: woke session"]
+
+        def run(args, input=b"", **options):
+            ran.append(args)
+            if "--resume" in args:
+                self.said(args[-1], input.decode())
+            return subprocess.CompletedProcess(args, 0, answer[0].encode(), answer[1].encode())
+        self.board.run = run
+        self.assertEqual(self.cards()[self.KEY]["reply"], {"how": "closed"})
+        nasty = 'да & "%PATH%" `x` $HOME\r\nвторая \x1b[201~\x07строка'
+        self.assertEqual(self.reply(self.KEY, nasty), "came")
+        self.assertEqual(ran, [["claude", "--bg", "--resume", self.KEY]])           # not a word of the person, and no other flag: it would make a copy
+        for text in ("/cost", "!dir", "\u2060 /cost", "  !dir"):
+            self.assertEqual(self.reply(self.KEY, text), "came")
+        self.assertEqual([i["what"] for i in self.board.feed(self.KEY)["items"] if i["kind"] == "me"][1:],
+                         ['да & "%PATH%" `x` $HOME\nвторая [201~строка', "/cost", "!dir", "/cost", "!dir"])
+        log = (self.home / ".claude" / "projects" / "p" / f"{self.KEY}.jsonl").read_text(encoding="utf-8")
+        self.assertEqual((log.count('". /cost"'), log.count('" !dir"')), (2, 2))
+        # Nothing in the log: nobody knows, and nothing is sent again.
+        said, self.said, ran[:] = self.said, lambda *_: None, []
+        key = "a" * 16
+        self.assertEqual([self.reply(self.KEY, "ещё", key=key), self.reply(self.KEY, "ещё", key=key), len(ran)], ["unknown", "unknown", 1])
+        # A copy of the chat is taken away, and only it.
+        answer[:], ran[:] = ["backgrounded · 99999999 · чат", "note: started a copy"], []
+        self.board.wait = lambda place, job: "99999999-0000-4000-8000-000000000001"
+        self.assertEqual(self.refused(self.KEY), "copied")
+        self.assertEqual([a[1:] for a in ran[1:]], [["stop", "99999999"], ["rm", "99999999"]])
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 1, b"", b"no such session")
+        self.assertEqual(self.refused(self.KEY), "not_sent")
+        self.assertEqual(self.refused(self.KEY, "я" * (sending.LONGEST + 1)), "long_reply")
+        self.assertRaises(ValueError, self.reply, self.KEY, " \n")
+        self.assertEqual(self.refused("0a1b2c3d-0000-4000-8000-000000000999"), "no_chat")
+        self.said = said
+
+    def test_reply_to_a_chat_in_the_background(self):
+        self.quick()
+        self.chat(self.KEY, (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        self.running(self.KEY)
+        self.assertEqual(self.cards()[self.KEY]["reply"], {"how": "wait"})
+        typed = []
+        self.console(self.line_of, typed, self.KEY)
+        self.assertEqual(self.reply(self.KEY, "да\n\tи нет \\"), "came")
+        self.assertEqual(typed, [["claude", "attach", self.KEY[:8]], "да\n\tи нет \\ ", "closed"])
+        self.console(self.line_of, typed, self.KEY, deaf=1)         # the first Enter went to a hint
+        typed.clear()
+        self.assertEqual((self.reply(self.KEY, "@файл"), typed[1:]), ("came", ["@файл", "closed"]))
+        self.console(self.line_of, typed)
+        self.assertEqual(self.reply(self.KEY, "без следа"), "unknown")
+        # A pale hint is not a draft, a draft of the person is not touched.
+        self.console(lambda text: self.line_of(text, "" if text else "\x1b[2mпопробуйте это\x1b[22m"), typed, self.KEY)
+        self.assertEqual(self.reply(self.KEY, "да"), "came")
+        for screens, why in ((lambda text: self.line_of("черновик" + text), "has_draft"), (lambda text: "Do you want to proceed?\r\n❯ 1. Yes", "not_ready"),
+                             (lambda text: self.line_of("") if not text else "❯ 1. Yes", "left_typed")):
+            typed.clear()
+            self.console(screens, typed, self.KEY)
+            self.assertEqual((self.refused(self.KEY, "ответ"), typed[1:]), (why, ["closed"]))
+        # The chat asks for a permission while the board is typing: Enter would mean yes.
+        self.console(lambda text: (text and self.running(self.KEY, "waiting", waitingFor="permission prompt"), self.line_of(text))[1], typed, self.KEY)
+        typed.clear()
+        self.assertEqual((self.refused(self.KEY, "ответ"), typed[1:]), ("left_typed", ["closed"]))
+        self.assertEqual(self.refused(self.KEY), "permission")
+        self.running(self.KEY)
+        self.board.sender.programs = lambda: f'"C:\\claude.exe" "attach" "{self.KEY[:8]}"'
+        self.assertEqual(self.refused(self.KEY), "has_window")
+        self.assertEqual(self.refused(self.KEY, "я" * (sending.TYPED + 1)), "long_reply")
+        self.live(self.KEY, "idle")
+        self.assertEqual(self.refused(self.KEY), "already_open")
+
+    def test_reply_to_a_question(self):
+        self.quick()
+        ask = {"name": "AskUserQuestion", "input": {"questions": [{"question": "Какой цвет?"}]}}
+        self.chat(self.KEY, (9, "user", "делай"), (8, "tool", ask))
+        self.running(self.KEY, "waiting", waitingFor="input needed")
+        self.assertEqual(self.cards()[self.KEY]["reply"], {"how": "wait"})
+
+        def screens(text, keys="", row="Type something else"):
+            return f"  Какой цвет?\r\n    1. Красный\r\n  ❯ 2. {text or row}\r\n  ↑/↓ to navigate · {keys}enter to {'submit' if text else 'select'} · esc to cancel"
+        typed = []
+        self.console(screens, typed, self.KEY)
+        self.assertEqual((self.reply(self.KEY, "зелёный"), typed[1:]), ("came", ["зелёный", "closed"]))
+        self.running(self.KEY, "waiting", waitingFor="input needed")
+        self.console(lambda text: screens(text, "←/→ to switch · "), typed)
+        self.assertEqual(self.refused(self.KEY), "many_questions")
+        ask["input"]["questions"][0]["multiSelect"] = True
+        self.chat(self.KEY, (7, "tool", ask))
+        self.assertEqual(self.cards()[self.KEY]["reply"]["how"], "no")
+
+    def test_one_answer_at_a_time(self):
+        self.chat(self.KEY, (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        self.board.refresh()
+        go, sent = threading.Event(), []
+        self.board.sender.send = lambda letter, session, text, files: (sent.append(text), go.wait(5), "came")[2]
+        states = []
+        presses = [threading.Thread(target=lambda: states.append(self.reply(self.KEY, "раз", key="k" * 16))) for _ in range(2)]
+        for press in presses:
+            press.start()
+        while not sent:
+            time.sleep(0.01)
+        self.assertEqual(self.refused(self.KEY, "два"), "is_sending")
+        go.set()
+        for press in presses:
+            press.join()
+        self.assertEqual((sent, states), (["раз"], ["came", "came"]))
+        self.board.sender.send = lambda *_: (_ for _ in ()).throw(OSError("нет"))
+        self.assertEqual([self.refused(self.KEY, key="m" * 16) for _ in range(2)], ["not_sent"] * 2)
+        for wrong in ({"key": "x"}, {"files": ["../../a"], "key": "x" * 8}, {"text": 5, "key": "x" * 8}):
+            self.assertRaises(ValueError, self.board.sender.reply, {"session": self.KEY, "text": "а", **wrong})
+
+    def test_files_of_an_answer(self):
+        files = self.board.sender.files
+        self.assertEqual([sending.tidy(n) for n in ("..\\..\\a b.txt", 'x"\n`$%.png', "con.txt", "...", "я" * 200 + ".pdf", "a\u202egnp.exe")],
+                         ["a b.txt", "x_____.png", "_con.txt", "file", "я" * 80 + ".pdf", "a_gnp.exe"])
+        kinds = {"a.png": b"\x89PNG\r\n\x1a\n\0", "a.pdf": b"%PDF-1.4 \0", "a.txt": "да\n".encode(), "a.docx": b"PK\3\4\0", "a.zip": b"PK\3\4\0", "a.exe": b"MZ\0\1"}
+        keys = {name: self.file(name, body) for name, body in kinds.items()}
+        self.assertEqual({n: sending.kind(files.get(k)) for n, k in keys.items()}, {"a.png": "picture", "a.pdf": "pdf", "a.txt": "text", "a.docx": "office", "a.zip": None, "a.exe": None})
+        for wrong in ("../x", "", None, "A" * 32):
+            self.assertRaises(ValueError, files.get, wrong)
+        self.assertRaises(texts.Refusal, files.get, "0" * 32)
+        self.assertRaises(texts.Refusal, files.put, "a", None, sending.FILE + 1)
+        self.assertRaises(ValueError, files.put, "a", lambda n: b"", 5)
+        self.quick()
+        self.chat(self.KEY, (9, "user", "делай"), (8, "agent", "Выпустить?"), cwd=str(self.home))
+        self.board.refresh()
+        self.board.run = lambda args, input=b"", **o: (self.said(self.KEY, input.decode()), subprocess.CompletedProcess(args, 0, f"backgrounded · {self.KEY[:8]}".encode(), b""))[1]
+        self.assertEqual(self.reply(self.KEY, "вот", [keys["a.png"], keys["a.txt"]]), "came")
+        self.assertEqual(self.reply(self.KEY, "", [keys["a.pdf"]]), "came")
+        self.assertEqual([(i["what"], i.get("files")) for i in self.board.feed(self.KEY)["items"] if i["kind"] == "me"][1:], [("вот", ["a.png", "a.txt"]), ("", ["a.pdf"])])
+        self.assertIn(f'@\\"{files.get(keys["a.pdf"]).as_posix()}\\"', (self.home / ".claude" / "projects" / "p" / f"{self.KEY}.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(self.refused(self.KEY, "вот", [keys["a.exe"]]), "file_kind")
+        files.sweep(time.time() + 2 * sending.UNSENT)
+        self.assertEqual({n for n, k in keys.items() if (files.folder / k).exists()}, {"a.png", "a.txt", "a.pdf"})
+        files.sweep(time.time() + 2 * sending.SENT)
+        self.assertEqual(list(files.folder.iterdir()), [])
+
+    def test_files_come_through_the_same_door(self):
+        self.board.refresh()
+        server = board.Server(("127.0.0.1", 0), None)
+        port = server.server_address[1]
+        server.RequestHandlerClass = board.handler(self.board, port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def ask(body, kind="application/octet-stream", path="/api/attach?name=%D1%8F.txt", **headers):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", body, {"Content-Type": kind, **headers}), timeout=20) as answer:
+                    return answer.status, json.load(answer)
+            except urllib.error.HTTPError as error:
+                with error:
+                    return error.code, json.load(error)
+        big = os.urandom(3 * board.LONGEST)         # more than any other request may bring
+        code, told = ask(big)
+        self.assertEqual((code, sorted(told), self.board.sender.files.get(told["file"]).name), (200, ["file", "ok"], "я.txt"))
+        self.assertEqual(self.board.sender.files.get(told["file"]).read_bytes(), big)
+        self.assertEqual(ask(b"x", Origin="https://evil.example")[0], 403)
+        self.assertEqual(ask(b"x", Host="evil.example")[0], 403)
+        self.assertEqual(ask(b"x", "text/plain")[0], 400)
+        self.assertEqual(ask(b"")[1]["code"], "board.file_empty")
+        self.assertEqual(ask(b"x" * (sending.FILE + 1))[1]["code"], "board.file_big")
+        self.assertEqual(len(list(self.board.sender.files.folder.iterdir())), 1)
+        given = json.dumps({"session": self.KEY, "text": "да", "key": "k" * 16}).encode()
+        self.assertEqual(ask(given, "application/json", "/api/reply?lang=en")[1]["error"], texts.say("board.no_chat", "en"))
+        self.assertEqual(ask(given, "application/json", "/api/reply", Origin="https://evil.example")[0], 403)
+        self.board.sender.reply = lambda given: {"state": "queued"}
+        self.assertEqual(ask(given, "application/json", "/api/reply"), (200, {"ok": True, "state": "queued"}))
+
+    def programs_of_others(self, exits=None, says=b""):
+        """Codex and Antigravity are here; what they are started with is kept."""
+        folder, started = self.home / "npm", []
+        (folder / "node_modules" / "@openai" / "codex" / "bin").mkdir(parents=True)
+        for name in ("codex.cmd", "node.exe", "node_modules/@openai/codex/bin/codex.js"):
+            (folder / name).write_text("")
+        self.board.program = lambda name: str(folder / {"codex": "codex.cmd", "agy": "agy.exe"}.get(name, name))
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+
+        def popen(args, stdin=None, stdout=None, **options):
+            given = stdin.read()
+            started.append((args[1:], given.decode()))
+            stdout.write(says)
+            self.taken(given.decode())
+            return types.SimpleNamespace(poll=lambda: exits)
+        self.board.popen = popen
+        return started
+
+    def test_reply_to_codex(self):
+        self.quick()
+        key = self.codex(1, (9, "user", "делай"), (8, "end", "Выпустить?"), cwd=str(self.home))
+        started, asked, waiting = self.programs_of_others(), [], []
+        self.taken = lambda text: self.codex(1, (0, "user", text), cwd=str(self.home))
+
+        class Server:
+            def __init__(self, *_):
+                pass
+
+            def ask(self, method, **given):
+                asked.append((method, given))
+                if method == "thread/queue/add" and self.keeps:
+                    waiting.append({"clientUserMessageId": given["clientUserMessageId"]})
+                return {"data": waiting}
+
+            def close(self):
+                asked.append("closed")
+        Server.keeps = True
+        with unittest.mock.patch.object(sending, "Server", Server):
+            self.board.refresh()
+            self.assertEqual(self.board.data["cards"][0]["reply"], {"how": "closed"})
+            picture = self.file("a.png", b"\x89PNG\r\n\x1a\n\0")
+            path = str(self.board.sender.files.get(picture))
+            self.assertEqual(self.reply(key, "-да", [picture]), "came")
+            self.assertEqual(started, [([str(self.home / "npm" / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"), "exec", "resume", "--skip-git-repo-check",
+                                         f"--image={path}", key, "-"], f'-да\n"{path}"')])
+            self.board.refresh()
+            self.assertEqual(self.board.data["cards"][0]["reply"]["why"], texts.say("board.still_answers"))         # the program is still there
+            self.assertEqual(self.refused(key), "still_answers")
+            self.board.sender.running.clear()
+            # The program finds that somebody has the chat open: the message goes to the queue.
+            self.board.sender.follow = lambda *a: (None, "thread already has an active writer")
+            asked.clear()
+            self.assertEqual(self.reply(key, "да"), "queued")
+            self.assertEqual([a if isinstance(a, str) else a[0] for a in asked], ["thread/queue/list", "thread/queue/add", "thread/queue/list", "closed"])
+            self.assertEqual(self.refused(key), "has_queue")
+            waiting.clear()
+            self.board.sender.follow = lambda *a: (None, "limit")
+            self.assertEqual(self.refused(key), "not_sent")
+            with unittest.mock.patch.object(board.Place, "codex_open", lambda self, session: True):
+                self.board.refresh()
+                self.assertEqual(self.board.data["cards"][0]["reply"]["how"], "busy")       # the words that came above have no answer yet
+                asked.clear()
+                self.assertEqual(self.reply(key, "да", [picture]), "queued")
+                self.assertEqual(asked[0][1]["input"][1], {"type": "localImage", "path": path})
+                waiting.clear()
+                Server.keeps = False
+                self.assertEqual(self.reply(key, "да"), "unknown")
+        app = self.codex(2, (9, "user", "делай"), (8, "end", "Выпустить?"), entry="codex_vscode")
+        self.board.refresh()
+        self.assertEqual(self.refused(app), "elsewhere")
+
+    def test_reply_to_antigravity(self):
+        self.quick()
+        key = self.antigravity("one", (9, "user", "делай"), (8, "say", "Выпустить?"))
+        started = self.programs_of_others(exits=0)
+        self.taken = lambda text: self.antigravity("one", (0, "user", json.loads(text)["message"]["content"]))
+        home = unittest.mock.patch.object(os.path, "isdir", lambda path: True)
+        with home:
+            self.board.refresh()
+            self.assertEqual(self.board.data["cards"][0]["reply"], {"how": "closed"})
+            self.assertEqual(self.reply(key, "да\nи нет"), "came")
+            args, given = started[0]
+            self.assertEqual(args[:4], ["--conversation", key, "--model", "gemini-4-carbon-high"])
+            self.assertEqual(json.loads(given), {"event": "user", "message": {"role": "user", "content": "да\nи нет"}})
+            with unittest.mock.patch.object(board.Place, "antigravity_open", lambda self, session: True):
+                self.assertEqual(self.refused(key), "already_open")
+            self.taken = lambda text: None
+            self.assertEqual(self.reply(key), "unknown")
+            self.board.popen = lambda args, stdin=None, stdout=None, **o: (stdout.write(b"\x1b[31mno model"), types.SimpleNamespace(poll=lambda: 1))[1]
+            self.assertEqual(self.refused(key), "not_sent")
+
+    def test_words_said_while_the_chat_worked(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        at = datetime.fromtimestamp(self.now - 60, timezone.utc).isoformat()
+        rows = [{"type": "attachment", "timestamp": at, "attachment": {"type": "queued_command", "prompt": who, "origin": {"kind": who}}} for who in ("human", "peer")]
+        rows.append({"type": "user", "timestamp": at, "message": {"content": [{"type": "tool_result", "content": "x"}]}, "toolUseResult": {"answers": {"Цвет?": "зелёный"}}})
+        with open(self.home / ".claude" / "projects" / "p" / "a.jsonl", "a", encoding="utf-8") as out:
+            out.write("".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in rows))
+        self.board.refresh()
+        self.assertEqual([i["what"] for i in self.board.feed("a")["items"] if i["kind"] == "me"], ["делай", "human", "зелёный"])
+        self.assertAlmostEqual(next(iter(self.board.chats.values())).user, self.now - 60, delta=1)
+
+    @unittest.skipUnless(board.WIN, "only Windows has such consoles")
+    def test_console(self):
+        code = "import sys; print('привет', flush=True); print('got', repr(sys.stdin.readline()), flush=True); sys.stdin.readline()"
+        console = sending.Console([sys.executable, "-X", "utf8", "-c", code], dict(os.environ), str(self.home))
+        self.addCleanup(console.close)
+
+        def shown(what):
+            end = time.time() + 20
+            while time.time() < end and what not in "\n".join(map(sending.words, console.screen())):
+                time.sleep(0.05)
+            return "\n".join(map(sending.words, console.screen()))
+        self.assertIn("привет", shown("привет"))
+        console.type("abc\r")
+        self.assertIn("got 'abc", shown("got"))
+        self.assertIn(str(sys.executable).split("\\")[-1].lower(), sending.programs().lower())
 
 
 if __name__ == "__main__":

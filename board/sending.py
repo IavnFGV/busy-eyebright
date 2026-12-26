@@ -481,15 +481,20 @@ class Sender:
         return bool(process) and process.poll() is None
 
     def how(self, place, chat, live, held=None):
-        """What an answer will do to a chat, by what is known already: this is asked for every card every few seconds."""
+        """What an answer will do to a chat, for the page."""
+        how, key = self.way(place, chat, live, held)
+        return {"how": how, "why": texts.say(key)} if key else {"how": how}
+
+    def way(self, place, chat, live, held=None):
+        """(how, why not), by what is known already: this is asked for every card every few seconds."""
         def no(key):
-            return {"how": "no", "why": texts.say(key)}
+            return "no", key
         if self.answers(chat.session):
             return no("board.still_answers")
         limit = bool(re.search("limit|лимит", chat.error or "", re.I))
         if chat.agent_name == "claude":
             if not live:
-                return no("board.elsewhere") if chat.entry not in (None, "cli") else {"how": "limit" if limit else "closed"}
+                return no("board.elsewhere") if chat.entry not in (None, "cli") else ("limit" if limit else "closed", None)
             if not live["job"]:
                 return no("board.already_open")
             if not WIN:
@@ -498,16 +503,16 @@ class Sender:
                 if live.get("waits") != "input needed":
                     return no("board.permission")
                 asked = chat.tool or {}
-                return no("board.many_questions") if asked.get("many") or len(asked.get("q") or []) > 1 else {"how": "wait"}
-            return {"how": "limit" if limit else "busy" if live["status"] == "busy" else "wait"}
+                return no("board.many_questions") if asked.get("many") or len(asked.get("q") or []) > 1 else ("wait", None)
+            return "limit" if limit else "busy" if live["status"] == "busy" else "wait", None
         if chat.agent_name == "codex":
             if chat.app:
                 return no("board.elsewhere")
             begun = chat.turn and (held or place.proc and time.time() - chat.last < 60)
-            return {"how": "limit" if limit else "busy" if begun or held and chat.tool else "wait" if held else "closed"}
+            return "limit" if limit else "busy" if begun or held and chat.tool else "wait" if held else "closed", None
         if place.proc:
             return no("board.agy_linux")
-        return no("board.already_open") if held else no("board.no_model") if not chat.model else {"how": "limit" if limit else "closed"}
+        return no("board.already_open") if held else no("board.no_model") if not chat.model else ("limit" if limit else "closed", None)
 
     def reply(self, given):
         """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
@@ -551,9 +556,9 @@ class Sender:
             held = None
         else:
             live, held = None, (place.codex_open if chat.agent_name == "codex" else place.antigravity_open)(session)
-        how = self.how(place, chat, live, held)
-        if how["how"] == "no":
-            raise next((texts.Refusal(k) for k in texts.WORDS["ru"] if k.startswith("board.") and texts.WORDS["ru"][k] == how["why"]))
+        _, why = self.way(place, chat, live, held)
+        if why:
+            raise texts.Refusal(why)
         kinds = {}
         for file in files:
             kinds[file] = kind(file)
@@ -607,6 +612,8 @@ class Sender:
             start, options = place.claude(args, chat.home, config, False, whole="--bg" in args)
             done = self.board.run(start, input=given, capture_output=True, timeout=120, creationflags=HIDDEN, **options)
             return done.returncode, *(starting.COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
+        if not log.path:            # it would go on, but remember nothing
+            raise texts.Refusal("board.no_log")
         if place.live().get(chat.session):          # it was opened a moment ago
             raise texts.Refusal("board.is_opening")
         before = {live["job"] for live in place.live().values()}
@@ -683,7 +690,7 @@ class Sender:
             for piece in pieces(text):
                 console.type(piece)
                 time.sleep(0.03)
-            if text.endswith("\\"):         # before Enter it would mean a new line
+            if text.endswith(("\\", '"')):       # before Enter the first would mean a new line, and after the name of a file a hint may be open
                 console.type(BEGIN + " " + END)
             tail = letters(text)[-8:]
             whole = (lambda cells: box(cells, True)) if not asks else choice
@@ -692,7 +699,11 @@ class Sender:
                 raise texts.Refusal("board.left_typed")
             letter["gone"] = True
             console.type("\r")
-            return "came" if log.wait(text, 15) else "unknown"
+            if log.wait(text, 5):
+                return "came"
+            if until(lambda now: now and tail in letters(now), 1.5) and same():        # all of it still stands in the line: Enter went to a hint
+                console.type("\r")
+            return "came" if log.wait(text, 12) else "unknown"
         finally:
             console.close()
 
@@ -754,7 +765,7 @@ class Sender:
             letter["gone"] = True
             server.ask("thread/queue/add", threadId=chat.session, clientUserMessageId=mine,
                        input=[{"type": "text", "text": text, "text_elements": []}, *({"type": "localImage", "path": p} for p in pictures)])
-            if log.wait(text, 8):
+            if log.wait(text, 3 if held and (chat.turn or chat.tool) else 15):         # a chat at work takes it when it is done
                 return "came"
             try:
                 waits = mine in json.dumps(server.ask("thread/queue/list", threadId=chat.session))
