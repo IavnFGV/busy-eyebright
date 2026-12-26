@@ -50,9 +50,11 @@ code{font:13px/18px Consolas,ui-monospace,monospace}
 .card.ex{border-style:dashed}.card>*{min-width:0}
 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .acc{font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}.acc.a2,.acc.a3{color:var(--others);font-weight:600}
-.acc.cx{color:var(--ink);font-weight:600;border:1px solid var(--line);border-radius:6px;padding:0 6px}.lim{margin:4px 0 20px}@media(min-width:1000px){.lim:not([hidden]){display:grid;grid-template-columns:auto repeat(var(--cells,2),minmax(200px,336px)) auto;justify-content:start;gap:12px 24px}.lim p{display:contents}}@media(max-width:999px){.lim p{display:flex;flex-wrap:wrap;gap:4px 24px}.lim p+p{margin-top:12px}.lim p>:first-child,.lim p>:last-child{flex-basis:100%}.lim .cell{flex:1 1 280px;max-width:336px}.lim p>:empty{display:none}}.lim .top{gap:12px}
-.bar{display:block;position:relative;height:6px;border-radius:3px;background:var(--line);margin:5px 0}.bar i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--accent)}.bar.bad i{background:var(--warn)}.bar u{position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--surface)}
-.lim b{color:var(--ink);font-weight:600}.lim b.bad{color:var(--warn)}
+.acc.cx{color:var(--ink);font-weight:600;border:1px solid var(--line);border-radius:6px;padding:0 6px}.lim:not([hidden]){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:6px 32px;margin:4px 0 14px}
+.lim p{display:grid;grid-template-columns:165px repeat(var(--cells,2),minmax(0,1fr));gap:0 12px;align-items:center}.lim p>:first-child{color:var(--ink)}.lim small{display:block;font-size:13px;color:var(--muted)}
+.cell{display:flex;gap:8px;align-items:center;white-space:nowrap}.cell b{color:var(--ink);font-weight:600;min-width:34px;text-align:right}.cell b.bad{color:var(--warn)}.cell>:last-child{min-width:58px}
+.bar{flex:1;min-width:24px;position:relative;height:10px;border-radius:5px;background:var(--line)}.bar i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--s2)}.bar.fast i{background:var(--s3)}.bar.bad i{background:var(--warn)}.bar u{position:absolute;top:-3px;width:2px;height:16px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--surface)}
+.bad{color:var(--warn)}
 .say{background:var(--tint);border-radius:6px;padding:6px 8px;margin-top:2px}.say.bad{background:var(--warnt)}.bad{color:var(--warn)}
 .foot{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px;line-height:18px;color:var(--muted);margin-top:2px}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0;width:min(560px,calc(100% - 24px))}dialog::backdrop{background:#0006}
@@ -140,16 +142,17 @@ function plot(sum,top){const W=Math.max(300,$('#chart').clientWidth),H=260,L=56,
 const order=()=>[...new Set(D.cards.map(c=>c.account).filter(Boolean))].sort();
 const clock=(t,today,other,v)=>{const d=new Date(t*1e3),time=d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'});return tr(d.toDateString()==new Date(D.now*1e3).toDateString()?today:other,{...v,time,day:d.toLocaleDateString(LOC,{day:'numeric',month:'long'})})};
 function limit(){const L=D.limits||[],M=[...new Set(L.flatMap(l=>l.windows.map(w=>w[0])))].sort((a,b)=>a-b);
- for(const b of document.querySelectorAll('.lim')){b.hidden=!L.length;b.style.setProperty('--cells',M.length);b.replaceChildren(...L.map(l=>{const p=el('p');
-  p.append(el('span','',tr('limit',{name:[AGENT[l.service],l.account,l.group].filter(Boolean).join(' · ')})),...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(...w):el('span')}),
-   el('span','',l.place?clock(l.at,'limit_seen_today','limit_seen',{place:l.place}):D.now-l.at>900?clock(l.at,'limit_at_today','limit_at'):''));return p}))}}
-// The bar is what is spent, the mark is how much of the time has passed: a bar beyond the mark spends faster than evenly.
-function gauge(m,used,to){const s=el('span','cell'),h=el('span','top'),name=m==300?tr('five_hours'):m==10080?tr('week'):m%1440?tr('hours',{n:Math.round(m/60)}):tr('days',{n:m/1440});h.append(el('span','',name));s.append(h);
- if(to&&to<D.now){h.append(el('span','',tr('limit_renewed')));return s}
- const left=Math.min(100,Math.max(0,Math.round(100-used))),spent=100-left,past=to?Math.min(100,Math.max(0,Math.round(100-(to-D.now)/m/.6))):null,bar=el('span',left<10?'bar bad':'bar'),fill=el('i'),said=[tr('limit_used',{n:spent})];
- h.append(el('b',left<10?'bad':'',tr('limit_left',{n:left})));fill.style.width=spent+'%';bar.append(fill);
- if(past!=null){const mark=el('u');mark.style.left=past+'%';bar.append(mark);bar.title=tr('limit_past',{n:past})+' '+tr(spent>past?'limit_fast':'limit_even')}
- if(to)said.push(tr('limit_renews',{when:clock(to,'today_at','day_at')}));s.append(bar,el('span','',said.join(', ')));return s}
+ for(const b of document.querySelectorAll('.lim')){b.hidden=!L.length;b.style.setProperty('--cells',M.length);b.replaceChildren(...L.map(l=>{const p=el('p'),n=el('span','',[AGENT[l.service],l.account,l.group].filter(Boolean).join(' · ')),old=l.place?clock(l.at,'limit_seen_today','limit_seen',{place:l.place}):D.now-l.at>900?clock(l.at,'limit_at_today','limit_at'):'';
+  if(old)n.append(el('small','',old));p.append(n,...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(...w):el('span')}));return p}))}}
+// The bar is what is left, the mark is how much of the time is left: a bar shorter than that is spent faster than evenly.
+function gauge(m,used,to){const s=el('span','cell');s.append(el('span','',m==10080?tr('week'):m%1440?tr('hours',{n:Math.round(m/60)}):tr('days',{n:m/1440})));
+ if(to&&to<D.now){s.append(el('span','',tr('limit_renewed')));return s}
+ const left=Math.min(100,Math.max(0,Math.round(100-used))),time=to?Math.min(100,Math.max(0,Math.round((to-D.now)/m/.6))):null,fast=time!=null&&left<time,bar=el('span','bar'+(left<10?' bad':fast?' fast':'')),fill=el('i'),said=[tr('limit_left',{n:left})];
+ fill.style.width=left+'%';bar.append(fill);
+ if(time!=null){const mark=el('u'),d=new Date(to*1e3),same=d.toDateString()==new Date(D.now*1e3).toDateString();mark.style.left=time+'%';bar.append(mark);said.push(tr('limit_renews',{when:clock(to,'today_at','day_at')}),tr('limit_time',{n:time}),tr(fast?'limit_fast':'limit_even'));
+  s.append(bar,el('b',left<10?'bad':'',left+' %'),el('span','',(same?'':d.toLocaleDateString(LOC,m>10080?{day:'numeric',month:'short'}:{weekday:'short'})+' ')+d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'})))}
+ else s.append(bar,el('b',left<10?'bad':'',left+' %'),el('span'));
+ s.title=said.join('\n');return s}
 function card(c){const b=el('button','card');b.onclick=()=>open(c);
  const h=el('span','top');h.append(el('strong','',c.project));if(c.agent=='codex')h.append(el('span','acc cx','Codex'));else if(c.account)h.append(el('span','acc a'+(order().indexOf(c.account)%3+1),c.account));b.append(h,el('span','',c.title));
  if(c.col=='ask'&&c.q?.length){b.append(el('span','say',c.q.at(-1)));if(c.q.length>1)b.append(el('span','note',tr('more_questions',{n:c.q.length-1})))}

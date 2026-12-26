@@ -538,20 +538,20 @@ const el=(t,c,x)=>Object.assign(node(t,x),{c:c||''}),box=node('div'),document={q
 const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='string'?[]:[n,...n.kids.flatMap(all)];
 """ + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock="))) \
             + "\n" + source[source.index("function limit()"):source.index("function card(c)")] \
-            + "\nlimit();const seen=all(box),full=[box.hidden,box.kids.map(flat),seen.map(n=>n.t),seen.filter(n=>n.c.startsWith('bar')).map(n=>[n.c,n.kids.map(k=>k.style.width||k.style.left),n.title||''])];" \
+            + "\nlimit();const seen=all(box),full=[box.hidden,box.kids.map(flat),seen.map(n=>n.t),seen.filter(n=>n.c.startsWith('bar')).map(n=>[n.c,n.kids.map(k=>k.style.width||k.style.left)]),seen.filter(n=>n.title).map(n=>n.title)];" \
             + "D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
-        hidden, rows, tags, bars, empty = json.loads(done.stdout)
+        hidden, rows, tags, bars, titles, empty = json.loads(done.stdout)
         self.assertEqual((hidden, empty), (False, True))
-        self.assertRegex(rows[0], r"^Claude · <img src=x onerror=alert\(1\)> limit\|5 hours\|5% left\|+95% used, renews [^|]+\|Week\|already renewed\|$")   # a fresh time is not told
-        self.assertRegex(rows[1], r"^Codex limit\|5 hours\|80% left\|+20% used\|+As of [^,|]*(, \d\d:\d\d)?\.$")
-        self.assertRegex(rows[2], r"As of .*Ubuntu\.$")
-        self.assertRegex(rows[3], r"5 hours\|60% left\|+40% used")
-        self.assertEqual(set(tags), {"div", "p", "span", "b", "i", "u"})
-        # The bar is what is spent, the mark is the part of the time that has passed. No mark without the end of the period, no bar after it.
-        self.assertEqual([b[:2] for b in bars], [["bar bad", ["95%", "95%"]], ["bar", ["20%"]], ["bar", ["20%"]], ["bar", ["40%", "25%"]]])
-        self.assertEqual([b[2].partition("passed. ")[2] for b in bars], ["Spending is not faster than even.", "", "", "Spending is faster than even."])
+        self.assertRegex(rows[0], r"^Claude · <img src=x onerror=alert\(1\)>\|5 h\|+5 %\|(\w+ )?\d\d:\d\d\|week\|renewed$")   # a fresh time is not told
+        self.assertRegex(rows[1], r"^Codex\|as of [^|]*\d\d:\d\d\|5 h\|+80 %\|")
+        self.assertRegex(rows[2], r"^Codex\|as of [^|]*Ubuntu\|")
+        self.assertRegex(rows[3], r"^Antigravity · Gemini\|5 h\|+60 %\|(\w+ )?\d\d:\d\d")
+        self.assertEqual(set(tags), {"div", "p", "span", "small", "b", "i", "u"})
+        # The bar is what is left, the mark is the part of the time that is left. No mark without the end of the period, no bar after it.
+        self.assertEqual(bars, [["bar bad", ["5%", "5%"]], ["bar", ["80%"]], ["bar", ["80%"]], ["bar fast", ["60%", "75%"]]])
+        self.assertEqual([x.split("\n")[-1] for x in titles], ["Not spent faster than evenly.", "80% left.", "80% left.", "Spent faster than evenly."])
 
     def test_codex_spending(self):
         million = 1_000_000
