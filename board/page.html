@@ -111,7 +111,8 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 <dialog id="task" aria-labelledby="th"><form class="in" id="tform"><div class="top"><h2 id="th" data-t="new_task"></h2><button type="button" class="quiet" id="tx" data-t="close"></button></div>
 <p class="note" id="tnote" hidden></p>
 <div class="f"><label class="l" for="tp" data-t="project"></label><select class="inp" id="tp"></select></div><p class="hint" id="tbusy" hidden></p>
-<div class="f"><span class="l" id="tal" data-t="task_account"></span><div class="pick" id="ta" role="group" aria-labelledby="tal"></div></div>
+<div class="f" id="twho"><span class="l" id="tcl" data-t="task_who"></span><div class="pick" id="tc" role="group" aria-labelledby="tcl"></div></div>
+<div class="f" id="tacc"><span class="l" id="tal" data-t="task_account"></span><div class="pick" id="ta" role="group" aria-labelledby="tal"></div></div>
 <div class="f"><label class="l" for="tq" data-t="task_text"></label><textarea class="inp" id="tq"></textarea></div>
 <label class="check"><input type="checkbox" id="tw"><span><span data-t="task_copy"></span><br><span class="note" id="twn"></span></span></label>
 <p id="thow"></p><p class="bad" id="terr" role="alert" hidden></p>
@@ -240,29 +241,30 @@ function open(c){const P=$('#panel'),b=el('div','in'),h=el('div','top');h.append
  if(c.col!='now'){if(c.col!='ok')add(tr('done'),e=>move(c,'ok',e.target));if(c.col!='later'&&c.col!='ok')add(tr('postpone'),e=>move(c,'later',e.target));if(c.col=='later'||c.col=='ok')add(tr('back_to_ask'),e=>move(c,'ask',e.target),'quiet')}b.append(m);
  const dl=el('dl'),r=(a,v)=>{if(v)dl.append(el('dt','',a),el('dd','',v))};r(tr('agent'),AGENT[c.agent]);r(tr('account'),c.email);r(tr('model'),c.model);if(c.spent)r(tr('spent'),tr('spent_value',{money:usd(c.spent[0]),tokens:tok(c.spent[1])}));r(tr('place'),c.place);r(tr('folder'),c.cwd);r(tr('branch'),c.branch);r(tr('last_word'),ago(c.at)==tr('just_now')?ago(c.at):tr('ago',{ago:ago(c.at)}));r(tr('skills'),c.skills?.join(', '));b.append(dl);P.replaceChildren(b);P.showModal()}
 // A new task. The service tells where a chat may be started, the page only chooses from that. What is written stays when the window is closed.
-let places=null,account=null,sending=false,last={};
+let places=null,account=null,worker='claude',sending=false,last={};
 const spot=()=>{const [i,j]=$('#tp').value.split('/');return places?.[i]?.projects[j]&&{place:places[i],project:places[i].projects[j]}};
 const rest=mail=>{const l=(D.limits||[]).find(l=>l.service=='claude'&&l.email?.toLowerCase()==mail.toLowerCase());return{name:l?.name||mail.split('@')[0],windows:(l?.windows||[]).map(([m,used,to])=>[m,to&&to<D.now?100:Math.min(100,Math.max(0,Math.round(100-used)))])}};
 const least=mail=>Math.min(...rest(mail).windows.map(w=>w[1]),101)%101;
 async function task(){const T=$('#task');T.showModal();$('#tq').focus();$('#terr').hidden=$('#gow').hidden=true;if(!places)note('task_reading');paint();
  try{const r=await fetch('/api/choices?lang='+LANG);if(!r.ok)throw 0;const was=spot()?.project.folder||localStorage.task;places=await r.json();
-  $('#tp').replaceChildren(...places.flatMap((p,i)=>p.accounts.length?p.projects.map((x,j)=>new Option(x.project+' · '+p.place,i+'/'+j)):[]));
+  $('#tp').replaceChildren(...places.flatMap((p,i)=>p.agents.length?p.projects.map((x,j)=>new Option(x.project+' · '+p.place,i+'/'+j)):[]));
   const all=[...$('#tp').options],at=o=>{const [i,j]=o.value.split('/');return places[i].projects[j]},pick=all.find(o=>fp&&at(o).project==fp)||all.find(o=>at(o).folder==was);if(pick)pick.selected=true;note(all.length?'':'task_none');chosen()}
  catch{note(LOST)}}
 const note=k=>{$('#tnote').hidden=!k;$('#tnote').textContent=k?tr(k):''};
 const here=(x,cols)=>D.cards.filter(c=>c.project==x.project.project&&c.place==x.place.place&&cols.includes(c.col)&&!c.old);
-function chosen(){const x=spot();if(x){if(!x.place.accounts.includes(account))account=[...x.place.accounts].sort((a,b)=>least(b)-least(a))[0];$('#tw').checked=x.project.git&&here(x,['now']).length>0}$('#terr').hidden=$('#gow').hidden=true;paint()}
-function paint(){const x=spot(),list=L=>L.slice(0,3).map(c=>LANG=='ru'?'«'+c.title+'»':'“'+c.title+'”').join(', ')+(L.length>3?'…':'');for(const b of ['#go','#goo','#gow'])$(b).disabled=!x||sending;$('#tw').disabled=!x?.project.git;$('#twn').textContent=tr(x&&!x.project.git?'task_no_git':'task_copy_note');
- const on=x?here(x,['now']):[],wait=x?here(x,['ask','stuck']):[];$('#tbusy').hidden=!on.length&&!wait.length;$('#tbusy').textContent=[on.length&&tr(x.project.git?'task_working':'task_working_only',{chats:list(on)}),wait.length&&tr('task_waiting',{chats:list(wait)})].filter(Boolean).join(' ');
+function chosen(){const x=spot();if(x){if(!x.place.agents.includes(worker))worker=x.place.agents[0];if(!x.place.accounts.includes(account))account=[...x.place.accounts].sort((a,b)=>least(b)-least(a))[0];$('#tw').checked=worker=='claude'&&x.project.git&&here(x,['now']).length>0}$('#terr').hidden=$('#gow').hidden=true;paint()}
+function paint(){const x=spot(),list=L=>L.slice(0,3).map(c=>LANG=='ru'?'«'+c.title+'»':'“'+c.title+'”').join(', ')+(L.length>3?'…':'');for(const b of ['#go','#goo','#gow'])$(b).disabled=!x||sending;const own=worker!='claude',copy=!own&&x?.project.git;$('#tw').disabled=!copy;$('#twn').textContent=tr(own?'task_copy_claude':x&&!x.project.git?'task_no_git':'task_copy_note');$('#goo').hidden=$('#tacc').hidden=own;
+ const on=x?here(x,['now']):[],wait=x?here(x,['ask','stuck']):[];$('#tbusy').hidden=!on.length&&!wait.length;$('#tbusy').textContent=[on.length&&tr(copy?'task_working':'task_working_only',{chats:list(on)}),wait.length&&tr('task_waiting',{chats:list(wait)})].filter(Boolean).join(' ');
+ $('#twho').hidden=!x||x.place.agents.length<2;$('#tc').replaceChildren(...(x?.place.agents||[]).map(k=>{const b=el('button'),back=k=='claude';b.type='button';b.append(who({service:k,at:D.now},true),el('small','',tr(back?'task_background':'task_own_window')));b.setAttribute('aria-pressed',k==worker);b.onclick=()=>{worker=k;chosen();$('#tc [aria-pressed=true]').focus()};return b}));
  $('#ta').replaceChildren(...(x?.place.accounts||[]).map(mail=>{const b=el('button'),r=rest(mail);b.type='button';b.title=mail;b.append(el('b','',r.name),...(r.windows.length?r.windows.map(([m,n])=>el('small',n<10?'bad':'',tr(m==300?'five_hours':m==10080?'week_full':'days',{n:m/1440})+': '+pct(n))):[el('small','',tr('task_unknown'))]));
   b.setAttribute('aria-pressed',mail==account);b.onclick=()=>{account=mail;paint();$('#ta [aria-pressed=true]').focus()};return b}));
- const low=x&&account&&rest(account).windows.some(w=>w[1]<10);$('#thow').className=low&&!sending?'bad':'note';$('#thow').textContent=sending?tr(x?.place.place=='Windows'?'task_starting':'task_starting_linux'):low?tr('task_low',{name:rest(account).name}):tr('task_lives')}
-async function begin(how){const x=spot();if(!x||sending)return;const what={place:x.place.place,folder:x.project.folder,agent:'claude',account,text:$('#tq').value,copy:$('#tw').checked&&x.project.git},same=JSON.stringify(what);
+ const low=x&&!own&&account&&rest(account).windows.some(w=>w[1]<10);$('#thow').className=low&&!sending?'bad':'note';$('#thow').textContent=sending?tr(x?.place.place=='Windows'?'task_starting':'task_starting_linux'):low?tr('task_low',{name:rest(account).name}):tr(own?'task_closes':'task_lives')}
+async function begin(how){const x=spot();if(!x||sending)return;const what={place:x.place.place,folder:x.project.folder,agent:worker,account:worker=='claude'?account:null,text:$('#tq').value,copy:worker=='claude'&&$('#tw').checked&&x.project.git},same=JSON.stringify(what);
  // The same task sent again after a lost answer has the same key, and the service returns the chat it has already started.
  if(last.same!=same)last={same,key:[...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('')};
  sending=true;$('#terr').hidden=$('#gow').hidden=true;paint();
  try{const r=await fetch('/api/start?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...what,...how,key:last.key})}),d=await r.json();if(!r.ok)throw Object.assign(Error(d.error),d);
-  if(how.window)return toast(tr('opening'));last={};localStorage.task=what.folder;if($('#tq').value==what.text)$('#tq').value='';$('#task').close();toast(tr(how.open?'task_started_open':'task_started'));load()}
+  if(how.window)return toast(tr('opening'));last={};localStorage.task=what.folder;if($('#tq').value==what.text)$('#tq').value='';$('#task').close();const own=what.agent!='claude';toast(tr(own?'task_started_window':how.open?'task_started_open':'task_started'));load()}
  catch(e){const p=$('#terr');p.textContent=e instanceof TypeError?tr(LOST):e.message;p.hidden=false;$('#gow').hidden=!['board.not_trusted','board.old_claude'].includes(e.code);if(!$('#task').open)toast(p.textContent)}finally{sending=false;paint()}}
 $('#new').onclick=task;$('#tx').onclick=()=>$('#task').close();$('#tp').onchange=chosen;$('#tq').placeholder=tr('task_hint');
 $('#tform').onsubmit=e=>{e.preventDefault();begin({})};$('#goo').onclick=()=>begin({open:true});$('#gow').onclick=()=>begin({window:true});$('#tq').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();begin({})}};

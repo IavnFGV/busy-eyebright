@@ -41,6 +41,7 @@ class Case(unittest.TestCase):
         (self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": "u1", "emailAddress": "anna@example.com"}}))
         self.now = time.time()
         self.board = board.Board([board.Place("Windows" if board.WIN else "Linux", self.home)], self.home / "cache.json", self.home)
+        self.board.program = lambda name: None          # what is installed on this computer changes nothing
         self.addCleanup(lambda: self.board.ledger.close())
 
     def chat(self, key, *lines, entry="cli", cwd="D:\\projects\\garden"):
@@ -206,6 +207,74 @@ class Case(unittest.TestCase):
             self.board.start({**given, "key": "press-0002", "window": True, "text": "& calc"})
         self.assertEqual([a[:2] + a[3:] for a, _ in self.windows], [["cmd.exe", "/k", "attach", "0a1b2c3d"], ["cmd.exe", "/k"]])
         self.assertEqual(len(self.calls), 2)        # a window starts nothing in the background
+
+    def installed(self):
+        """Codex as npm puts it in Windows and an Antigravity."""
+        folder = self.home / "npm"
+        script = folder / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
+        script.parent.mkdir(parents=True)
+        for file in (script, folder / "node.exe", folder / "codex.cmd", folder / "agy.exe"):
+            file.touch()
+        self.board.program = lambda name: str(folder / {"codex": "codex.cmd", "agy": "agy.exe"}[name])
+        return str(folder / "node.exe"), str(script), str(folder / "agy.exe")
+
+    def test_others_start_in_a_window(self):
+        _, given = self.project()
+        node, script, agy = self.installed()
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"  --no-daemon\n", b"")
+        text = '--всё "сразу" & del | %PATH% $HOME `id`\nвторая строка'
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True), \
+                unittest.mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CODEX_THREAD_ID": "x"}):
+            self.assertEqual(self.board.choices()[0]["agents"], ["claude", "codex", "antigravity"])
+            for n, (agent, words) in enumerate((("codex", text), ("antigravity", text), ("codex", "  "), ("antigravity", ""))):
+                press = {**given, "key": f"press-100{n}", "agent": agent, "account": None, "text": words}
+                self.assertEqual((self.board.start(press), self.board.start(press)), ({}, {}))          # pressed twice
+            with self.assertRaises(texts.Refusal) as said:
+                self.board.start({**given, "agent": "codex", "text": "я" * (starting.LINE + 1)})
+            self.assertEqual(said.exception.key, "board.too_long")
+            self.assertRaises(texts.Refusal, self.board.start, {**given, "agent": "codex", "folder": str(self.home)})
+            self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"an older one", b"")
+            self.board.start({**given, "agent": "codex", "key": "press-2000", "text": "x"})
+            self.board.program = lambda name: None
+            self.assertEqual(self.board.choices()[0]["agents"], ["claude"])
+            with self.assertRaises(texts.Refusal) as said:
+                self.board.start({**given, "agent": "antigravity", "key": "press-2001"})
+            self.assertEqual((said.exception.key, "agy" in str(said.exception)), ("board.no_program", True))
+        self.assertEqual([a for a, _ in self.windows], [[node, script, "--no-daemon", "--", text], [agy, "--prompt-interactive", text], [node, script, "--no-daemon"], [agy], [node, script, "--", "x"]])
+        self.assertEqual({(Path(o["cwd"]), o["creationflags"]) for _, o in self.windows}, {(Path(given["folder"]), 0x10)})
+        self.assertFalse([k for _, o in self.windows for k in o["env"] if k.startswith(("CLAUDE", "CODEX_"))])
+
+    def test_others_start_in_a_window_of_a_linux(self):
+        home = self.home / "home" / "a"
+        (home / "projects" / "Tea").mkdir(parents=True)
+        self.codex(1, (9, "user", "a"), (8, "end", "Готово."), cwd="/home/a/projects/Tea", home=home)
+        self.board.fixed.append(board.Place("Ubuntu", home, "/proc"))
+        self.board.refresh()
+        opened, text = [], '"; rm -rf ~ #\nчай'
+        self.board.popen = lambda args, **o: opened.append((args, o))
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.dict(os.environ, {"WSLENV": "OLD/p"}):
+            self.assertEqual((self.board.choices()[1]["agents"], self.board.choices()[1]["accounts"]), (["codex"], {}))
+            self.board.start({"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/Tea", "agent": "codex", "text": text})
+        (args, options), = opened
+        self.assertEqual((args[:7], args[-3:-1]), (["wsl.exe", "-d", "Ubuntu", "-u", "a", "--cd", "/home/a/projects/Tea"], ["bash", "-lic"]))
+        self.assertNotIn("rm -rf", " ".join(args))
+        self.assertEqual((options["env"]["EYEBRIGHT_TASK"], options["env"]["WSLENV"]), (text, "OLD/p:EYEBRIGHT_TASK/u"))
+
+    @unittest.skipIf(board.WIN or not shutil.which("bash"), "a shell of Linux")
+    def test_the_script_of_a_linux_gives_the_task_whole(self):
+        bin, text = self.home / "bin", '--"всё" $(id) `id` \\ \'x\'\nчай'
+        bin.mkdir()
+        for name in ("codex", "agy"):
+            (bin / name).write_text('#!/bin/sh\n[ "$1" = --help ] && echo "  --no-daemon" && exit\nprintf "%s|" "$@" >> "$OUT"\necho "[$EYEBRIGHT_TASK]" >> "$OUT"\n')
+            (bin / name).chmod(0o755)
+        told = []
+        for agent, words in (("codex", text), ("codex", ""), ("antigravity", text), ("antigravity", "")):
+            out = self.home / "out"
+            out.unlink() if out.exists() else None
+            subprocess.run(["bash", "-c", starting.linux_script(agent)], env={**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "OUT": str(out), "EYEBRIGHT_TASK": words},
+                           stdin=subprocess.DEVNULL, timeout=20)
+            told.append(out.read_text())
+        self.assertEqual(told, [f"--no-daemon|--|{text}|[]\n", "--no-daemon|[]\n", f"--prompt-interactive|{text}|[]\n", "|[]\n"])
 
     def test_start_takes_only_what_the_board_knows(self):
         _, given = self.project()

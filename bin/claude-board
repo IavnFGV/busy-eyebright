@@ -825,7 +825,7 @@ class Board:
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.lock, self.starting = threading.Lock(), threading.Lock()
-        self.awake = stay_awake
+        self.awake, self.program = stay_awake, asking.program
         self.made, self.begun = {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet
         try:
             saved = json.loads(self.cache.read_text(encoding="utf-8"))
@@ -1084,13 +1084,50 @@ class Board:
                 if key not in same and os.path.isdir(real):
                     same.add(key)
                     projects.append({"folder": folder, "project": self.project(mark.folder(folder)), "git": os.path.exists(os.path.join(real, ".git"))})
-            found.append({"place": place.name, "projects": projects, "accounts": accounts})
+            found.append({"place": place.name, "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
         return found
 
+    def others(self, place):
+        """Agents that begin in a window. Looking for a program in a Linux takes seconds, there its folder is enough."""
+        if not WIN:
+            return []
+        if place.proc:
+            return [agent for agent, folder in (("codex", ".codex"), ("antigravity", ".gemini/antigravity-cli")) if (place.home / folder).is_dir()]
+        return [agent for agent, name in starting.OTHERS.items() if starting.direct(name, self.program)]
+
+    def alone(self, place):
+        """Codex keeps chats in a background service of its own, when it has one. A chat in a window should not need it: where the service is broken nothing would start."""
+        if place.proc:
+            return []           # asked there, in the shell
+        program = starting.direct("codex", self.program)
+        try:
+            told = self.run([*program, "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=20, creationflags=0x08000000 if WIN else 0).stdout if program else b""
+        except (OSError, subprocess.SubprocessError):
+            told = b""
+        return ["--no-daemon"] if b"--no-daemon" in told else []
+
+    def start_in_window(self, place, agent, text, cwd):
+        """The task goes to the program as it is: cmd.exe is not on the way, in a Linux it comes in a variable."""
+        if len(text.encode("utf-16-le")) // 2 > starting.LINE:
+            raise texts.Refusal("board.too_long")
+        name = starting.OTHERS[agent]
+        if place.proc:
+            start, options = place.claude([], cwd, None, True, name)
+            start[start.index("-lic") + 1:] = [starting.linux_script(agent)]
+            shared = options["env"].get("WSLENV")
+            options["env"].update({starting.TASK: text, "WSLENV": f"{shared + ':' if shared else ''}{starting.TASK}/u"})
+        else:
+            program = starting.direct(name, self.program)
+            if not program:
+                raise texts.Refusal("board.no_program", name=name)
+            _, options = place.claude([], cwd, None, False)
+            start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.task_arguments(agent, text)]
+        self.popen(start, creationflags=0x10, **options)
+
     def start(self, given):
-        """Start a chat in the background. The page names only what it was given by choices(): nothing else is run."""
+        """Start a chat: Claude in the background, others in a window. The page names only what it was given by choices(): nothing else is run."""
         key, text = given["key"], given.get("text", "")
-        if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] != "claude":
+        if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")
         with self.starting:         # the second press waits here and gets the chat of the first one
             if key in self.made:
@@ -1099,6 +1136,12 @@ class Board:
             project = next((p for p in here["projects"] if p["folder"] == given["folder"]), None) if here else None
             if not project:
                 raise texts.Refusal("board.unknown_folder")
+            if given["agent"] != "claude":
+                if given["agent"] not in here["agents"]:
+                    raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
+                self.start_in_window(self.places[here["place"]], given["agent"], text.strip().replace("\0", ""), project["folder"])
+                self.made[key] = {}         # its card comes with the first line of its log
+                return {}
             if given["account"] not in here["accounts"]:
                 raise texts.Refusal("board.unknown_account")
             if len(text) > starting.LONGEST:
@@ -1244,7 +1287,7 @@ class Board:
             raise texts.Refusal("board.no_folder", folder=chat.home)
         self.opened[session] = time.time()
         if codex:
-            self.window(place, ["resume", session], chat.home, None, "codex")
+            self.window(place, ["resume", *self.alone(place), session], chat.home, None, "codex")
         elif chat.agent_name == "antigravity":
             self.window(place, ["--conversation", session], chat.home, None, "agy")
         else:
