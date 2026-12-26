@@ -28,6 +28,9 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>For pictures: nobody waits.</summary>
     internal bool Quiet { get; set; }
 
+    /// <summary>For tests: the chats come this much later than the page.</summary>
+    internal TimeSpan Slow { get; set; }
+
     public Task<Uri?> Address { get; }
     public Task Ended => ended.Task;
 
@@ -59,6 +62,7 @@ internal sealed class BoardDemo : IBoardRun
                 var ask = (await reader.ReadLineAsync() ?? "").Split(' ');
                 while (await reader.ReadLineAsync() is { Length: > 0 }) { }
                 if (ask.Length < 2) return;
+                if (ask[1].StartsWith("/api/board") && Slow > TimeSpan.Zero) await Task.Delay(Slow);
                 var (kind, body) = Answer(ask[1].Split('?')[0]);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
                 if (body != null) await stream.WriteAsync(body);

@@ -17,7 +17,7 @@ internal static class Pictures
     internal static Exception? Problem { get; private set; }
 
     /// <param name="then">The tests go on with the same windows: a process can have only one Application.</param>
-    internal static int Make(string folder, Func<App, BoardWindow, SettingsWindow, Task>? then = null)
+    internal static int Make(string folder, Func<App, BoardWindow, SettingsWindow, BoardDemo, Task>? then = null)
     {
         AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-pictures");
         Directory.CreateDirectory(folder);
@@ -31,7 +31,7 @@ internal static class Pictures
                 var pages = BoardFiles.Find(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)).Pages;
                 using var demo = new BoardDemo(pages, () => Speech.Russian);
                 var (board, settings) = await All(app, folder, demo);
-                if (then != null) await then(app, board, settings);
+                if (then != null) await then(app, board, settings, demo);
                 else app.End();
             }
             catch (Exception error) { Console.Error.WriteLine(Problem = error); code = 1; }
@@ -134,7 +134,7 @@ internal static class Pictures
             for (var i = 0; i < 300 && (!board.Page.Ready || board.Page.Loading); i++) await Task.Delay(100);
             if (!board.Page.Ready) throw new InvalidOperationException("The page has not opened: " + board.Page.Trouble);
             await Settle();
-            await Task.Delay(700); // Its cards come after it.
+            await Task.Delay(700); // Its font may come after the cards.
             using var stream = new MemoryStream(await board.Page.Picture());
             var page = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             var root = (FrameworkElement)VisualTreeHelper.GetChild(board, 0);

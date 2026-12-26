@@ -166,9 +166,9 @@ public sealed class Tests
     {
         var (path, folder, code) = (AppFolder.Path, Path.Combine(AppFolder.Path, "pictures"), -1);
         Exception? problem = null; // Or the test would only say that something is wrong.
-        var thread = new Thread(() => code = Pictures.Make(folder, async (app, board, settings) =>
+        var thread = new Thread(() => code = Pictures.Make(folder, async (app, board, settings, demo) =>
         {
-            try { await Live(app, board, settings); }
+            try { await Live(app, board, settings, demo); }
             catch (Exception error) { problem = error; }
         }));
         thread.SetApartmentState(ApartmentState.STA);
@@ -180,7 +180,7 @@ public sealed class Tests
         Assert.Equal(1 + 4 * (4 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
-    private static async Task Live(App app, BoardWindow board, SettingsWindow settings)
+    private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)
     {
         // Another language comes into the open windows, nothing stays in the old one.
         Speech.Choose(LanguageChoice.English);
@@ -235,6 +235,19 @@ public sealed class Tests
         Assert.True(again.IsEnabled);
         app.Pretend(works);
         await Until(() => board.Page.Ready);
+
+        // The page takes the place of the flower only with its cards, however late they are.
+        const string cards = "document.querySelectorAll('.card').length>0&&!document.documentElement.classList.contains('wait')";
+        demo.Slow = TimeSpan.FromSeconds(2);
+        app.Pretend(new(BoardStage.Starting));
+        board.Page.Stop(); // As at the first start.
+        app.Pretend(works);
+        await Task.Delay(1000);
+        Assert.False(board.Page.Ready);
+        Assert.Contains("Loading the board", Seen());
+        await Until(() => board.Page.Ready);
+        Assert.Equal("true", await board.Page.Run(cards));
+        demo.Slow = default;
 
         // The usual settings come back, and what is not a choice stays.
         settings.Section = 1;

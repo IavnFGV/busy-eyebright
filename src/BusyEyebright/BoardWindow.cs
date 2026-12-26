@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media.Animation;
 using BusyGarden.Motion;
+using BusyGarden.Motion.Data;
 using BusyGarden.Wpf;
 
 namespace BusyEyebright;
@@ -23,6 +25,7 @@ internal sealed class BoardWindow : Window
     private readonly Border note = new() { Margin = new Thickness(20, 0, 20, 10) };
     private Action? mainAction, otherAction;
     private bool ending;
+    private long? since; // The flower is on the screen from this moment.
     private BoardStage? pressed; // Its button has been pressed: the buttons of that stage stay while the work goes on.
 
     internal BoardWindow(App app)
@@ -73,6 +76,7 @@ internal sealed class BoardWindow : Window
         Content = new DockPanel { Children = { header, note, new Grid { Children = { scroll, page } } } };
 
         page.Changed += Tell;
+        page.Leave = Leave;
         page.Failed += error => app.Services.Log("page", error);
         app.Theme.Changed += ShowState;
         Speech.Changed += ShowState;
@@ -142,14 +146,38 @@ internal sealed class BoardWindow : Window
         Dispatcher.BeginInvoke(() => FrameFlight.Hide(this, sign, app.NearClock));
     }
 
-    private void Wake() => page.Wake(IsVisible && WindowState != WindowState.Minimized);
+    private void Wake()
+    {
+        var on = IsVisible && WindowState != WindowState.Minimized;
+        since = on && !page.Ready ? since ?? Environment.TickCount64 : null;
+        page.Wake(on);
+        Tell();
+    }
+
+    /// <summary>The page is drawn. A flower that has only just come would flash, so it stays for a moment, then goes out.</summary>
+    private async Task Leave()
+    {
+        if (!Animations.Allowed || since is not { } from) return;
+        var hold = Timings.Get("load-hold").Seconds * 1000 - (Environment.TickCount64 - from);
+        if (hold > 0) await Task.Delay((int)hold);
+        if (since == null) return; // The window is hidden: nobody sees it.
+        var fade = TimeSpan.FromSeconds(Timings.Get("load-fade").Seconds);
+        message.BeginAnimation(OpacityProperty, new DoubleAnimation(0, fade));
+        await Task.Delay(fade);
+    }
 
     /// <summary>The words that stand in the place of the page while it is not there.</summary>
     private void Tell()
     {
         message.Visibility = page.Ready ? Visibility.Collapsed : Visibility.Visible;
+        if (page.Ready)
+        {
+            since = null;
+            message.BeginAnimation(OpacityProperty, null);
+        }
+        else if (IsVisible && WindowState != WindowState.Minimized) since ??= Environment.TickCount64;
         var now = app.State;
-        var waits = !page.Ready && !page.Unable && now.Stage is BoardStage.Moving or BoardStage.Starting or BoardStage.Works;
+        var waits = !page.Ready && !page.Unable && !page.Late && now.Stage is BoardStage.Moving or BoardStage.Starting or BoardStage.Works;
         // The board may know already that nobody waits, but its page is not here yet.
         Moves.Words(state, waits && now is { Stage: BoardStage.Works, Reading: false, Waits.Count: 0 } ? Speech.Text("board.starting") : Phrases.State(now));
         if (waits) flower.Check(Animations.Now);
@@ -167,6 +195,7 @@ internal sealed class BoardWindow : Window
             { Stage: BoardStage.Broken } => (Speech.Text("board.broken"), Speech.Text("board.broken-more")),
             { Stage: BoardStage.Failed } => (Speech.Text("board.failed"), Speech.Text("board.failed-more")),
             { Stage: BoardStage.Works } when page.Unable => (Speech.Text("page.unable"), Speech.Text("page.unable-more")),
+            { Stage: BoardStage.Works } when page.Late => (Speech.Text("page.late"), Speech.Text("page.late-more")),
             { Stage: BoardStage.Works, Reading: true } => (Speech.Text("board.reading"), Speech.Text("board.reading-more")),
             _ => (Speech.Text("board.starting"), Speech.Text("board.starting-more")),
         };
@@ -193,6 +222,9 @@ internal sealed class BoardWindow : Window
                 break;
             case BoardStage.Works when page.Unable:
                 (first, second) = ((Speech.Text("page.browser"), () => { if (app.State.Address is { } address) Links.Open(address.AbsoluteUri); }), (Speech.Text("page.webview"), () => Links.Open(WebViewPage)));
+                break;
+            case BoardStage.Works when page.Late || pressed == BoardStage.Works:
+                first = (Speech.Text("board.again"), page.Again);
                 break;
         }
         (main.Content, mainAction, main.Visibility) = (first?.Text, first?.Act, first == null ? Visibility.Collapsed : Visibility.Visible);
