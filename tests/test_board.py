@@ -44,6 +44,11 @@ class Case(unittest.TestCase):
         self.board.program = lambda name: None          # what is installed on this computer changes nothing
         self.addCleanup(lambda: self.board.ledger.close())
 
+    def ran(self, args, options):
+        """What a window runs, as one line. The program in it is never seen by a shell of Windows."""
+        self.assertEqual(args[-1], starting.KEEPER)
+        return subprocess.list2cmdline([options["env"][starting.RUN]]) + " " + options["env"][starting.WITH]
+
     def chat(self, key, *lines, entry="cli", cwd="D:\\projects\\garden"):
         """lines: (minutes ago, kind, text or tool or error)."""
         rows = [{"type": "session-owner", "accountUuid": "u1"}, {"type": "ai-title", "aiTitle": "Чат " + key}]
@@ -122,7 +127,7 @@ class Case(unittest.TestCase):
             self.board.stop(back)
             for call, chat in ((self.board.open, window), (self.board.open, closed), (self.board.stop, window), (self.board.stop, closed), (self.board.open, "nobody")):
                 self.assertRaises(ValueError, call, chat)
-        self.assertEqual([a[-2:] for a, _ in started], [["--resume", closed], ["attach", "0a1b2c3d"], ["stop", "0a1b2c3d"]])
+        self.assertEqual([self.ran(*w) for w in started[:-1]] + [started[-1][0]], [f"claude --resume {closed}", "claude attach 0a1b2c3d", ["claude", "stop", "0a1b2c3d"]])
         self.assertFalse([k for _, o in started for k in o["env"] if k.startswith("CLAUDE")])
 
     # New chats from the board.
@@ -198,14 +203,14 @@ class Case(unittest.TestCase):
         self.assertEqual((card["col"], card["project"], card["email"]), ("ask", "garden", "anna@example.com"))
         with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
             self.board.open(full)
-        self.assertEqual(self.windows[0][0][-2:], ["attach", "0a1b2c3d"])
+        self.assertEqual(self.ran(*self.windows[0]), "claude attach 0a1b2c3d")
 
     def test_start_and_open(self):
         _, given = self.project()
         with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
             self.board.start({**given, "open": True})
             self.board.start({**given, "key": "press-0002", "window": True, "text": "& calc"})
-        self.assertEqual([a[:2] + a[3:] for a, _ in self.windows], [["cmd.exe", "/k", "attach", "0a1b2c3d"], ["cmd.exe", "/k"]])
+        self.assertEqual([self.ran(*w) for w in self.windows], ["claude attach 0a1b2c3d", "claude "])
         self.assertEqual(len(self.calls), 2)        # a window starts nothing in the background
 
     def installed(self):
@@ -240,7 +245,9 @@ class Case(unittest.TestCase):
             with self.assertRaises(texts.Refusal) as said:
                 self.board.start({**given, "agent": "antigravity", "key": "press-2001"})
             self.assertEqual((said.exception.key, "agy" in str(said.exception)), ("board.no_program", True))
-        self.assertEqual([a for a, _ in self.windows], [[node, script, "--no-daemon", "--", text], [agy, "--prompt-interactive", text], [node, script, "--no-daemon"], [agy], [node, script, "--", "x"]])
+        self.assertEqual([self.ran(*w).rstrip() for w in self.windows], [subprocess.list2cmdline(line) for line in (
+            [node, script, "--no-daemon", "--", text], [agy, "--prompt-interactive", text], [node, script, "--no-daemon"], [agy], [node, script, "--", "x"])])
+        self.assertFalse([a for a, _ in self.windows if "сразу" in " ".join(a)])
         self.assertEqual({(Path(o["cwd"]), o["creationflags"]) for _, o in self.windows}, {(Path(given["folder"]), 0x10)})
         self.assertFalse([k for _, o in self.windows for k in o["env"] if k.startswith(("CLAUDE", "CODEX_"))])
 
@@ -256,9 +263,38 @@ class Case(unittest.TestCase):
             self.assertEqual((self.board.choices()[1]["agents"], self.board.choices()[1]["accounts"]), (["codex"], {}))
             self.board.start({"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/Tea", "agent": "codex", "text": text})
         (args, options), = opened
-        self.assertEqual((args[:7], args[-3:-1]), (["wsl.exe", "-d", "Ubuntu", "-u", "a", "--cd", "/home/a/projects/Tea"], ["bash", "-lic"]))
-        self.assertNotIn("rm -rf", " ".join(args))
+        self.assertNotIn("rm -rf", self.ran(args, options))
+        args = [options["env"][starting.RUN], *options["env"][starting.WITH].split()]
+        self.assertEqual((args[:7], args[9:11]), (["wsl.exe", "-d", "Ubuntu", "-u", "a", "--cd", "/home/a/projects/Tea"], ["bash", "-lic"]))
         self.assertEqual((options["env"]["EYEBRIGHT_TASK"], options["env"]["WSLENV"]), (text, "OLD/p:EYEBRIGHT_TASK/u"))
+
+    @unittest.skipUnless(board.WIN, "a window of Windows")
+    def test_a_window_stays_only_after_an_error(self):
+        text, told = '--всё "сразу" & del | %PATH% $HOME `id` \\"\nвторая строка', self.home / "told"
+        for code, program in ((0, sys.executable), (3, sys.executable), (0, str(self.home / "none.exe"))):
+            told.unlink(missing_ok=True)
+            script = f"import json, os, sys; open({str(told)!r}, 'w').write(json.dumps([sys.argv[1], [k for k in os.environ if k.startswith('EYEBRIGHT_')]])); sys.exit({code})"
+            args, env = starting.kept([program, "-c", script, text], dict(os.environ))
+            done = subprocess.run(args, env=env, input=b"echo STAYS\r\n", capture_output=True, timeout=60)
+            self.assertEqual((done.returncode, b"STAYS" in done.stdout), (0, bool(code) or "none" in program), done)
+            if "none" not in program:
+                self.assertEqual(json.loads(told.read_text()), [text, []])
+        with self.assertRaises(texts.Refusal) as said:
+            starting.kept(["agy.exe", '"' * starting.LINE], {})
+        self.assertEqual(said.exception.key, "board.too_long")
+
+    @unittest.skipIf(board.WIN or not shutil.which("bash"), "a shell of Linux")
+    def test_a_window_of_a_linux_stays_only_after_an_error(self):
+        bin = self.home / "bin"
+        bin.mkdir()
+        for code in (0, 3):
+            for name in ("codex", "agy"):
+                (bin / name).write_text(f"#!/bin/sh\n[ \"$1\" = --help ] || exit {code}\n")
+                (bin / name).chmod(0o755)
+            opened = board.Place("Ubuntu", self.home, "/proc").claude(["resume", "x"], "/p", None, True, "codex")[0]
+            for line in (["bash", "-c", *opened[opened.index("-lic") + 1:]], *(["bash", "-c", starting.linux_script(agent)] for agent in starting.OTHERS)):
+                done = subprocess.run(line, env={**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "EYEBRIGHT_TASK": "x"}, input=b"echo STAYS; exit 5\n", capture_output=True, timeout=20)
+                self.assertEqual((done.returncode, b"STAYS" in done.stdout), (0, bool(code)), done)
 
     @unittest.skipIf(board.WIN or not shutil.which("bash"), "a shell of Linux")
     def test_the_script_of_a_linux_gives_the_task_whole(self):
@@ -435,7 +471,7 @@ class Case(unittest.TestCase):
         here, linux = board.Place("Windows", self.home), board.Place("Ubuntu", self.home, "/proc")
         self.assertIsNone(here.config(here.folder_of("anna@example.com")))
         args, options = here.claude(["--resume", "x"], "D:\\p", here.config(here.folder_of("bob@example.com")), True)
-        self.assertEqual((args[:2], options["cwd"], options["env"]["CLAUDE_CONFIG_DIR"]), (["cmd.exe", "/k"], "D:\\p", str(extra)))
+        self.assertEqual((args, options["cwd"], options["env"]["CLAUDE_CONFIG_DIR"]), (["claude", "--resume", "x"], "D:\\p", str(extra)))
         args, _ = linux.claude(["--resume", "x"], "/p", linux.config(extra), True)
         self.assertIn(f"CLAUDE_CONFIG_DIR=/home/{self.home.name}/.claude-accounts/bob@example.com", args)
 
@@ -910,7 +946,7 @@ class Case(unittest.TestCase):
                 self.assertRaises(ValueError, self.board.open, key)
             self.assertRaises(ValueError, self.board.stop, closed)
         (args, options), = started
-        self.assertEqual((args, options["cwd"]), (["cmd.exe", "/k", "agy", "--conversation", closed], "D:\\projects\\my garden"))
+        self.assertEqual((self.ran(args, options), options["cwd"]), (f"agy --conversation {closed}", "D:\\projects\\my garden"))
 
     def test_antigravity_spending_of_old_chats(self):
         main = self.antigravity("main", (60 * 24 * 30, "user", "делай"), (60 * 24 * 30, "say", "Готово."))
@@ -1267,10 +1303,10 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
                 self.assertRaises(ValueError, self.board.open, key)
             self.assertRaises(ValueError, self.board.stop, closed)
         (args, options), = started
-        self.assertEqual((args[-3:], options["cwd"]), (["codex", "resume", closed], here))
+        self.assertEqual((self.ran(args, options), options["cwd"]), (f"codex resume {closed}", here))
         self.assertFalse([k for k in options["env"] if k.startswith("CLAUDE") or k == "CODEX_THREAD_ID"])
         args, _ = board.Place("Ubuntu", self.home, "/proc").claude(["resume", closed], "/p", None, True, "codex")
-        self.assertEqual((args[args.index("--cd") + 1], args[-4:]), ("/p", ['command codex "$@"; exec bash', "codex", "resume", closed]))
+        self.assertEqual((args[args.index("--cd") + 1], args[-4:]), ("/p", ['command codex "$@" || { bash; exit 0; }', "codex", "resume", closed]))
 
     @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
     def test_copied_command_is_only_text_for_the_shell(self):
