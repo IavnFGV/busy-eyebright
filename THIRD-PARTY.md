@@ -10,4 +10,6 @@
 
 Контуры логотипов OpenAI и Claude взяты из набора [Simple Icons](https://simpleicons.org), лицензия CC0. Контур знака Antigravity взят со [страницы для прессы](https://antigravity.google/press/). Сами знаки принадлежат OpenAI, Anthropic и Google и стоят здесь только для того, чтобы было видно, о чьём лимите речь. Очанка с этими компаниями не связана.
 
+Запуск чатов в фоне сделан по примеру [Mizar](https://github.com/Przemotar/mizar) и [CodeShellManager](https://github.com/umage-ai/CodeShellManager), лицензия у обоих MIT. Взяты подходы и список известных ловушек, кода из них здесь нет.
+
 Установщик собран программой [Inno Setup](https://jrsoftware.org/isinfo.php).
