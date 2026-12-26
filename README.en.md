@@ -2,7 +2,7 @@
 <h1 align="center">Eyebright</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
-Starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts and Codex chats, in Windows and in running WSL. It used to be called `claude-board`.
+Starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">
@@ -34,7 +34,7 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - What the agent does is folded into a line, such as "Files read: 2". Click it, or turn on "Show every action".
 - A long conversation opens at its end; "Show earlier" goes back to the beginning.
 - The output of commands and the text of edits are not shown here, they are in the chat itself.
-- It works for Claude and Codex chats. `Esc` closes the conversation; the chat goes on.
+- It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 
 ### A new task
 The "New task" button above the board starts a Claude Code chat: choose a project and an account, write what should be done and press "Start". No terminal is needed.

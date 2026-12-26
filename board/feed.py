@@ -12,8 +12,9 @@ MOST = 16 * PIECE       # and at most for one answer: a log may hold hundreds of
 ENOUGH = 40             # things to show at first
 LONG = 20_000           # letters of one message
 TOOLS = {"Bash": "run", "PowerShell": "run", "Monitor": "run", "Read": "read", "Grep": "find", "Glob": "find", "ToolSearch": "find", "Edit": "edit", "NotebookEdit": "edit",
+         "run_command": "run", "read_file": "read", "edit_file": "edit", "write_file": "write", "search_web": "web", "invoke_subagent": "helper",
          "Write": "write", "WebSearch": "web", "WebFetch": "web", "Agent": "helper", "Task": "helper", "Skill": "skill"}
-NAMED = ("description", "command", "file_path", "notebook_path", "pattern", "query", "url", "skill")
+NAMED = ("description", "command", "file_path", "notebook_path", "pattern", "query", "url", "skill", "toolSummary", "CommandLine", "Path", "Role")
 SKIPPED = ("<", "This session is being continued", "Caveat:")
 CHANGES = {"add": "write", "delete": "delete", "update": "edit"}
 
@@ -99,10 +100,33 @@ def codex(d, home):
             yield "did", ["web", line(item.get("query"))]
 
 
+def antigravity(d, home):
+    """A step that has failed is not the end: the agent sees it and goes on. Why a chat has stopped stands on its card."""
+    kind, text = d.get("type"), (d.get("content") or "").strip()
+    if d.get("status") == "CANCELED":
+        yield "cut", ""
+    elif kind == "USER_INPUT":
+        found = re.search(r"<USER_REQUEST>\s*(.*?)\s*(</USER_REQUEST>|$)", text, re.S)
+        if found[1] if found else text:
+            yield "me", found[1] if found else text
+    elif kind == "PLANNER_RESPONSE":
+        if text:
+            yield "say", text
+        for call in d.get("tool_calls") or []:
+            name, given = call.get("name") or "", call.get("args") or {}
+            key = next((k for k in NAMED if given.get(k)), None)
+            yield "did", [TOOLS.get(name, "other"), line(near(given[key], home) if key == "Path" else given[key]) if key else line(name)]
+
+
+KINDS = {"claude": claude, "codex": codex, "antigravity": antigravity}
+
+
 def wanted(raw, agent):
     """Only the lines that may be shown are taken apart: the rest is most of a log."""
     if agent == "codex":
         return b'"item_completed"' in raw[:400] or b"request_user_input" in raw or b'"turn_aborted"' in raw[:400] or b'"task_complete"' in raw[:400]
+    if agent == "antigravity":
+        return b'"USER_INPUT"' in raw or b'"PLANNER_RESPONSE"' in raw or b'"CANCELED"' in raw
     return b'"type":"assistant"' in raw or b'"type":"user"' in raw or b'"type": "assistant"' in raw or b'"type": "user"' in raw
 
 
@@ -111,8 +135,8 @@ def items(raw, agent, home):
         return []
     try:
         d = json.loads(raw)
-        at = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
-        return [{"kind": kind, "at": at, "what": what[:LONG] + "…" if isinstance(what, str) and len(what) > LONG else what} for kind, what in (codex if agent == "codex" else claude)(d, home)]
+        at = datetime.fromisoformat(d["created_at" if agent == "antigravity" else "timestamp"].replace("Z", "+00:00")).timestamp()
+        return [{"kind": kind, "at": at, "what": what[:LONG] + "…" if isinstance(what, str) and len(what) > LONG else what} for kind, what in KINDS[agent](d, home)]
     except (ValueError, KeyError, TypeError, AttributeError):
         return []
 

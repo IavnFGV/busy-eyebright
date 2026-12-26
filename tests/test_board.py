@@ -354,6 +354,12 @@ class Case(unittest.TestCase):
         self.assertEqual([(i["kind"], i["what"]) for i in self.board.feed(key)["items"]], [
             ("me", "Полей"), ("did", ["run", "ls beds"]), ("did", ["write", "a.md"]), ("did", ["edit", "b.md"]), ("ask", "Удобрить?"), ("say", "Полил."), ("stop", "Лимит")])
 
+    def test_feed_of_antigravity(self):
+        key = self.antigravity("a", (9, "user", "Полей"), (8, "call", "beds/a.md"), (8, "step", "DONE"), (7, "error", "нет доступа"), (6, "system", "тайное"), (5, "say", "Полил."), (4, "step", "CANCELED"))
+        self.board.refresh()
+        self.assertEqual([(i["kind"], i["what"]) for i in self.board.feed(key)["items"]],
+                         [("me", "Полей"), ("did", ["read", "beds/a.md"]), ("say", "Полил."), ("cut", "")])
+
     def test_account_folder_goes_with_the_chat(self):
         extra = self.home / ".claude-accounts" / "bob@example.com"
         extra.mkdir(parents=True)
@@ -707,6 +713,114 @@ class Case(unittest.TestCase):
                 out.write(json.dumps({"timestamp": at, "ordinal": i, "type": kind, "payload": payload}, ensure_ascii=False, separators=(",", ":")) + "\n")
         self.board.walked.clear()
         return key
+
+    def antigravity(self, name, *lines, home=None, **about):
+        """A made-up chat of Antigravity: lines of the log (minutes ago, kind, what) and what the database says."""
+        key, root = f"0a1b2c3d-0000-4000-8000-{int.from_bytes(name.encode()[:5], 'big'):012x}", (home or self.home) / ".gemini" / "antigravity-cli"
+        file = root / "brain" / key / ".system_generated" / "logs" / "transcript.jsonl"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        step = len(file.read_text(encoding="utf-8").splitlines()) if file.exists() else 0
+        with open(file, "a", encoding="utf-8") as out:
+            for step, (ago, kind, what) in enumerate(lines, step):
+                model = {"model": "gemini-4-carbon-high", "input_tokens": 100, "cache_read_tokens": 1000, "output_tokens": 10}
+                row = {"user": {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": f"<USER_REQUEST>\n{what}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: x"},
+                       "say": {"type": "PLANNER_RESPONSE", "content": what, **model}, "call": {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": what}}], **model},
+                       "step": {"type": "GENERIC", "content": "Created At: x", "status": what}, "error": {"type": "GENERIC", "status": "ERROR", "error": what},
+                       "system": {"type": "SYSTEM_MESSAGE", "content": what}}[kind]
+                at = datetime.fromtimestamp(self.now - ago * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                out.write(json.dumps({"step_index": step, "source": "MODEL", "status": "DONE", "created_at": at, **row}, ensure_ascii=False) + "\n")
+        os.utime(file, (self.now - lines[-1][0] * 60,) * 2)
+        db = sqlite3.connect(root / "conversation_summaries.db")
+        db.execute("CREATE TABLE IF NOT EXISTS conversation_summaries(conversation_id PRIMARY KEY, title, preview, workspace_uris, status, parent_conversation_id, nesting_depth, non_top_level, has_waiting_steps)")
+        row = {"conversation_id": key, "title": name, "preview": "", "workspace_uris": '["file:///D:/projects/my%20garden"]', "status": "CASCADE_RUN_STATUS_IDLE", "parent_conversation_id": "",
+               "nesting_depth": 0, "non_top_level": 0, "has_waiting_steps": 0, **about}
+        db.execute(f"INSERT OR REPLACE INTO conversation_summaries({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
+        db.commit()
+        db.close()
+        return key
+
+    def test_antigravity_columns(self):
+        busy = {"status": "CASCADE_RUN_STATUS_RUNNING"}
+        works = self.antigravity("works", (9, "user", "делай"), (9, "say", "Собираю."), (1, "call", "a.py"), **busy)
+        held = {works,
+                self.antigravity("asks", (9, "user", "делай"), (8, "call", "a.py"), has_waiting_steps=1, **busy),
+                self.antigravity("silent", (90, "user", "делай"), (50, "call", "a.py"), **busy),
+                self.antigravity("open", (9, "user", "делай"), (9, "say", "Готово."))}
+        self.antigravity("killed", (9, "user", "делай"), (8, "call", "a.py"), (8, "step", "DONE"), **busy)              # the database still says it runs
+        self.antigravity("denied", (9, "user", "делай"), (8, "call", "a.py"), (8, "error", "user denied permission"))
+        self.antigravity("question", (9, "user", "делай"), (9, "say", "Готово.\n\nВыпустить?"), (8, "system", "A task has finished?"))
+        self.antigravity("stopped", (9, "user", "делай"), (8, "step", "CANCELED"))
+        self.antigravity("", (9, "user", "первые слова"), (8, "say", "Готово."), preview="первые слова")
+        self.antigravity("program", (9, "user", "делай"), (8, "say", "Продолжать?"), non_top_level=1)
+        self.antigravity("helper", (9, "user", "делай"), (8, "say", "Продолжать?"), parent_conversation_id=works, nesting_depth=1)
+        with unittest.mock.patch.object(board.Place, "antigravity_open", lambda _, key: key in held):
+            cards = self.cards()
+        self.assertEqual({k: c["col"] for k, c in cards.items()}, {"works": "now", "asks": "ask", "silent": "stuck", "open": "ok", "killed": "stuck", "denied": "stuck",
+                                                                  "question": "ask", "первые слова": "ok"})
+        self.assertEqual((cards["works"]["note"], cards["killed"]["note"], cards["denied"]["note"], cards["question"]["q"]),
+                         ("Собираю.", "Чат закрыт посреди работы", "user denied permission", ["Выпустить?"]))
+        card = cards["works"]
+        self.assertEqual((card["agent"], card["project"], card["cwd"], card["model"], card["live"], card["account"]),
+                         ("antigravity", "my garden", "D:\\projects\\my garden", "gemini-4-carbon-high", True, None))
+        self.assertEqual(card["spent"][1], 3 * 1110)            # with its helper
+        again = board.Board(self.board.fixed, self.board.cache, self.home)
+        self.addCleanup(again.ledger.close)
+        self.assertEqual([c.save() for c in again.chats.values()], [c.save() for c in self.board.chats.values()])
+        self.antigravity("question", (5, "user", "да"), (4, "say", "Выпустил."))
+        self.assertEqual(self.cards()["question"]["col"], "ok")
+
+    def test_antigravity_in_a_linux(self):
+        """Its locks are not seen: a chat that wrote lately is believed, an old one is not."""
+        home = self.home / "linux"
+        self.board.fixed = [board.Place("Ubuntu", home, "/proc")]
+        self.antigravity("fresh", (9, "user", "делай"), (2, "call", "a.py"), home=home, status="CASCADE_RUN_STATUS_RUNNING", workspace_uris='["file:///home/a/projects/garden"]')
+        self.antigravity("old", (90, "user", "делай"), (50, "call", "a.py"), home=home, status="CASCADE_RUN_STATUS_RUNNING")
+        cards = self.cards()
+        self.assertEqual({k: (c["col"], c["unseen"]) for k, c in cards.items()}, {"fresh": ("now", True), "old": ("stuck", True)})
+        self.assertEqual(cards["fresh"]["cwd"], "/home/a/projects/garden")
+
+    def test_antigravity_of_another_version(self):
+        self.chat("c", (9, "user", "делай"), (8, "agent", "Готово."))
+        self.antigravity("a", (9, "user", "делай"), (8, "say", "Готово."))
+        root = self.home / ".gemini" / "antigravity-cli"
+        log = next(root.rglob("transcript.jsonl"))
+        log.write_text("[1]\n{broken\n" + '{"type":"NEW"}\n' + log.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(sorted(self.cards()), ["a", "c"])
+        db = root / "conversation_summaries.db"
+        db.write_bytes(b"not a database, something else entirely" * 9)
+        self.assertEqual(sorted(self.cards()), ["a", "c"])          # the chat stays as it was
+        db.unlink()
+        other = sqlite3.connect(db)
+        other.execute("CREATE TABLE conversation_summaries(conversation_id, heading)")
+        other.execute("INSERT INTO conversation_summaries VALUES(?,?)", (log.parts[-4], "x"))
+        other.commit()
+        other.close()
+        self.assertEqual(sorted(self.cards()), ["a", "c"])
+        shutil.rmtree(log.parents[2])
+        self.assertEqual(sorted(self.cards()), ["c"])               # deleted
+
+    def test_antigravity_opens_in_a_terminal(self):
+        closed, held = self.antigravity("a", (9, "user", "делай"), (8, "say", "Выпустить?")), self.antigravity("b", (9, "user", "делай"), (8, "say", "Выпустить?"))
+        started = []
+        self.board.popen = lambda args, **o: started.append((args, o))
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board.Place, "antigravity_open", lambda _, key: key == held), \
+                unittest.mock.patch.object(board.os.path, "isdir", lambda _: True):
+            self.board.refresh()
+            self.board.open(closed)
+            for key in (closed, held):
+                self.assertRaises(ValueError, self.board.open, key)
+            self.assertRaises(ValueError, self.board.stop, closed)
+        (args, options), = started
+        self.assertEqual((args, options["cwd"]), (["cmd.exe", "/k", "agy", "--conversation", closed], "D:\\projects\\my garden"))
+
+    def test_antigravity_spending_of_old_chats(self):
+        main = self.antigravity("main", (60 * 24 * 30, "user", "делай"), (60 * 24 * 30, "say", "Готово."))
+        self.antigravity("helper", (60 * 24 * 30, "user", "делай"), (60 * 24 * 30, "say", "Готово."), parent_conversation_id=main, nesting_depth=1)
+        self.board.refresh()
+        self.assertEqual(self.board.data["cards"], [])
+        self.board.fill()
+        report = self.board.report({"days": "0", "by": "agent"})
+        self.assertEqual((report["agent"][0][:2], report["tokens"], len(report["chat"]), report["chat"][0][1]), (["antigravity", "Antigravity"], 2 * 1110, 1, "main"))
 
     @staticmethod
     def tokens(given, read, output, total=None, limits=None):
@@ -1065,14 +1179,16 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         script = page[page.index("const command="):page.index("async function ask(")]
         folders = ["D:\\$(calc)\\it's", "D:\\\u2019;calc;\u2019 [1]", "/p/it's $(calc) `calc`"]
         cards = [{"place": "Windows", "cwd": folders[0], "config": folders[0], "session": "s"}, {"place": "Windows", "cwd": folders[1], "agent": "codex", "session": "s"},
-                 {"place": "Ubuntu", "cwd": folders[2], "config": folders[2], "session": "s"}, {"place": "Ubuntu", "cwd": folders[2], "agent": "codex", "session": "s"}]
+                 {"place": "Ubuntu", "cwd": folders[2], "config": folders[2], "session": "s"}, {"place": "Ubuntu", "cwd": folders[2], "agent": "codex", "session": "s"},
+                 {"place": "Windows", "cwd": folders[0], "agent": "antigravity", "session": "s"}]
         done = subprocess.run([shutil.which("node"), "-"], input=(script + f"console.log(JSON.stringify({json.dumps(cards)}.map(command)))").encode(), capture_output=True, timeout=60)
         shell = "'/p/it'\\''s $(calc) `calc`'"
         self.assertEqual(json.loads(done.stdout or b"0"), [
             "cd -LiteralPath 'D:\\$(calc)\\it''s'; $env:CLAUDE_CONFIG_DIR='D:\\$(calc)\\it''s'; claude --resume s",
             "cd -LiteralPath 'D:\\\u2019\u2019;calc;\u2019\u2019 [1]'; codex resume s",
             f"cd {shell} && CLAUDE_CONFIG_DIR={shell} command claude --resume s",
-            f"cd {shell} && command codex resume s"], done.stderr)
+            f"cd {shell} && command codex resume s",
+            "cd -LiteralPath 'D:\\$(calc)\\it''s'; agy --conversation s"], done.stderr)
 
     def test_a_quick_answer_in_a_branched_codex_chat(self):
         """The history of the first chat and the first own request, all in one second. The ids carry the time, as in the logs of Codex."""
@@ -1106,6 +1222,20 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertEqual(sorted(self.cards()), ["a"])
         next((home / ".codex").rglob("rollout-*.jsonl")).unlink()
         self.assertEqual(sorted(self.cards()), [])              # the folder is read and empty
+
+    def test_antigravity_lock(self):
+        file, place = self.home / ".gemini" / "antigravity-cli" / "presence" / "k.lock", board.Place("", self.home)
+        self.assertFalse(place.antigravity_open("k"))
+        file.parent.mkdir(parents=True)
+        file.write_text("{}")
+        self.assertFalse(place.antigravity_open("k"))
+        self.assertIsNone(board.Place("Ubuntu", self.home, "/proc").antigravity_open("k"))
+        if board.WIN:
+            import msvcrt
+            with open(file, "r+b") as held:
+                msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+                self.assertTrue(place.antigravity_open("k"))
+                msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1)
 
     def test_codex_lock(self):
         file, place = self.home / ".codex" / "thread-writer-locks" / "k.lock", board.Place("", self.home)
