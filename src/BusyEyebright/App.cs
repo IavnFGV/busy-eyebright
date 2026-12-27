@@ -46,8 +46,9 @@ internal sealed class App(bool demo, bool updated) : Application
         Animations.User = Settings.Animation;
         DispatcherUnhandledException += (_, error) =>
         {
-            Services.Log("crash", error.Exception);
-            error.Handled = tray != null; // Once it lives near the clock, one failed action does not end it.
+            if (tray == null) return; // It ends the program, and Crash.Watch writes it down.
+            Services.Log(BusyGarden.Support.Crash.Operation, error.Exception);
+            error.Handled = true; // Once it lives near the clock, one failed action does not end it.
         };
 
         tray = new TrayIcon((_, _) => { }, Phrases.Tip(State));

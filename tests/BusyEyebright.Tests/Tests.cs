@@ -135,6 +135,24 @@ public sealed class Tests
         Assert.Equal(russian.Order(), used.Distinct().Order());
     }
 
+    /// <summary>A copy that does not answer must not look as if all is well. A build that cannot answer is believed.</summary>
+    [Fact]
+    public void SecondCopyWaitsForAnAnswer()
+    {
+        var name = @"Local\BusyEyebright.Tests." + Guid.NewGuid().ToString("N");
+        using var show = new EventWaitHandle(false, EventResetMode.AutoReset);
+        Assert.True(Program.Answers(show, name, TimeSpan.Zero));
+        Assert.True(show.WaitOne(0));
+
+        using var answer = new EventWaitHandle(true, EventResetMode.ManualReset, name); // The answer to somebody before.
+        Assert.False(Program.Answers(show, name, TimeSpan.FromMilliseconds(100)));
+        Assert.True(show.WaitOne(0));
+
+        var shown = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => answer.Set(), null, Timeout.Infinite, false);
+        Assert.True(Program.Answers(show, name, TimeSpan.FromSeconds(10)));
+        shown.Unregister(null);
+    }
+
     private static string Home([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
 
     [Fact]
@@ -158,6 +176,7 @@ public sealed class Tests
         var journal = File.ReadAllText(AppFolder.Of("events.jsonl"));
         Assert.Contains("board_fell", journal);
         Assert.Contains("System.IO.IOException", journal);
+        Assert.Contains("Tests.JournalHasOnlyWords", journal);
         Assert.DoesNotContain("secret", journal);
     }
 
@@ -178,7 +197,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 4 * (9 + 4 + 6 + 5 + 1 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 4 * (9 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)

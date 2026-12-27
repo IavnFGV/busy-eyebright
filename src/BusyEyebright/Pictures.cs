@@ -110,6 +110,8 @@ internal static class Pictures
             settings.AskReset(true);
             await Shoot(settings, "reset");
             settings.AskReset(false);
+            await Helped(false);
+            await Helped(true);
         });
         app.Services.Checker.UseDemoRelease();
         app.Services.Find();
@@ -139,6 +141,16 @@ internal static class Pictures
                     Speech.Choose(language); // The last: the choices are drawn again after it.
                     await shoot();
                 }
+        }
+
+        async Task Helped(bool hung)
+        {
+            var rescue = Rescue.Make(app.Services, hung, () => { });
+            (rescue.WindowStartupLocation, rescue.Left, rescue.Top) = (WindowStartupLocation.Manual, Outside, 0);
+            (rescue.ShowActivated, rescue.ShowInTaskbar, rescue.AppearOnShow) = (false, false, false);
+            rescue.Show();
+            await Shoot(rescue, hung ? "hung" : "crash");
+            rescue.Close();
         }
 
         async Task Sections(string what)
