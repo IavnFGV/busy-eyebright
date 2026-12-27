@@ -38,6 +38,7 @@
   "menu.new-version": "there is a new version",
   "menu.open": "Open the board",
   "menu.settings": "Settings",
+  "page.folder": "Choose a folder",
   "page.browser": "Open in the browser",
   "page.late": "The board is taking long to open",
   "page.late-more": "You can wait a little more or try again. If that does not help, write to the developer.",

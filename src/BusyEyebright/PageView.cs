@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,6 +10,7 @@ using BusyGarden.Motion.Data;
 using BusyGarden.Wpf;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
 
 namespace BusyEyebright;
 
@@ -20,7 +22,7 @@ internal sealed partial class PageView : Border
     private static partial Regex Request();
     private static Task<CoreWebView2Environment>? shared; // One browser for all the windows.
 
-    private const string Drawn = "\"drawn\"", Fold = "\"fold\"", Unfold = "\"unfold\""; // All that the page can tell besides the requests about a chat: its cards are there, the limits are folded or not.
+    private const string Drawn = "\"drawn\"", Fold = "\"fold\"", Unfold = "\"unfold\""; // All that the page can tell besides the requests about a chat and for a folder: its cards are there, the limits are folded or not.
     private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
     private CoreWebView2? core;
@@ -82,6 +84,8 @@ internal sealed partial class PageView : Border
 
     /// <summary>For the journal: what the browser did, a word about the trouble and how long it took.</summary>
     internal event Action<string, string?, long>? Did;
+    /// <summary>Asks the person for a folder; an empty word when they have changed their mind. The tests answer instead.</summary>
+    internal Func<Window?, string, string> Pick { get; set; } = PickFolder;
 
     /// <param name="page">Null while there is no board.</param>
     internal void Show(Uri? page)
@@ -237,6 +241,42 @@ internal sealed partial class PageView : Border
         catch (Exception error) when (error is COMException or InvalidOperationException) { }
     }
 
+    /// <summary>The path written in the page when it asks for the window to choose a folder; null for any other word.</summary>
+    internal static string? Wanted(string json)
+    {
+        if (!json.StartsWith("\"pick:", StringComparison.Ordinal)) return null;
+        try { return JsonSerializer.Deserialize<string>(json)![5..]; }
+        catch (JsonException) { return null; }
+    }
+
+    // The page hears nothing but the path, and only this very page.
+    private void Choose(string near)
+    {
+        var (page, began, answer, problem) = (going, Environment.TickCount64, "failed:", (string?)null);
+        try { answer = "folder:" + Pick(Window.GetWindow(this), Near(near)); }
+        catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException or IOException) { problem = error.GetType().Name; }
+        Did?.Invoke("pick_folder", problem, Environment.TickCount64 - began);
+        if (core == null || going != page) return;
+        try { core.PostWebMessageAsString(answer); }
+        catch (Exception error) when (error is COMException or InvalidOperationException) { }
+    }
+
+    /// <summary>The written folder or the closest one above it that is there. Only on a disk of this computer: another one may keep the window waiting.</summary>
+    internal static string Near(string path)
+    {
+        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] is not ('\\' or '/')) return "";
+        if (new DriveInfo(path[..1]).DriveType is not (DriveType.Fixed or DriveType.Removable)) return "";
+        for (var folder = path.Replace('/', '\\'); !string.IsNullOrEmpty(folder); folder = Path.GetDirectoryName(folder))
+            if (Directory.Exists(folder)) return folder;
+        return "";
+    }
+
+    private static string PickFolder(Window? owner, string near)
+    {
+        var dialog = new OpenFolderDialog { Title = Speech.Text("page.folder"), InitialDirectory = near };
+        return dialog.ShowDialog(owner) == true ? dialog.FolderName : "";
+    }
+
     private async Task Make()
     {
         if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")), new() { AdditionalBrowserArguments = "--disable-renderer-backgrounding" + (Plain ? " --disable-gpu" : "") }); // The page draws its cards unseen, and with the lowest priority a busy computer would not let it.
@@ -276,6 +316,7 @@ internal sealed partial class PageView : Border
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
             else if (e.WebMessageAsJson is Fold or Unfold) Folding?.Invoke(e.WebMessageAsJson == Fold);
+            else if (Wanted(e.WebMessageAsJson) is { } near) Dispatcher.BeginInvoke(() => Choose(near));
             else if (Request().Match(e.WebMessageAsJson) is { Success: true } asked) Dispatcher.BeginInvoke(() => Asked?.Invoke(asked.Groups[1].Value, asked.Groups[2].Value)); // Not from inside its own event: the window may close.
         };
         core.DocumentTitleChanged += (_, _) => Titled?.Invoke(core?.DocumentTitle ?? "");

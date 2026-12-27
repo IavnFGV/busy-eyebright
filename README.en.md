@@ -109,7 +109,7 @@ The Projects tab shows where every project lies, who has already worked in it an
   <img src="docs/images/projects-light-en.png" alt="The Projects tab: the list on the left, on the right the folders of a project, who can work and the last chats" width="792">
 </picture>
 
-- **"New project":** write a name and a path. If there is no such folder yet, Eyebright makes it; an existing one is taken as it is.
+- **"New project":** "Choose a folder…" opens the usual window of Windows, and the name is filled in by itself. For a brand new project write the path of a folder that is not there yet: Eyebright makes it.
 - **"Chat in a folder without a project"** starts a chat in any folder on the disk. On the board it is among "General chats", and a project can take the folder later.
 - **A project may have several folders,** outside `projects` too: add one, take it out, change the path, start a chat in the one you need. Eyebright moves and deletes nothing on the disk.
 - **Everyone who can work is there:** what is left of the limit, how many chats they had in this project and whether they will ask to trust the folder.
