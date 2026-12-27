@@ -102,6 +102,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 ## Updates and feedback
 
 - **Update:** the installed version, the new one and what has changed, with a button to update. The program asks about a new version once a day and when you open this page; the daily check can be turned off. It downloads only when you press the button. While the new version is being installed, the percentage is shown beside the eyebright. If the installation fails, the old version opens and offers to send a report.
+- **A failure is not silent:** if Eyebright crashes or hangs, a window says what has happened and what to do. You can update or write to the developer from there.
 - **Write to the developer:** a message is sent only by the button, and you see all of it before that. If it cannot be sent, an archive is saved to the disk.
 
 ## What it sees and what goes to the network
