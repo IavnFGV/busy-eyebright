@@ -231,7 +231,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 2 + 4 * (9 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (10 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)
@@ -332,7 +332,7 @@ public sealed class Tests
         // One chat is one card with its marks inside, also when an older board names it by a mark. What is new has a sign until the chat is opened.
         const string signs = "[...document.querySelectorAll('.card')].filter(b=>b.querySelector('.pill')).map(b=>b.of.id).sort().join()";
         Assert.Equal("\"demo-1,demo-6,demo-8\"", await board.Page.Run(signs));
-        Assert.Equal("[9,1]", await board.Page.Run("[document.querySelectorAll('.card:not([data-p])').length,document.querySelectorAll('.card[data-p]').length]")); // Chats, and a task that has not begun.
+        Assert.Equal("[9,1,2]", await board.Page.Run("(c=>[c.filter(b=>b.of).length,c.filter(b=>b.dataset.p).length,c.filter(b=>!b.of&&!b.dataset.p).length])([...document.querySelectorAll('.card')])")); // Chats, a task that has not begun, and what is planned from the list.
         Assert.Equal("2", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of?.id=='demo-4').querySelectorAll('.nt:not(.more)').length"));
         Assert.Equal("3", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of?.id=='demo-4').querySelectorAll('.nt.more').length")); // What for, what now, who helps.
         Assert.Equal("\"demo-6\"", await board.Page.Run("key(find('nt6aa'))"));

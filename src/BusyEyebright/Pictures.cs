@@ -55,6 +55,11 @@ internal static class Pictures
         {
             app.Pretend(works);
             await Paged("board");
+            await board.Page.Run("tab('left')");
+            await board.Page.Run("[...document.querySelectorAll('.lp')].sort((a,b)=>b.querySelectorAll('.piece.a').length-a.querySelectorAll('.piece.a').length)[0].querySelector('[id^=every]').click()");
+            if (await board.Page.Run("document.querySelectorAll('#lefts .piece :checked').length>1&&!!document.querySelector('#lefts .primary:enabled')") != "true") throw new InvalidOperationException("Nothing can be chosen from the list of what is left.");
+            await Paged("board-left");
+            await board.Page.Run("sel.clear();tab('now');draw()");
             await board.Page.Run("document.querySelector('#new').click()");
             for (var i = 0; i < 100 && await board.Page.Run("document.querySelector('#tp').options.length>1&&!!places") != "true"; i++) await Task.Delay(100);
             await board.Page.Run($"document.querySelector('#tp').selectedIndex=1;dirs();document.querySelector('#tq').value='{(Speech.Russian ? "Добавь в список покупок отделы магазина" : "Group the shopping list by the sections of the shop")}';chosen()");

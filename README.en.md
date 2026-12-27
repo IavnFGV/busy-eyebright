@@ -2,7 +2,7 @@
 <h1 align="center">Busy Eyebright</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
-Busy Eyebright starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
+Busy Eyebright starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left to do. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">
@@ -17,7 +17,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the conversation opens beside the board.
-- **One chat is one card.** What the chat asks you to check, has postponed or has done is written inside it, and every note has its own "Done" button. The card of a finished chat stays for one more day, and with open notes until you close them.
+- **One chat is one card.** What the chat asks you to check, what is left to do and what is done is written inside it. The card of a finished chat stays for one more day, and what is not done is gathered on the ["Left to do"](#left-to-do) tab.
 - **What is done and read is folded** into the line "More done: 40" under the "Done" column; click it to unfold. What you have not read stays in sight.
 - **Outdated notes close by themselves:** "Update Iris to 0.9.0" replaces the same note about 0.8.0, and a request to update Eyebright itself goes away once that version is installed. Everything else is closed only by you.
 - **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
@@ -66,6 +66,22 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - "To the board" brings the conversation back. Closing the window does not stop the chat.
 - The cards of open chats are outlined; a click on such a card brings its window up.
 
+### Left to do
+Agents write down what they have not finished and what only you can check. All of it is on a tab of its own, project by project.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/left-dark-en.png">
+  <img src="docs/images/left-light-en.png" alt="The Left to do tab: things by projects, some of them ticked" width="792">
+</picture>
+
+- **"An agent can":** tick what you want or press "Select all". "Give to an agent" opens the window of a new task with everything you have ticked already written there. Change the text if you need to and press "Start". Close the window and nothing starts, the ticks stay.
+- **What you asked to wait with** is left out by "Select all". You can tick it yourself.
+- **"Needs your hands":** check it and answer "It is done", "It does not work" or "Not wanted". If it does not work, say what is wrong, and it goes to what an agent can do.
+- **"Not wanted"** asks why. The next chat of the project sees the reason and does not offer the same again.
+- **"Plan"** moves the chosen things to the board, into the "Planned" column. From there you start them one by one or all of a project at once.
+- What you gave to a chat leaves the list when the chat has begun, and its card tells how much is done. If the chat ends and leaves something open, it comes back to the list with a note.
+- "It is done", "Not wanted" and "Plan" can be taken back at once with "Undo".
+
 ### A new task
 The "New task" button above the board starts a Claude Code, Codex or Antigravity chat: choose a project and who works, write what should be done and press "Start".
 
@@ -75,7 +91,7 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 </picture>
 
 - A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
-- **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why. The column is there when it has something in it.
+- **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why.
 - **“Release a version when everything is ready”** allows the release in advance: one phrase is added to the task, and you see it in the chat. Several things in one task make one release. Without the tick there is no phrase.
 - The account with the most left of its limit is chosen for you.
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
@@ -100,7 +116,7 @@ The Spending tab shows what the same requests would cost at API prices: a chart,
 Above the board every limit has its own plate: whose limit it is and two halves, 5 hours and the week. A half is filled as far as there is something left, with the time of the renewal beside. The notches show how much of the time is left: a half that is not filled up to them turns yellow, you spend faster than evenly. While all is well it is grey and does not draw you away from the chats. Red means less than 10% is left. The Limits button folds the plates away, and the tab of the same name shows them in detail. Eyebright asks Claude, Codex and Antigravity themselves: Claude every 5 minutes and only the account you work with, Antigravity every 15, and what is left of Codex comes from its own log. When nobody works, almost nobody is asked: once after the work, once after a limit renews and once in 12 hours. It spends nothing of the limit. All Claude accounts from `~/.claude` and `~/.claude-accounts` on this computer are shown, each with a sign of two letters and the start of its e-mail. You can give one a short name, such as “Studio”, on the Limits tab. When you have worked on since the numbers were measured and they are older than 20 minutes, the halves are paler. The time is on the Limits tab and in the tooltip; those older than a day are not shown.
 
 ### Marks
-Eyebright finds questions, limits and errors by itself. Chats add the meaning with the `board` skill: what to decide, what to check by hand, what is put off. The skill comes with the program.
+Eyebright finds questions, limits and errors by itself. Chats add the meaning with the `board` skill: what to decide, what to check by hand, what is left to do. The skill comes with the program.
 
 ## Installation
 

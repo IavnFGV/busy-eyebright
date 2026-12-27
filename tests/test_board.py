@@ -612,6 +612,17 @@ class Case(unittest.TestCase):
         self.board.run_planned({"id": "plan-0001"})
         self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.release"))
 
+    def test_what_was_chosen_goes_to_the_chat_only_when_it_has_begun(self):
+        full, given = self.project()
+        for key in ("l1", "l2"):
+            self.mark(key, "later", session=None, planned=self.now)
+        self.assertEqual(self.refusal(self.board.start, {**given, "folder": "nowhere", "marks": ["l1"]}), "board.unknown_folder")
+        self.assertEqual(set(self.left()), {"l1", "l2"})
+        self.board.start({**given, "marks": ["l1"]})
+        self.assertEqual({x["id"] for x in self.board.data["left"]}, {"l2"})
+        self.assertEqual(mark.read(self.board.marks)["l1"]["given"]["session"], full)
+        self.assertRaises(ValueError, self.board.start, {**given, "key": "press-0003", "marks": "l2"})
+
     def test_a_planned_task_is_changed_and_deleted(self):
         _, given = self.project()
         self.planned(given)
@@ -1181,6 +1192,65 @@ class Case(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             mark.main([what, "--title", title, "--project", project, *(x for k, v in more.items() for x in ("--" + k, v))])
         return (set(mark.read(mark.store())) - before).pop()
+
+    def left(self):
+        self.board.refresh()
+        return {x["id"]: x for x in self.board.data["left"]}
+
+    def test_what_is_left_is_listed_and_decided(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Всё готово."))
+        self.mark("h1", "hand", 5)
+        self.mark("l1", "later", 4, wait=True)
+        self.mark("q1", "ask", 3, "nobody")
+        self.mark("l2", "later", 2, session=None, project="iris")
+        left = self.left()
+        self.assertEqual({k: (x["kind"], x["project"], x["wait"], x["chat"]) for k, x in left.items()}, {"h1": ("h", "garden", False, True), "l1": ("a", "garden", True, True), "l2": ("a", "iris", False, False)})
+        self.assertTrue(self.cards()["a"]["ended"])
+        self.board.settle({"what": "plan", "ids": ["l1", "l2"]})
+        self.assertEqual({k for k, x in self.left().items() if x["planned"]}, {"l1", "l2"})
+        self.board.settle({"what": "unplan", "ids": ["l1"]})
+        self.assertRaises(texts.Refusal, self.board.settle, {"what": "bug", "ids": ["h1"], "text": " "})
+        self.board.settle({"what": "bug", "ids": ["h1"], "text": "Не открывается"})
+        self.assertEqual((self.left()["h1"]["kind"], self.left()["h1"]["bug"]), ("a", "Не открывается"))
+        self.board.settle({"what": "drop", "ids": ["l2"], "text": "Уже сделали"})
+        self.assertNotIn("l2", self.left())
+        self.assertEqual(self.board.data["unwanted"], [{"project": "iris", "title": "Отметка l2", "reason": "Уже сделали"}])
+        self.board.settle({"what": "back"})
+        self.assertTrue(self.left()["l2"]["planned"])
+        self.assertEqual(self.board.data["unwanted"], [])
+        self.assertRaises(texts.Refusal, self.board.settle, {"what": "back"})
+        self.board.settle({"what": "done", "ids": ["l1"]})
+        self.assertEqual(mark.read(self.board.marks)["l1"]["col"], "ok")
+        for wrong in ({"what": "done", "ids": ["l1"]}, {"what": "plan", "ids": ["none"]}):
+            self.assertRaises(texts.Refusal, self.board.settle, wrong)
+        self.assertRaises(ValueError, self.board.settle, {"what": "plan", "ids": []})
+
+    def test_what_is_given_to_a_chat_comes_back_when_it_is_left_open(self):
+        for key in ("l1", "l2", "l3"):
+            self.mark(key, "later", 5, session=None)
+        self.board.refresh()
+        self.board.give({"marks": ["l1", "l2", "gone"], "agent": "claude"}, "new", "garden")
+        self.assertEqual(set(self.left()), {"l3"})            # its card has not come yet
+        self.chat("new", (0, "user", "делай"), (0, "agent", "Делаю."))
+        self.live("new", "busy")
+        self.assertEqual((set(self.left()), self.cards()["new"]["tasks"]), ({"l3"}, [0, 2]))
+        mark.write(self.board.marks, {"id": "l1", "col": "ok", "at": self.now})
+        self.live("new", "idle")
+        left = self.left()
+        self.assertEqual((set(left), self.cards()["new"]["tasks"]), ({"l2", "l3"}, [1, 2]))
+        self.assertTrue(left["l2"]["again"])
+        self.board.give({"marks": ["l3"], "agent": "codex"}, None, "garden")        # Codex does not tell the number of its chat
+        self.assertNotIn("l3", self.left())
+        self.board.items["l3"]["given"]["at"] -= 3600
+        self.assertIn("l3", {x["id"] for x in board.leaving.listed(self.board.items, self.board.data["cards"], self.board.project_of, self.now)})
+
+    def test_a_chat_put_aside_is_left_to_do(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        self.assertTrue(self.board.move(self.cards()["a"]["id"], "later"))
+        (key, x), = self.left().items()
+        self.assertEqual((x["title"], x["kind"], x["session"]), ("Чат a", "a", "a"))
+        self.board.settle({"what": "done", "ids": [key]})
+        self.assertEqual((self.left(), self.cards()["a"]["col"]), ({}, "ok"))
 
     def test_a_newer_mark_takes_the_place_of_the_old_one(self):
         old = self.written("hand", "Обновить Ирис до 0.8.0", note="ссылка")
@@ -2430,7 +2500,7 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
                             ("watch_", "command request helper silent no_log begins waits git"), ("todo_", "command request helper silent no_log begins waits git")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
-        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/planning.py") if (ROOT / f).is_file())
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/leaving.py", "board/planning.py") if (ROOT / f).is_file())
         server = set(re.findall(r"""(?:say|Refusal|attempt|no)\(["'](\w+\.\w+)["']""", code))
         self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_", "now_", "helper_", "watch_", "todo_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
