@@ -175,7 +175,11 @@ internal sealed class BoardDemo : IBoardRun
     private JsonArray Choices() => new(new JsonObject
     {
         ["place"] = "Windows", ["accounts"] = new JsonArray("anna@example.com", "studio@example.com"), ["agents"] = new JsonArray("claude", "codex", "antigravity"),
-        ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().Select(name => (JsonNode)new JsonObject { ["folder"] = @"C:\demo\" + (string)name!, ["project"] = (string)name!, ["git"] = true })]),
+        // The first project lies in two folders.
+        ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().SelectMany((name, i) => i == 0 ? new[] { (string)name!, (string)name! + " 2" } : [(string)name!], (name, folder) => (JsonNode)new JsonObject
+        {
+            ["folder"] = @"C:\demo\" + folder, ["project"] = (string)name!, ["key"] = (string)name!, ["git"] = true, ["linked"] = folder != (string)name!,
+        })]),
     });
 
     /// <summary>What is left: one is almost used up, one is measured long ago.</summary>

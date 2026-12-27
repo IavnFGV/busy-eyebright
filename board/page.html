@@ -82,7 +82,7 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 .tip{position:absolute;top:0;pointer-events:none;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-size:13px;max-width:260px;box-shadow:0 4px 16px #0003}.tip p{display:flex;gap:12px;justify-content:space-between}.tip span{color:var(--muted)}
 #cbody.wait>:not(#cnote){opacity:.5}
 :root.wait .wrap{opacity:0}
-#task{width:min(680px,calc(100% - 24px))}.f{display:grid;gap:6px}.f[hidden]{display:none}.f>.l{font-size:13px;line-height:18px;color:var(--muted)}
+#task{width:min(680px,calc(100% - 24px))}.f{display:grid;gap:6px}.f[hidden],#tfb[hidden]{display:none}#task .in,.f{grid-template-columns:minmax(0,1fr)}.f>.l{font-size:13px;line-height:18px;color:var(--muted)}
 .pick{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.pick button{display:grid;gap:2px;text-align:left;padding:8px 12px;background:var(--raised);align-content:start;overflow-wrap:anywhere}
 .pick button *{pointer-events:none}.pick button[aria-pressed=true]{border-color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}.pick small{font-size:13px;line-height:18px;color:var(--muted)}.pick small.bad{color:var(--warn);font-weight:600}
 .inp{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:8px 12px;min-height:40px;width:100%}textarea.inp{min-height:104px;max-height:45vh;resize:vertical}
@@ -127,7 +127,10 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 <dialog id="panel"></dialog>
 <dialog id="task" aria-labelledby="th"><form class="in" id="tform"><div class="top"><h2 id="th" data-t="new_task"></h2><button type="button" class="quiet" id="tx" data-t="close"></button></div>
 <p class="note" id="tnote" hidden></p>
-<div class="f"><label class="l" for="tp" data-t="project"></label><select class="inp" id="tp"></select></div><p class="hint" id="tbusy" hidden></p>
+<div class="f"><label class="l" for="tp" data-t="project"></label><select class="inp" id="tp"></select></div>
+<div class="f" id="tfold" hidden><label class="l" for="tf" data-t="work_folder"></label><select class="inp" id="tf"></select><p class="bad" id="tgone" hidden></p>
+<div class="acts" id="tfb"><button type="button" class="quiet" id="tfm" data-t="folder_move"></button><button type="button" class="quiet" id="tfa" data-t="folder_add"></button><button type="button" class="quiet" id="tfd" data-t="folder_drop"></button></div>
+<div class="f" id="tfrow" hidden><label class="l" for="tfp" id="tfl"></label><div class="own"><input id="tfp" autocomplete="off" spellcheck="false"><button type="button" id="tfs" data-t="save"></button><button type="button" class="quiet" id="tfx" data-t="cancel"></button></div><p class="note" id="tfn"></p></div><p class="bad" id="tferr" role="alert" hidden></p></div><p class="hint" id="tbusy" hidden></p>
 <div class="f" id="twho"><span class="l" id="tcl" data-t="task_who"></span><div class="pick" id="tc" role="group" aria-labelledby="tcl"></div></div>
 <div class="f" id="tacc"><span class="l" id="tal" data-t="task_account"></span><div class="pick" id="ta" role="group" aria-labelledby="tal"></div></div>
 <div class="f"><label class="l" for="tq" data-t="task_text"></label><textarea class="inp" id="tq"></textarea></div>
@@ -385,20 +388,33 @@ function head(c,win,H){const chat=talks(c),b=el('div','in'),h=el('div','top');h.
  const dl=el('dl'),r=(a,v)=>{if(v)dl.append(el('dt','',a),el('dd','',v))};r(tr('account'),c.email);r(tr('model'),c.model);if(c.spent)r(tr('spent'),tr('spent_value',{money:usd(c.spent[0]),tokens:tok(c.spent[1])}));r(tr('folder'),c.cwd);r(tr('branch'),c.branch);r(tr('skills'),c.skills?.join(', '));const more=el('details','about');more.open=!!H.querySelector('.about')?.open;more.append(el('summary','',tr('feed_more')),dl);if(dl.children.length)b.append(more);return b}
 // A new task. The service tells where a chat may be started, the page only chooses from that. What is written stays when the window is closed.
 let places=null,account=null,worker='claude',sending=false,agreeing=false,last={};
-const spot=()=>{const [i,j]=$('#tp').value.split('/');return places?.[i]?.projects[j]&&{place:places[i],project:places[i].projects[j]}};
+const spot=()=>{const [i,j]=$('#tp').value.split('/'),p=places?.[i]?.projects[$('#tf').value||j];return p&&{place:places[i],project:p}};
+// A project may lie in several folders of one place: they are one line of the list, with a list of its own.
+const mates=(i,j)=>{const L=places[i].projects;return L.map((p,n)=>[p,n]).filter(([p])=>p.key==null?p==L[j]:p.key==L[j].key)};
+let linking='';
+function dirs(want){const [i,j]=$('#tp').value.split('/'),L=places?.[i]?.projects[j]?mates(i,j):[];$('#tf').replaceChildren(...L.map(([p,n])=>new Option(p.folder+(p.gone?' · '+tr('folder_away'):''),n)));const w=L.find(([p])=>p.folder==want);if(w)$('#tf').value=w[1];$('#tfold').hidden=!L.length;folder()}
+function folder(){const x=spot(),away=!!x?.project.gone;$('#tgone').hidden=!away;$('#tgone').textContent=away?tr('folder_gone'):'';$('#tfd').hidden=!x?.project.linked||$('#tf').options.length<2;link_row(away?'move':'')}
+function link_row(what){linking=what;$('#tfrow').hidden=!what;$('#tfb').hidden=!!what;$('#tferr').hidden=true;$('#tfp').value='';if(what){const more=what=='add';$('#tfl').textContent=tr(more?'folder_new':'folder_where');$('#tfn').textContent=tr(more?'folder_add_note':'folder_move_note')}}
+async function relink(what){const x=spot(),path=$('#tfp').value.trim();if(!x||what!='drop'&&!path)return $('#tfp').focus();for(const b of ['#tfs','#tfd'])$(b).disabled=true;$('#tferr').hidden=true;
+ try{const r=await fetch('/api/folders?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({what,place:x.place.place,folder:x.project.folder,path})}),d=await r.json();if(!r.ok)throw Object.assign(Error(d.error),{told:true});
+  const left=mates(...$('#tp').value.split('/')).map(([p])=>p.folder).find(f=>f!=x.project.folder);await spots(d.folder||left,d.place||x.place.place);$('#tf').focus();const off=what=='drop';toast(tr(off?'folder_dropped':'folder_saved'));load()}
+ catch(e){const p=$('#tferr');p.textContent=e.told?e.message:tr(LOST);p.hidden=false}finally{for(const b of ['#tfs','#tfd'])$(b).disabled=false}}
 const rest=mail=>{const l=(D.limits||[]).find(l=>l.service=='claude'&&l.email?.toLowerCase()==mail.toLowerCase());return{name:l?.name||mail.split('@')[0],windows:(l?.windows||[]).map(([m,used,to])=>{const over=to&&to<D.now;return[m,over?100:Math.min(100,Math.max(0,Math.round(100-used))),over]})}};
 const least=mail=>Math.min(...rest(mail).windows.map(w=>w[1]),101)%101;
 async function task(){const T=$('#task');T.showModal();$('#tq').focus();$('#terr').hidden=$('#gow').hidden=true;if(!places)note('task_reading');paint();
- try{const r=await fetch('/api/choices?lang='+LANG);if(!r.ok)throw 0;const was=spot()?.project.folder||localStorage.task;places=await r.json();
-  $('#tp').replaceChildren(...places.flatMap((p,i)=>p.agents.length?p.projects.map((x,j)=>new Option(x.project+' · '+p.place,i+'/'+j)):[]));
-  const all=[...$('#tp').options],at=o=>{const [i,j]=o.value.split('/');return places[i].projects[j]},pick=all.find(o=>fp&&at(o).project==fp)||all.find(o=>at(o).folder==was);if(pick)pick.selected=true;note(all.length?'':'task_none');chosen()}
- catch{note(LOST)}}
+ try{await spots(spot()?.project.folder||localStorage.task)}catch{note(LOST)}}
+// Without a place the folder is only the last one used, and the project the board shows now goes first.
+async function spots(want,place){const r=await fetch('/api/choices?lang='+LANG);if(!r.ok)throw 0;places=await r.json();
+ $('#tp').replaceChildren(...places.flatMap((p,i)=>p.agents.length?p.projects.flatMap((x,j)=>mates(i,j)[0][1]==j?[new Option(x.project+' · '+p.place+(x.gone?' · '+tr('folder_away'):''),i+'/'+j)]:[]):[]));
+ const all=[...$('#tp').options],at=o=>{const [i,j]=o.value.split('/');return places[i].projects[j]},has=o=>{const [i,j]=o.value.split('/');return(!place||places[i].place==place)&&mates(i,j).some(([p])=>p.folder==want)},pick=!place&&all.find(o=>fp&&at(o).project==fp)||all.find(has);
+ if(pick)pick.selected=true;note(all.length?'':'task_none');dirs(want);chosen()}
 const note=k=>{$('#tnote').hidden=!k;$('#tnote').textContent=k?tr(k):''};
-const here=(x,cols)=>D.cards.filter(c=>c.project==x.project.project&&c.place==x.place.place&&(cols.includes(c.col)||c.works&&cols.includes('now'))&&!c.old);
+const near=(x,c)=>$('#tf').options.length<2||!c.cwd||c.cwd.toLowerCase().startsWith(x.project.folder.toLowerCase());
+const here=(x,cols)=>D.cards.filter(c=>c.project==x.project.project&&c.place==x.place.place&&near(x,c)&&(cols.includes(c.col)||c.works&&cols.includes('now'))&&!c.old);
 function chosen(){const x=spot();if(x){if(!x.place.agents.includes(worker))worker=x.place.agents[0];if(!x.place.accounts.includes(account))account=[...x.place.accounts].sort((a,b)=>least(b)-least(a))[0];$('#tw').checked=worker=='claude'&&x.project.git&&here(x,['now']).length>0}$('#terr').hidden=$('#gow').hidden=true;paint()}
 // The buttons stay in their places: the board is read while a person chooses, and that must not take away the focus or a click. For the click nothing inside them is a target: it may be replaced under a pressed mouse.
 function pick(box,all,on,go,fill){if([...box.children].map(b=>b.of).join()!=all.join())box.replaceChildren(...all.map(k=>{const b=el('button');b.type='button';b.of=k;b.onclick=()=>go(k);return b}));for(const b of box.children){b.setAttribute('aria-pressed',b.of==on);fill(b,b.of)}}
-function paint(){const x=spot(),list=L=>L.slice(0,3).map(c=>LANG=='ru'?'«'+c.title+'»':'“'+c.title+'”').join(', ')+(L.length>3?'…':'');for(const b of ['#go','#goo','#gow'])$(b).disabled=!x||sending;const own=worker!='claude',copy=!own&&x?.project.git;$('#tw').disabled=!copy;$('#twn').textContent=tr(own?'task_copy_claude':x&&!x.project.git?'task_no_git':'task_copy_note');$('#goo').hidden=$('#tacc').hidden=own;
+function paint(){const x=spot(),list=L=>L.slice(0,3).map(c=>LANG=='ru'?'«'+c.title+'»':'“'+c.title+'”').join(', ')+(L.length>3?'…':'');for(const b of ['#go','#goo','#gow'])$(b).disabled=!x||x.project.gone||sending;const own=worker!='claude',copy=!own&&x?.project.git;$('#tw').disabled=!copy;$('#twn').textContent=tr(own?'task_copy_claude':x&&!x.project.git?'task_no_git':'task_copy_note');$('#goo').hidden=$('#tacc').hidden=own;
  const on=x?here(x,['now']):[],wait=x?here(x,['ask','stuck']):[];$('#tbusy').hidden=!on.length&&!wait.length;$('#tbusy').textContent=[on.length&&tr(copy?'task_working':'task_working_only',{chats:list(on)}),wait.length&&tr('task_waiting',{chats:list(wait)})].filter(Boolean).join(' ');
  $('#twho').hidden=!x||x.place.agents.length<2;pick($('#tc'),x?.place.agents||[],worker,k=>{worker=k;chosen()},(b,k)=>{const back=k=='claude';b.replaceChildren(who({service:k,at:D.now},true),el('small','',tr(back?'task_background':'task_own_window')))});
  pick($('#ta'),x?.place.accounts||[],account,mail=>{account=mail;paint()},(b,mail)=>{const r=rest(mail);b.title=mail;b.replaceChildren(el('b','',r.name),...(r.windows.length?r.windows.map(([m,n,over])=>el('small',n<10?'bad':'',period(m,true)+': '+tr(over?'limit_renewed':'task_left',{n}))):[el('small','',tr('task_unknown'))]))});
@@ -412,7 +428,9 @@ async function begin(how){const x=spot();if(!x||sending)return;const what={place
    if(!d.waits)break;if(!agreeing){agreeing=true;paint();toast(tr('task_agree'))}await new Promise(r=>setTimeout(r,1000))}
   if(how.window)return toast(tr('opening'));last={};localStorage.task=what.folder;if($('#tq').value==what.text)$('#tq').value='';$('#task').close();const own=what.agent!='claude';toast(tr(own?'task_started_window':how.open?'task_started_open':'task_started'));load()}
  catch(e){const p=$('#terr');p.textContent=e instanceof TypeError?tr(LOST):e.message;p.hidden=false;$('#gow').hidden=!['board.not_trusted','board.old_claude'].includes(e.code);if(!$('#task').open)toast(p.textContent)}finally{sending=agreeing=false;paint()}}
-$('#new').onclick=task;$('#tx').onclick=()=>$('#task').close();$('#tp').onchange=chosen;$('#tq').placeholder=tr('task_hint');
+$('#new').onclick=task;$('#tx').onclick=()=>$('#task').close();$('#tp').onchange=()=>{dirs();chosen()};$('#tf').onchange=()=>{folder();chosen()};
+$('#tfm').onclick=()=>{link_row('move');$('#tfp').focus()};$('#tfa').onclick=()=>{link_row('add');$('#tfp').focus()};$('#tfx').onclick=()=>{link_row('');$('#tfm').focus()};$('#tfs').onclick=()=>relink(linking);$('#tfd').onclick=()=>relink('drop');$('#tfp').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();e.stopPropagation();relink(linking)}};
+$('#tq').placeholder=tr('task_hint');
 $('#tform').onsubmit=e=>{e.preventDefault();begin({})};$('#goo').onclick=()=>begin({open:true});$('#gow').onclick=()=>begin({window:true});$('#tq').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();begin({})}};
 $('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
 for(const i of ['#per','#cp','#ca','#cg','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};$('#fg').onchange=e=>{fg=e.target.value;draw()};

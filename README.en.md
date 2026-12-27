@@ -73,6 +73,7 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
 - If the account has not worked in the folder yet, Eyebright opens a Claude window with the question about trust. Agree, the window closes, and the chat starts.
 - The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute.
+- **A project has moved or lies in several folders:** in the same window "Change the path" tells the new place, and "Add a folder" one more working folder, outside `projects` too. The chats and the spending of the old folder stay in the project. Eyebright moves and deletes nothing on the disk.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
 - Codex and Antigravity chats open in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card. In a new folder the program first asks whether to trust it.
 
