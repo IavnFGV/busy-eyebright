@@ -95,6 +95,8 @@ The board without a window, for WSL or Linux, is described there too, at the end
 
 ## Settings
 
+“Watch the limits” defaults to on. Automatic checks pause on metered networks. The limits tab shows today’s costs and lets you ask once even with watching off. Above 10 MB of estimated daily traffic, automatic checks run a quarter as often.
+
 Start with Windows, light or dark look, colors, language, animation, looking for a new version. "Reset" brings back the settings of the first start and does not touch marks and spending.
 
 Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects instead of folder names go to `board-projects.json` there, in lines like `"folder": "Name"`.

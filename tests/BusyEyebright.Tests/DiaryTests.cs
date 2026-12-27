@@ -135,7 +135,9 @@ public sealed class DiaryTests : IDisposable
     public void SourceOfSettingsIsKnown()
     {
         Assert.Equal("first", AppSettings.Load().Source);
-        new AppSettings().Save();
+        Assert.True(new AppSettings().WatchLimits);
+        new AppSettings { WatchLimits = false }.Save();
+        Assert.False(AppSettings.Load().WatchLimits);
         Assert.Equal("kept", AppSettings.Load().Source);
         File.WriteAllText(AppFolder.Of("settings.json"), "{ broken");
         Assert.Equal("broken", AppSettings.Load().Source);

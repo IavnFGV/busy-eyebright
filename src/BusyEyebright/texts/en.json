@@ -68,5 +68,6 @@
   "view.theme": "Theme and colors",
   "work.about": "Busy Eyebright reads the logs of Claude Code, Codex and Antigravity on this computer and changes nothing in them. While it is closed, nobody watches the chats.",
   "work.title": "Work",
+  "work.limits": "Watch the limits",
   "work.with-windows": "Start with Windows"
 }

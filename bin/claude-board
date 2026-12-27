@@ -1441,7 +1441,8 @@ class Board:
 
     def limits(self, now):
         """What is left of every service. Codex also writes it into its logs: of the two words the newer is right."""
-        found = [r for r in self.asker.rows() if now - r["at"] <= DAY]
+        paused = self.asker.reason()
+        found = [r for r in self.asker.rows() if paused or now - r["at"] <= DAY]
         logs = [(c.limit["at"], self.where[p], c.limit["windows"]) for p, c in self.chats.items() if c.agent_name == "codex" and c.limit]
         if logs:
             at, place, windows = max(logs)
@@ -1478,12 +1479,12 @@ class Board:
             works = {(c["agent"], c.get("email")) for c in self.data.get("cards", []) if c.get("works")}
             here = next(iter(self.places), None)
             logs = [c.limit for p, c in self.chats.items() if c.agent_name == "codex" and c.limit and self.where[p] == here]
-        if logs:
+        if logs and not self.asker.reason():
             said = max(logs, key=lambda limit: limit["at"])
             self.asker.heard(said["at"], said["windows"])
         if place and self.asker.due(now, works):
             self.asker.refresh(place, due=True)
-        elif now - self.asker.told >= 60:
+        elif not self.asker.round.locked() and (now - self.asker.told >= 60 or self.asker.published != self.asker.reason()):
             self.asker.tell()
 
     def state(self):
@@ -1672,6 +1673,8 @@ def handler(board, port):
                 with board.lock:
                     data = board.data
                 self.send(200, texts.translate(data, lang))
+            elif path == "/api/limits":
+                self.send(200, board.asker.details())
             elif path == "/api/state":
                 self.send(200, texts.translate(board.state(), lang))
             elif path == "/api/feed":
@@ -1750,7 +1753,12 @@ def handler(board, port):
                 given = json.loads(body)
                 if self.headers.get("Content-Type") != "application/json":
                     raise ValueError("wrong request")
-                if path == "/api/move":
+                if path == "/api/limits":
+                    place = next(iter(board.places.values()), None)
+                    if place and board.asker.refresh(place):
+                        with board.lock:
+                            board.data = {**board.data, "limits": board.limits(time.time())}
+                elif path == "/api/move":
                     if not board.move(given["id"], given["col"]):
                         raise texts.Refusal("board.no_card")
                 elif path == "/api/place":
