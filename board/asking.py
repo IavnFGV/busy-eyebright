@@ -17,6 +17,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import journal
+
 WIN = os.name == "nt"
 WAIT = 40                       # seconds for one program
 OFTEN, SELDOM = 60, 600         # while the service works, and when it does not
@@ -146,6 +148,16 @@ def of_agy(answer):
     return {group: [w for _, w in sorted(windows.items())] for group, windows in found.items() if windows}
 
 
+def stop(process):
+    """With everything it has started: codex from npm is a wrapper, and what is inside it would keep the answer open for ever."""
+    if WIN and process.poll() is None:
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=10, creationflags=0x08000000)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    process.kill()
+
+
 class Session:
     """A program that stays open and answers line by line. It ends by itself when the board is gone: its input closes."""
 
@@ -159,7 +171,7 @@ class Session:
 
     def ask(self, line, answered):
         """The first answer that fits. A program that is silent is stopped."""
-        late = threading.Timer(WAIT, self.talk.kill)
+        late = threading.Timer(WAIT, lambda: stop(self.talk))
         late.start()
         try:
             self.say(line)
@@ -176,7 +188,7 @@ class Session:
             self.talk.stdin.close()
             self.talk.wait(3)
         except (OSError, subprocess.TimeoutExpired):
-            self.talk.kill()
+            stop(self.talk)
             self.talk.wait()
         self.talk.stdout.close()
 
@@ -240,9 +252,11 @@ class Asker:
             self.leave(key)
         with self.lock:
             self.known = {key: rows for key, rows in self.known.items() if key in self.next}
+        accounts = sorted(self.next)        # for the journal: an account is a number there
         for key, ask in sorted(questions, key=lambda q: q[0]):
             try:
-                rows = ask()
+                with journal.asked("limits", often=True, service=("codex", "claude", "antigravity")[key[0]], account=accounts.index(key)):
+                    rows = ask()
             except SignedOut:
                 rows = []
             except (NoAnswer, OSError, ValueError, subprocess.SubprocessError):
@@ -333,8 +347,13 @@ class Asker:
 
     def run(self, place, name, args, config=None):
         path, options = self.start(place, name, config)
-        done = subprocess.run([path, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=WAIT, **options)
-        return done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+        with subprocess.Popen([path, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options) as process:
+            try:
+                out, errors = process.communicate(timeout=WAIT)
+            except BaseException:
+                stop(process)
+                raise
+        return out.decode("utf-8", "replace"), errors.decode("utf-8", "replace")
 
     def version(self, name):
         path = self.find(name)

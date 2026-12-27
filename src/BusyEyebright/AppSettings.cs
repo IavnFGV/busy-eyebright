@@ -6,6 +6,10 @@ namespace BusyEyebright;
 /// <summary>The choices of the user.</summary>
 public sealed class AppSettings
 {
+    /// <summary>Raised when an older version would read the file wrongly. A file without the number is as old as the first ones.</summary>
+    internal const int Known = 1;
+    public int Schema { get; set; } = Known;
+
     public string Theme { get; set; } = "System";
     public string? Pair { get; set; }
     public string Language { get; set; } = "System";
@@ -29,21 +33,35 @@ public sealed class AppSettings
     /// <summary>The data of the board from before the program are already here. Not a choice, so a reset keeps it.</summary>
     public bool Adopted { get; set; }
 
+    /// <summary>Where these come from, for the journal: first, kept, broken, newer or unreadable.</summary>
+    internal string Source { get; set; } = "first";
+
     /// <summary>False before the very first start.</summary>
     internal static bool Exist => File.Exists(AppFolder.Of("settings.json"));
 
-    /// <summary>A file that cannot be understood is put aside, or the next Save would wipe it.</summary>
+    /// <summary>A file that cannot be understood, or is of a newer version, is put aside, or the next Save would wipe it.</summary>
     public static AppSettings Load()
     {
         var file = AppFolder.Of("settings.json");
         try
         {
             if (!Exist) return new();
-            try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? throw new JsonException(); }
-            catch (JsonException) { File.Move(file, AppFolder.Of("settings.broken.json"), overwrite: true); }
+            var source = "broken";
+            try
+            {
+                var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file));
+                if (settings is { Schema: >= 1 and <= Known })
+                {
+                    settings.Source = "kept";
+                    return settings;
+                }
+                if (settings is { Schema: > Known }) source = "newer";
+            }
+            catch (JsonException) { }
+            File.Move(file, AppFolder.Of("settings.broken.json"), overwrite: true);
+            return new() { Source = source };
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return new();
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return new() { Source = "unreadable" }; }
     }
 
     /// <returns>False when the disk did not take it: the choice lasts until the program ends.</returns>

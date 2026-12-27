@@ -24,16 +24,23 @@ internal sealed class ChildBoard : IBoardRun
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string? log;
     private int logged;
+    private volatile bool leaves;
 
     /// <param name="log">Errors of the board go there. They stay on this computer and are not a part of a report.</param>
-    internal ChildBoard(ProcessStartInfo start, string? log = null)
+    /// <param name="hear">Everything it says besides its address, a line at a time: for the journal.</param>
+    internal ChildBoard(ProcessStartInfo start, string? log = null, Action<string>? hear = null)
     {
         this.log = log;
         process = new Process { StartInfo = start, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, e) => { if (e.Data is { } line && Port(line) is { } port) address.TrySetResult(new Uri($"http://127.0.0.1:{port}/")); };
+        process.OutputDataReceived += (_, e) => { 
+            if (e.Data is not { } line) return;
+            if (Port(line) is { } port) address.TrySetResult(new Uri($"http://127.0.0.1:{port}/"));
+            else hear?.Invoke(line);
+        };
         process.ErrorDataReceived += (_, e) => { if (e.Data is { } line) Write(line); };
         process.Exited += async (_, _) =>
         {
+            if (!leaves) hear?.Invoke($"{{\"did\":\"exit\",\"problem\":\"Ended\",\"code\":{process.ExitCode}}}");
             ended.TrySetResult();
             await Task.Delay(200); // The last line may still be on its way.
             address.TrySetResult(null);
@@ -66,6 +73,7 @@ internal sealed class ChildBoard : IBoardRun
 
     public void Dispose()
     {
+        leaves = true;
         try
         {
             process.StandardInput.Close();

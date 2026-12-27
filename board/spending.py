@@ -15,6 +15,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import journal
 from texts import say
 
 PAGES = {"Claude": "https://platform.claude.com/docs/en/about-claude/pricing.md", "OpenAI": "https://developers.openai.com/api/docs/pricing.md",
@@ -197,7 +198,7 @@ class Prices:
             self.tried[who] = time.time()
             try:
                 request = urllib.request.Request(PAGES[who], headers={"User-Agent": "claude-board"})
-                with urllib.request.urlopen(request, timeout=20) as answer:
+                with journal.asked("prices", who=who), urllib.request.urlopen(request, timeout=20) as answer:
                     news += self.learn(answer.read(3_000_000).decode("utf-8", "replace"), today(), who) or []
             except (OSError, ValueError):
                 continue

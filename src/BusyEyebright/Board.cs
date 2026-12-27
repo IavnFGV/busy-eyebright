@@ -25,7 +25,7 @@ internal sealed record BoardTimes(TimeSpan Ask, TimeSpan Start, TimeSpan Steady,
 }
 
 /// <summary>Keeps the board alive: starts it, starts it again after a fall with a growing pause, and asks who waits.</summary>
-internal sealed class Board(Func<IBoardRun> start, Action<string> log, BoardTimes? given = null) : IDisposable
+internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Action<string?, long> answered, BoardTimes? given = null) : IDisposable
 {
     private const int FallsToTell = 3, SilencesToEnd = 5;
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(1);
@@ -59,7 +59,7 @@ internal sealed class Board(Func<IBoardRun> start, Action<string> log, BoardTime
                 using var run = start();
                 if (await run.Address.WaitAsync(times.Start, end.Token) is { } address)
                 {
-                    log("board_started");
+                    log("board_started", Environment.TickCount64 - began);
                     Tell(state with { Stage = BoardStage.Works, Address = address, Reading = true });
                     await Follow(run, address);
                 }
@@ -69,7 +69,7 @@ internal sealed class Board(Func<IBoardRun> start, Action<string> log, BoardTime
             catch (Exception error) when (error is TimeoutException or Win32Exception or IOException or InvalidOperationException) { }
             if (end.IsCancellationRequested) return;
 
-            log(broken ? "board_missing" : "board_fell");
+            log(broken ? "board_missing" : "board_fell", Environment.TickCount64 - began);
             if (Environment.TickCount64 - began > times.Steady.TotalMilliseconds) falls = 0;
             falls++;
             // The eye stays as it was during a short break, but must not go on saying that somebody waits when nobody knows it.
@@ -104,8 +104,18 @@ internal sealed class Board(Func<IBoardRun> start, Action<string> log, BoardTime
 
     private async Task<(bool Ready, string[] Waits)?> Ask(Uri address)
     {
-        try { return Read(await http.GetStringAsync(new Uri(address, "api/state"), end.Token)); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !end.IsCancellationRequested) { return null; }
+        var began = Environment.TickCount64;
+        try
+        {
+            var said = Read(await http.GetStringAsync(new Uri(address, "api/state"), end.Token));
+            answered(said == null ? "NotUnderstood" : null, Environment.TickCount64 - began);
+            return said;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !end.IsCancellationRequested)
+        {
+            answered(error.GetType().Name, Environment.TickCount64 - began);
+            return null;
+        }
     }
 
     /// <summary>Null when it is not an answer of a board.</summary>

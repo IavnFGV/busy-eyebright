@@ -11,34 +11,41 @@ internal static class Program
     public static int Main(string[] arguments)
     {
         var (demo, rescue) = (arguments.Contains("--demo"), arguments.Contains(Crash.Argument));
+        var stand = arguments is ["--stand", var place, ..] ? Stand.Read(AppFolder.Path = AppFolder.Usual = System.IO.Path.GetFullPath(place)) : null;
         if (demo) AppFolder.Path = AppFolder.Of("demo");
         if (arguments is ["--shot", var folder, ..]) return Pictures.Make(folder);
 
-        var journal = new Journal(Services.About());
-        Crash.Watch(journal, demo || rescue ? null : Crash.Restart);
+        var (updated, apart) = (arguments.Contains("--updated"), demo || stand != null);
+        var diary = new Diary(Services.About(), stand != null ? "stand" : demo ? "demo" : rescue ? "rescue" : updated ? "updated" : "usual");
+        Crash.Watch(diary.Journal, apart || rescue ? null : Crash.Restart);
         if (!rescue && Freedom.Lacks && !arguments.Contains(Freedom.Again) && Freedom.Start([.. arguments, Freedom.Again])) return 0;
         // Until the messages go round, an answer to await would come to another thread.
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
 
         // The installer asks for this before it replaces the files.
         using var leave = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\BusyEyebright.Exit.{Environment.ProcessId}");
-        if (rescue) return Rescue.Run(demo, hung: false, leave);
+        if (rescue)
+        {
+            diary.Start("failure");
+            return Rescue.Run(diary, apart, hung: false, leave, stand);
+        }
 
         // One program near the clock. A second start shows the window of the first.
-        var name = demo ? ".Demo" : "";
+        var name = stand != null ? ".Stand." + Stand.NameOf(AppFolder.Path) : demo ? ".Demo" : "";
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BusyEyebright.Show" + name, out var first);
         if (!first)
         {
             if (Answers(show, @"Local\BusyEyebright.Shown" + name, Patience)) return 0;
-            journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "start", new EventError("NotResponding", null, null)));
-            return Rescue.Run(demo, hung: true, leave);
+            diary.Hung();
+            return Rescue.Run(diary, apart, hung: true, leave, stand);
         }
         // Not of one use: two impatient clicks wait for the same answer.
         using var answer = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\BusyEyebright.Shown" + name);
-        var app = new App(demo, arguments.Contains("--updated"));
+        diary.Start(apart ? "person" : Place.StartedBy(updated));
+        var app = new App(diary, demo, updated, stand);
         // The thread of the windows answers: a hung one must not say that all is well.
         var shown = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => { app.ShowBoard(); answer.Set(); }), null, Timeout.Infinite, false);
-        var left = ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(app.End), null, Timeout.Infinite, true);
+        var left = ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(() => app.End("installer")), null, Timeout.Infinite, true);
         try { return app.Run(); }
         finally { shown.Unregister(null); left.Unregister(null); }
     }

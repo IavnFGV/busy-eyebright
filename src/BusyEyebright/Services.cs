@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using BusyGarden.Support;
 
 namespace BusyEyebright;
@@ -6,7 +7,8 @@ namespace BusyEyebright;
 /// <summary>Updates, the journal and messages to the developer.</summary>
 internal sealed class Services : IDisposable
 {
-    private readonly Journal journal;
+    private readonly Diary diary;
+    private readonly Action gather = () => { };
     private readonly UpdateSchedule schedule;
 
     internal AppInfo App { get; }
@@ -22,17 +24,31 @@ internal sealed class Services : IDisposable
     internal event Action? Found;
 
     /// <param name="daily">Whether the program may look for a new version by itself.</param>
-    internal Services(bool demo, Func<bool> daily)
+    /// <param name="apart">A trial beside the working program: --demo and --stand.</param>
+    internal Services(Diary diary, bool apart, Func<bool> daily, Stand? stand = null)
     {
+        this.diary = diary;
         App = About();
-        journal = new Journal(App);
-        Checker = new UpdateChecker(App);
+        if (stand != null) App = App with { ReportSettings = null }; // Nothing is sent from there.
+        HttpMessageHandler Ask(string what) => new Asking(diary, what, stand?.Network());
+        var journal = diary.Journal;
+        Checker = new UpdateChecker(App, Ask("update_check"));
         schedule = new UpdateSchedule(Checker, daily);
         schedule.Checked += Find;
-        Download = new UpdateDownload(App, journal);
-        Install = new UpdateInstall(App, journal, demo);
-        Feedback = new Feedback(App, journal);
+        Download = new UpdateDownload(App, journal, Ask("update_request"));
+        Install = new UpdateInstall(App, journal, apart);
+        if (apart && stand == null)
+        {
+            var (usual, trial) = (AppFolder.Usual, AppFolder.Path);
+            gather = () => Diary.Join(usual, trial);
+            journal = new Journal(App with { DataFolder = Path.Combine(trial, "report") });
+        }
+        Feedback = new Feedback(App, journal, Ask("feedback_send"));
+        Gather();
     }
+
+    /// <summary>Before a report is looked at: a trial tells about the usual program too.</summary>
+    internal void Gather() => gather();
 
     /// <summary>What Busy Garden has to know about the program.</summary>
     internal static AppInfo About()
@@ -60,14 +76,11 @@ internal sealed class Services : IDisposable
         Told();
     }
 
-    internal void Told() => Checked?.Invoke();
+    internal void Told()
+    {
+        diary.Changed("update_answer", ("state", Checker.State.ToString()), ("version", Checker.Newest?.Version.Tag));
+        Checked?.Invoke();
+    }
 
     public void Dispose() => schedule.Dispose();
-
-    /// <param name="problem">A word of the program, never a text from outside: that one may hold a path or the name of a chat.</param>
-    internal void Log(string operation, string? problem = null) => journal.Add(new JournalEvent(Guid.NewGuid().ToString(), problem == null ? "succeeded" : "failed",
-        operation, problem == null ? null : new EventError(problem, null, null)));
-
-    /// <summary>The kind of the error and the places in the code. The program goes on.</summary>
-    internal void Log(string operation, Exception error) => journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", operation, Crash.Describe(error)));
 }
