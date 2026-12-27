@@ -1692,6 +1692,24 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertIn("COVERING INDEX", plan)
         self.assertEqual(ledger.db.execute("SELECT name FROM sqlite_master WHERE name='spent_session'").fetchall(), [])
 
+        # The second time the base is not touched, and a new request is seen at once: also when a branch repeats it with more words.
+        def sums():
+            asked.clear()
+            ledger.db.set_trace_callback(asked.append)
+            found = ledger.of_chats(["a", "b"])
+            ledger.db.set_trace_callback(None)
+            return {k: v[1] for k, v in found.items()}, len(asked)
+        self.assertEqual(sums(), ({"a": 1_000_000}, 0))
+        ledger.add([("s", "b", False, [self.now, "claude-opus-5-6", 5, 0, 0, 0, 1, False, "u1"])])
+        self.assertEqual(sums(), ({"a": 1_000_000, "b": 6}, 1))
+        ledger.add([("s", "a", False, [self.now, "claude-opus-5-6", 5, 0, 0, 0, 3, False, "u1"])])
+        self.assertEqual(sums(), ({"a": 1_000_000, "b": 8}, 1))
+        ledger.db.execute("DELETE FROM meta WHERE name='prices'")
+        ledger.reprice()
+        self.assertEqual(sums()[1], 1)
+        ledger.add([(f"many{i}", "a", False, [self.now, "claude-opus-5-6", 1, 0, 0, 0, 0, False, "u1"]) for i in range(501)])
+        self.assertEqual(sums()[0]["a"], 1_000_501)
+
     def test_codex_opens_in_a_terminal(self):
         here = str(self.home)
         closed = self.codex(1, (9, "user", "a"), (8, "end", "Выпустить?"), cwd=here)

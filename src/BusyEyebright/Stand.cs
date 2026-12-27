@@ -20,8 +20,9 @@ internal sealed class Stand
     public string Updates { get; set; } = "none";
     public int UpdatesMs { get; set; }
 
-    /// <summary>For measuring: the board is open, not only the flower near the clock.</summary>
+    /// <summary>For measuring: the board is open outside the screens, not only the flower near the clock.</summary>
     public bool Window { get; set; }
+    public int HideAfterS { get; set; }
 
     /// <summary>False: the browser draws without the video card.</summary>
     public bool VideoCard { get; set; } = true;

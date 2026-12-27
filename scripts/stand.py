@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYED = {name: {"ms": 300, "fails": False} for name in ("claude", "codex", "agy")}
-SETTINGS = {"Theme": "Light", "Adopted": True, "CheckUpdates": True}
+SETTINGS = {"Theme": "Light", "Adopted": True, "CheckUpdates": True, "BoardMaximized": False}
 
 
 def stamp(at):
@@ -35,7 +35,7 @@ def chat(file, key, last, size, title):
         while out.tell() < size:
             step += 1
             at = min(last - 1, at + 5)
-            row(type="assistant", requestId=f"r{key}{step}", message={"id": f"m{key}{step}", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Работаю. " * 100}],
+            row(type="assistant", requestId=f"r{key}{step}", message={"id": f"m{key}{step}", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Работаю. " * 1500}],
                                                                      "usage": {"input_tokens": 10, "output_tokens": 200, "cache_read_input_tokens": 30000, "cache_creation_input_tokens": 500}})
         at = last
         row(type="assistant", message={"id": f"m{key}", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Готово."}]})
