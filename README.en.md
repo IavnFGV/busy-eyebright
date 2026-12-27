@@ -69,6 +69,7 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 </picture>
 
 - A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
+- **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why. The column is there when it has something in it.
 - The account with the most left of its limit is chosen for you.
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
 - If the account has not worked in the folder yet, Eyebright opens a Claude window with the question about trust. Agree, the window closes, and the chat starts.

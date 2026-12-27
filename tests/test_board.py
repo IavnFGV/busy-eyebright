@@ -467,10 +467,7 @@ class Case(unittest.TestCase):
         self.assertEqual({c["project"] for c in self.board.data["cards"]}, {"garden"})
         self.chat("inside", (3, "user", "делай"), (2, "agent", "Готово."), cwd=str(Path(site) / "src"))
         self.assertEqual(self.cards()["inside"]["project"], "garden")
-        self.board = board.Board(self.board.fixed, self.home / "cache.json", self.home)        # the program starts anew
-        self.board.program = lambda name: None
-        self.addCleanup(self.board.ledger.close)
-        self.board.refresh()
+        self.again()
         self.assertEqual(self.projects(), {"garden": ("garden", False, False), "site": ("garden", False, True)})
         self.board.link({"what": "drop", "place": place, "folder": told["folder"]})
         self.assertEqual(self.projects(), {"garden": ("garden", False, False)})
@@ -558,6 +555,118 @@ class Case(unittest.TestCase):
         self.assertEqual(links.whose("Ubuntu", "/home/a/work/tea/src", ""), "Tea")
         self.assertEqual(links.whose("Windows", "/home/a/work/tea/src", "x"), "x")
         self.assertEqual([links.whose("Windows", p, n) for p, n in (("d:/Projects/other/src", "other"), ("D:\\Downloads", ""))], ["other", "garden"])
+
+    # Tasks that wait for their start.
+
+    def planned(self, given, **more):
+        self.board.plan({**{k: v for k, v in given.items() if k != "key"}, "id": "plan-0001", "new": True, "copy": False, **more})
+        return self.board.data["planned"]
+
+    def again(self):
+        """The program starts anew."""
+        run, popen = self.board.run, self.board.popen
+        self.board.ledger.close()
+        self.board = board.Board(self.board.fixed, self.home / "cache.json", self.home)
+        self.board.program, self.board.run, self.board.popen = lambda name: None, run, popen
+        self.board.refresh()
+
+    def test_a_planned_task_waits_and_starts_once(self):
+        full, given = self.project()
+        text = '--всё "сразу" & del\nвторая строка'
+        task, = self.planned(given, text=text, copy=True)
+        self.assertEqual((task["project"], task["account"], task["email"], task["text"], task["copy"], self.calls), ("garden", "anna", "anna@example.com", text, True, []))
+        self.assertEqual(len(self.planned(given, text=text, copy=True)), 1)         # pressed twice
+        self.again()
+        self.assertEqual(self.board.data["planned"], [task])
+        quick, told = self.board.run, []
+        self.board.run = lambda *a, **o: (time.sleep(0.05), quick(*a, **o))[1]
+        threads = [threading.Thread(target=lambda: told.append(self.board.run_planned({"id": "plan-0001"}))) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((told, len(self.calls)), ([{"job": "0a1b2c3d", "session": full}] * 4, 2))
+        self.assertEqual((self.calls[0][1]["input"].decode(), Path(self.calls[0][1]["cwd"])), (text, Path(given["folder"])))
+        self.assertEqual(json.loads(self.calls[0][0][-1])["worktree"], {"bgIsolation": "worktree"})
+        self.assertEqual(self.board.data["planned"], [])
+        self.assertEqual([c.get("session") for c in self.board.data["cards"]].count(full), 1)
+        self.assertEqual(self.refusal(lambda: self.planned(given)), "board.no_card")       # it has begun already
+        self.again()
+        self.assertEqual(self.board.data["planned"], [])
+        self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.no_card")
+
+    def test_a_planned_task_is_changed_and_deleted(self):
+        _, given = self.project()
+        self.planned(given)
+        self.planned(given, id="plan-0002", text="Второе")
+        self.board.plan({**given, "id": "plan-0001", "text": "Полей огурцы", "copy": False})
+        self.assertEqual([t["text"] for t in self.board.data["planned"]], ["Полей огурцы", "Второе"])
+        self.board.unplan({"id": "plan-0001"})
+        self.assertEqual([t["id"] for t in self.board.data["planned"]], ["plan-0002"])
+        for call in (lambda: self.board.unplan({"id": "plan-0001"}), lambda: self.planned(given, new=False), lambda: self.board.run_planned({"id": "plan-0001"})):
+            self.assertEqual(self.refusal(call), "board.no_card")
+        for change, key in (({"text": " \n"}, "plan_empty"), ({"text": "я" * (starting.LONGEST + 1)}, "too_long"), ({"agent": "codex", "text": "я" * (starting.LINE + 1)}, "too_long"),
+                            ({"folder": str(self.home)}, "unknown_folder"), ({"place": "Moon"}, "unknown_folder"), ({"account": "eve@example.com"}, "unknown_account")):
+            self.assertEqual(self.refusal(lambda: self.planned(given, id="plan-0003", **change)), "board." + key)
+        for change in ({"agent": "calc"}, {"id": "x"}, {"id": 5}, {"text": None}, {"account": None}):
+            self.assertRaises(ValueError, self.planned, given, **{"id": "plan-0003", **change})
+        self.assertEqual((len(self.board.data["planned"]), self.calls), (1, []))
+
+    @unittest.mock.patch.object(board, "WIN", False)
+    def test_a_planned_task_that_fails_stays_with_the_reason(self):
+        _, given = self.project()
+        self.planned(given)
+        self.answer = (1, "", "boom")
+        self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.not_started")
+        self.again()
+        task, = self.board.data["planned"]
+        self.assertEqual((task["text"], task["error"]), (given["text"], {"code": "board.not_started", "given": {"error": "boom"}}))
+
+        def slow(*_, **__):
+            raise subprocess.TimeoutExpired("claude", 120)
+        quick, self.board.run = self.board.run, slow
+        self.assertRaises(subprocess.TimeoutExpired, self.board.run_planned, {"id": "plan-0001"})
+        self.assertIn("120", self.board.data["planned"][0]["error"]["given"]["error"])
+        self.board.run = quick
+        os.rename(given["folder"], self.home / "moved")
+        self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.folder_gone")
+        self.board.link({"what": "move", "place": given["place"], "folder": given["folder"], "path": str(self.home / "moved")})      # the task goes with its project
+        self.assertEqual((Path(self.board.data["planned"][0]["folder"]), self.board.data["planned"][0]["project"]), (self.home / "moved", "garden"))
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual(self.board.run_planned({"id": "plan-0001"})["job"], "0a1b2c3d")
+        self.assertEqual(self.board.data["planned"], [])
+
+    @unittest.mock.patch.object(board, "WIN", True)
+    def test_a_planned_task_waits_for_the_trust(self):
+        _, given = self.project()
+        window = types.SimpleNamespace(code=None, poll=lambda: window.code, terminate=lambda: setattr(window, "code", 0))
+        self.board.popen = lambda args, **o: window
+        self.planned(given)
+        self.answer = (1, "", "Workspace not trusted. Run `claude` in x once")
+        press = lambda: self.board.run_planned({"id": "plan-0001"})
+        self.assertEqual([press(), press()], [{"waits": True}] * 2)
+        self.assertEqual([self.refusal(call) for call in (lambda: self.planned(given), lambda: self.board.unplan({"id": "plan-0001"}))], ["board.is_starting"] * 2)
+        window.code = 1
+        self.assertEqual(self.refusal(press), "board.not_agreed")
+        self.assertEqual(self.board.data["planned"][0]["error"]["code"], "board.not_agreed")
+        window.code = None
+        self.assertEqual(press(), {"waits": True})
+        self.assertNotIn("error", self.board.data["planned"][0])
+        os.utime(next(iter(self.board.places.values())).settings()[0][0], (2, 2))
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual((press()["job"], self.board.data["planned"]), ("0a1b2c3d", []))
+
+    def test_planned_tasks_are_not_lost_by_the_disk(self):
+        _, given = self.project()
+        self.planned(given)
+        with unittest.mock.patch.object(board.keeping.os, "replace", side_effect=PermissionError(13, "busy")):
+            self.assertEqual(self.refusal(lambda: self.planned(given, id="plan-0002")), "board.not_saved")
+        self.assertEqual(len(self.board.data["planned"]), 1)
+        file = self.home / "board-planned.json"
+        file.write_text(file.read_text(encoding="utf-8")[:-5], encoding="utf-8")
+        self.again()
+        self.assertEqual(self.board.data["planned"], [])
+        self.assertIn("Полей помидоры", (self.home / "board-planned.damaged").read_text(encoding="utf-8"))
 
     # What is inside a chat.
 
@@ -1248,6 +1357,8 @@ class Case(unittest.TestCase):
         self.assertEqual(json.loads(ask("/api/state")[1]), self.board.state())
         self.assertEqual(ask("/api/board", Host="evil.example")[0], 403)
         self.assertEqual(ask("/api/move", body, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual([ask("/api/" + k, {"id": "plan-0001"}, Origin="https://evil.example", Content_Type="application/json")[0] for k in ("plan", "unplan", "run", "folders")], [403] * 4)
+        self.assertEqual([ask("/api/" + k, {"id": "plan-0001"}, Content_Type="application/json")[0] for k in ("plan", "unplan", "run", "folders")], [400] * 4)
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)
         self.assertEqual(ask("/api/seen", {"session": "a"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
         self.assertEqual([ask("/api/seen", {"session": k}, Content_Type="application/json")[0] for k in ("a", "nobody")], [200, 400])

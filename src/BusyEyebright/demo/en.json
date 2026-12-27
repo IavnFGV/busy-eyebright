@@ -1,5 +1,6 @@
 {
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
+  "planned": [{"project": "Garden", "agent": "claude", "account": "anna", "text": "Remind about watering a day before the heat"}],
   "cards": [
     { "id": "demo-1", "col": "ask", "project": "Weather", "title": "Forecast for a week", "q": ["Which city comes first?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84, "fresh": true },
     { "id": "demo-2", "col": "ask", "project": "Routes", "title": "A map for the bicycle", "q": ["A light map or a dark one?", "Show the climbs?"], "link": "C:\\demo\\map\\bike.html", "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },

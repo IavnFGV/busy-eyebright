@@ -43,11 +43,11 @@ code{font:13px/18px Consolas,ui-monospace,monospace}
 @media(max-width:640px){nav button{flex:1;padding:6px 4px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .filters select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 10px}
-.board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;overflow-x:auto;align-items:start;padding-bottom:12px}
+.board{display:grid;grid-template-columns:repeat(var(--cols,6),minmax(0,1fr));gap:12px;overflow-x:auto;align-items:start;padding-bottom:12px}
 .col{background:var(--line);background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px;min-width:0}
 .col h2{margin:0 4px}.col>.note{margin:-6px 4px 2px}.col .n{font-weight:400;color:var(--muted)}.col .empty{margin:8px 4px}
 .card{display:grid;gap:4px;text-align:left;background:var(--raised);border-radius:9px;padding:10px 12px;width:100%;overflow-wrap:anywhere}.card:hover{background:var(--raised);border-color:var(--accent)}
-.card.ex{border-style:dashed}.card>*{min-width:0}.card .top{flex-wrap:wrap;gap:0 8px}
+.card.ex{border-style:dashed}div.card{border:1px dashed var(--line)}div.card:hover{border-color:var(--line)}.card .acts{gap:4px;margin-top:4px!important}.card .acts .quiet{padding:4px 3px}.card .acts button{min-height:32px;padding:4px 10px;font-size:13px;line-height:22px}.card .all{white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}.card>*{min-width:0}.card .top{flex-wrap:wrap;gap:0 8px}
 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .acc{font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}.acc.a2,.acc.a3{color:var(--others);font-weight:600}
 .acc.cx{color:var(--ink);font-weight:600;border:1px solid var(--line);border-radius:6px;padding:0 6px}:root{--claude:#C65F3E;--codex:#0B8577;--antigravity:#4766D8;--fill:16%;--full:#00A37A;--fast:#D98200;--low:#E0303C}[data-theme=dark]{--fill:17%;--claude:#E8916F;--codex:#2CC7B4;--antigravity:#8FA6FF;--full:#1FE0AC;--fast:#FFB83D;--low:#FF5F68}
@@ -71,7 +71,7 @@ dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface)
 .in{padding:18px 20px;display:grid;gap:10px}.in h2{margin:0}.in .big{font-weight:600}.in ol{margin:0;padding-left:22px;font-weight:600}
 .acts{margin-top:0!important}.own{margin-top:0!important}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:13px;line-height:18px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
 @media(min-width:641px) and (max-width:1160px){.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:640px){.board{grid-template-columns:repeat(6,84vw);scroll-snap-type:x mandatory}.col{scroll-snap-align:start}}
+@media(max-width:640px){.board{grid-template-columns:repeat(var(--cols,6),84vw);scroll-snap-type:x mandatory}.col{scroll-snap-align:start}}
 details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--muted)}details.more>div{display:grid;gap:8px}
 .sums table,table.num{min-width:0;width:100%}.sums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px 32px;margin:24px 0}
 .sums td:nth-child(n+2),.sums th:nth-child(n+2),.num td:nth-child(n+2),.num th:nth-child(n+2){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -89,7 +89,7 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 .hint{background:var(--tint);border-radius:9px;padding:8px 12px;font-size:13px;line-height:18px}.check{display:flex;gap:10px;align-items:flex-start}.check input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--accent)}
 .awake:not([hidden]){align-self:center;font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center}.awake::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--full)}button:disabled{opacity:.6;cursor:default}
 #feed{position:fixed;right:0;top:0;bottom:0;width:min(560px,100%);z-index:3;background:var(--surface);border-left:1px solid var(--line);box-shadow:-12px 0 32px #0002;display:flex;flex-direction:column}#feed[hidden]{display:none}
-@media(min-width:1161px){body.beside .wrap{margin-right:560px;max-width:none}body.beside .board{grid-template-columns:repeat(6,minmax(190px,1fr))}}
+@media(min-width:1161px){body.beside .wrap{margin-right:560px;max-width:none}body.beside .board{grid-template-columns:repeat(var(--cols,6),minmax(190px,1fr))}}
 .fh{padding:14px 20px 12px;border-bottom:1px solid var(--line);max-height:40%;overflow-y:auto;flex:none}.fh .in{padding:0;gap:8px}.fh summary{cursor:pointer;font-size:13px;color:var(--muted)}.fh dl{margin-top:8px}.state{font-weight:600;color:var(--ink)}.state.now::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--full);margin-right:6px}
 .fl{flex:1;min-height:0;overflow-y:auto;padding:16px 20px 24px;display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}.fl>*{flex:none}.fl .me{align-self:flex-end;max-width:85%;background:var(--tint);border-radius:14px 14px 4px 14px;padding:8px 14px;white-space:pre-wrap}.fl .it{white-space:pre-wrap}.fl .day{align-self:center}.fl .more-b{align-self:center}
 .fl .askd{border:1px solid var(--accent);background:var(--tint);border-radius:9px;padding:10px 14px;font-weight:600;white-space:pre-wrap}.fl .stop{background:var(--warnt);color:var(--warn);border-radius:9px;padding:8px 12px}.fl pre{margin:4px 0;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:9px;overflow-x:auto;font:13px/18px Consolas,ui-monospace,monospace;white-space:pre;overflow-wrap:normal}
@@ -136,7 +136,7 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 <div class="f"><label class="l" for="tq" data-t="task_text"></label><textarea class="inp" id="tq"></textarea></div>
 <label class="check"><input type="checkbox" id="tw"><span><span data-t="task_copy"></span><br><span class="note" id="twn"></span></span></label>
 <p id="thow"></p><p class="bad" id="terr" role="alert" hidden></p>
-<div class="acts"><button class="primary" id="go" data-t="task_begin"></button><button type="button" id="goo" data-t="task_begin_open"></button><button type="button" id="gow" data-t="task_window" hidden></button></div></form></dialog><div id="toast" role="status"></div>
+<div class="acts"><button class="primary" id="go" data-t="task_begin"></button><button type="button" id="goo" data-t="task_begin_open"></button><button type="button" id="gop" data-t="plan"></button><button type="button" id="gow" data-t="task_window" hidden></button></div></form></dialog><div id="toast" role="status"></div>
 <script>
 const TEXTS="%TEXTS%",ASKED=new URLSearchParams(location.search),APP=ASKED.get('app')=='1',ALONE=ASKED.get('chats')=='1';
 const LANG=['ru','en'].includes(ASKED.get('lang'))?ASKED.get('lang'):/^ru\b/i.test(navigator.language||'')?'ru':'en',LOC=LANG=='ru'?'ru':'en-GB';
@@ -187,7 +187,7 @@ function plot(sum,top){const W=Math.max(300,$('#chart').clientWidth),H=260,L=56,
   parts.forEach((s,j)=>{const lo=y(base),hi=y(base+s.values[i]),h=Math.max(.5,lo-hi-(j?2:0)),b=lo-(j?2:0),e=j==parts.length-1?Math.min(4,bw/2,h):0;base+=s.values[i];g.append(mk('path',{d:`M${x} ${b}V${b-h+e}Q${x} ${b-h} ${x+e} ${b-h}H${x+bw-e}Q${x+bw} ${b-h} ${x+bw} ${b-h+e}V${b}Z`,fill:`var(--s${s.color})`,'pointer-events':'none'}))});
   hit.addEventListener('pointerenter',show);hit.addEventListener('focus',show);hit.addEventListener('pointerleave',()=>tip.hidden=true);hit.addEventListener('blur',()=>tip.hidden=true);svg.append(g);
   if(i%every==0&&(n-i>=every*.6||n<=every)){const t=mk('text',{x:L+w*i+w/2,y:H-6,'text-anchor':'middle'});t.textContent=day(p);svg.append(t)}});$('#chart').replaceChildren(svg,tip)}
-const order=()=>[...new Set(D.cards.map(c=>c.account).filter(Boolean))].sort();
+const order=()=>[...new Set([...D.cards,...D.planned||[]].map(c=>c.account).filter(Boolean))].sort();
 const clock=(t,today,other,v)=>{const d=new Date(t*1e3),time=d.toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'});return tr(d.toDateString()==new Date(D.now*1e3).toDateString()?today:other,{...v,time,day:d.toLocaleDateString(LOC,{day:'numeric',month:'long'})})};
 let folded=!HOST&&localStorage.limits=='0';
 // The outlines are from Simple Icons and the press page of Antigravity. The marks belong to their owners, here they only tell whose limit it is.
@@ -231,6 +231,20 @@ function card(c){const b=el('button','card'+(beside.cur&&same(c,beside.cur)||out
  for(const k of ['hand','later']){const N=notes(c,k);if(N.length&&!(c.lost&&N.length==1&&N[0].title==c.title)){const s=el('span','nt '+k);s.append(el('b','',NAMED[k]+': '),N[0].title+(N.length>1?' '+tr('and_more',{n:N.length-1}):''));b.append(s)}}
  if(c.since)b.append(el('span','note',tr('another_chat')));
  const f=el('span','foot');if(c.fresh&&!(beside.cur&&same(c,beside.cur)&&!document.hidden))f.append(el('span','pill',tr('fresh')));f.append(el('span','',c.col=='ask'&&ago(c.at)!=tr('just_now')?tr('waits',{ago:ago(c.at)}):ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.lost)f.append(el('span','',tr('chat_lost')));else if(c.job)f.append(el('span','',tr('in_background')));else if(c.user!=null&&!c.live&&c.col!='ok'&&!c.unseen)f.append(el('span','',tr('chat_closed')));b.append(f);const l=c.link?c:(c.notes||[]).find(n=>n.link&&n.col==c.col&&undone(n));if(!l)return b;const w=el('div','seen');w.append(b,look(l));return w}
+// A task that is written but not started: it is no chat, so it has nothing to show beside the board, only its own buttons.
+const running=new Set();let sure='';
+function planned(c){const b=el('div','card'),h=el('span','top'),busy=running.has(c.id),m=el('div','acts');b.dataset.p=c.id;h.append(el('strong','',c.project),c.agent=='claude'?el('span','acc a'+(order().indexOf(c.account)%3+1),c.account):el('span','acc cx',AGENT[c.agent]));
+ const t=el('span','all',c.text.trim());t.title=c.text.slice(0,2000);b.append(h,t);if(c.error&&!busy)b.append(el('span','say bad',TEXTS[LANG][c.error.code]?tr(c.error.code,c.error.given):c.error.code));
+ const f=el('span','foot');f.append(...[tr(busy?'plan_starting':'plan_waits'),c.place,c.copy&&tr('plan_copy')].filter(Boolean).map(x=>el('span','',x)));
+ const add=(k,name,go,x='')=>{const o=el('button',x,name);o.dataset.k=k;o.disabled=busy;o.setAttribute('aria-label',name+': '+c.title);o.onclick=go;m.append(o)},really=sure==c.id;
+ add('run',tr('plan_run'),()=>run(c),'primary');add('edit',tr('plan_edit'),()=>task(c),'quiet');add('drop',tr(really?'plan_sure':'plan_drop'),()=>{if(!really){sure=c.id;setTimeout(()=>{if(sure==c.id){sure='';draw()}},HINT);return draw()}sure='';unplan(c)},'quiet');b.append(f,m);return b}
+async function call(path,body){const r=await fetch('/api/'+path+'?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Object.assign(Error(d.error),{code:d.code,told:true});return d}
+const why=e=>e.told?e.message:tr(LOST);
+async function unplan(c){try{await call('unplan',{id:c.id})}catch(e){toast(why(e))}load()}
+// Claude asks in its own window whether to trust the folder. The chat begins as soon as the person agrees there.
+async function until(path,body,asks){let told=false;for(;;){const d=await call(path,body);if(!d.waits)return d;if(!told){told=true;asks?.();toast(tr('task_agree'))}await new Promise(r=>setTimeout(r,1000))}}
+const began=(agent,open)=>{const own=agent!='claude';toast(tr(own?'task_started_window':open?'task_started_open':'task_started'))};
+async function run(c){if(running.has(c.id))return;running.add(c.id);draw();try{await until('run',{id:c.id});began(c.agent)}catch(e){toast(why(e))}finally{running.delete(c.id);await load();draw()}}
 // Working chats stand in the order the person knows; they are moved by dragging or from the menu.
 let dragged=null;
 async function put_at(c,before){try{const r=await fetch('/api/place?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:key(c),before:before&&key(before)})});if(!r.ok)throw 0;await load()}catch{toast(tr('not_moved'))}}
@@ -241,14 +255,15 @@ function line(s,x){const boxes=()=>[...s.querySelectorAll('.card')],under=y=>box
   // With a filter on, the end of what is seen is not the end of the column: the card comes right after the last one seen.
   const all=D.cards.filter(y=>y.col=='now'),next=b||all[all.findIndex(y=>same(y,x.at(-1)))+1]||null;if(!next||!same(next,c))put_at(c,next)}}
 const cardOf=c=>[...document.querySelectorAll('.card')].find(b=>b.of&&same(b.of,c));
-function draw(){if(dragged)return seen='';const L=D.cards.filter(c=>(!fp||c.project==fp)&&(!fa||c.account==fa)&&(!fg||c.agent==fg)),left=$('#board').scrollLeft,open=[...document.querySelectorAll('details.more[open]')].map(d=>d.dataset.k);
+function draw(){if(dragged)return seen='';const ours=c=>(!fp||c.project==fp)&&(!fa||c.account==fa)&&(!fg||c.agent==fg),L=D.cards.filter(ours),P=(D.planned||[]).filter(ours),left=$('#board').scrollLeft,open=[...document.querySelectorAll('details.more[open]')].map(d=>d.dataset.k);
  // The cards are made anew, the focus stays where it was.
- const at=document.activeElement,held=$('#board').contains(at)&&at!=$('#board')&&(at.of?()=>cardOf(at.of):at.matches('.look')?()=>cardOf(at.parentNode.firstChild.of)?.nextSibling:()=>$(`details[data-k="${at.parentNode.dataset.k}"] summary`));
+ const at=document.activeElement,plan=at.closest?.('[data-p]')?.dataset.p,held=$('#board').contains(at)&&at!=$('#board')&&(plan?()=>document.querySelector(`[data-p="${plan}"] [data-k="${at.dataset.k}"]:enabled`):at.of?()=>cardOf(at.of):at.matches('.look')?()=>cardOf(at.parentNode.firstChild.of)?.nextSibling:()=>$(`details[data-k="${at.parentNode.dataset.k}"] summary`));
  $('#board').replaceChildren(...COLS.map(([k,n,d])=>{const x=L.filter(c=>c.col==k&&!c.old),o=L.filter(c=>c.col==k&&c.old),s=el('section','col'),h=el('h2','',n+' ');h.append(el('span','n',x.length));s.append(h,el('p','note',d),...x.map(card));if(k=='now')line(s,x);if(!x.length)s.append(el('p','note empty',tr('empty')));
-  if(o.length){const m=el('details','more'),w=el('div');m.dataset.k=k;m.open=open.includes(k);w.append(...o.map(card));m.append(el('summary','',tr('older',{n:o.length})),w);s.append(m)}return s}));$('#board').scrollLeft=left;if(held)(held()||$('#board')).focus({preventScroll:true});
+  if(o.length){const m=el('details','more'),w=el('div');m.dataset.k=k;m.open=open.includes(k);w.append(...o.map(card));m.append(el('summary','',tr('older',{n:o.length})),w);s.append(m)}return s}));
+ $('#board').style.setProperty('--cols',COLS.length+(P.length?1:0));if(P.length){const s=el('section','col'),h=el('h2','',tr('col_plan')+' ');h.append(el('span','n',P.length));s.append(h,el('p','note',tr('col_plan_note')),...P.map(planned));$('#board').prepend(s)}$('#board').scrollLeft=left;if(held)(held()||$('#board')).focus({preventScroll:true});
  const names=()=>[...$('#leach').querySelectorAll('button')],nth=names().indexOf(at);
- for(const [id,all,vals,cur] of [['#fp',tr('all_projects'),[...new Set(D.cards.map(c=>c.project))].sort(),fp],['#fa',tr('all_accounts'),order(),fa]]){$(id).replaceChildren(new Option(all,''),...vals.map(v=>new Option(v,v)));$(id).value=cur}
- const G=[...new Set(D.cards.map(c=>c.agent).filter(Boolean))].sort();$('#fg').replaceChildren(new Option(tr('all_agents'),''),...G.map(v=>new Option(AGENT[v]||v,v)));$('#fg').value=fg;$('#fg').hidden=G.length<2&&!fg;limit();names()[nth]?.focus({preventScroll:true});if($('#task').open)paint();
+ for(const [id,all,vals,cur] of [['#fp',tr('all_projects'),[...new Set([...D.cards,...D.planned||[]].map(c=>c.project))].sort(),fp],['#fa',tr('all_accounts'),order(),fa]]){$(id).replaceChildren(new Option(all,''),...vals.map(v=>new Option(v,v)));$(id).value=cur}
+ const G=[...new Set([...D.cards,...D.planned||[]].map(c=>c.agent).filter(Boolean))].sort();$('#fg').replaceChildren(new Option(tr('all_agents'),''),...G.map(v=>new Option(AGENT[v]||v,v)));$('#fg').value=fg;$('#fg').hidden=G.length<2&&!fg;limit();names()[nth]?.focus({preventScroll:true});if($('#task').open)paint();
  const n=k=>D.cards.filter(c=>c.col==k&&!c.old).length;const busy=D.cards.filter(c=>c.works).length;$('#awake').hidden=!D.awake||!busy;$('#awake').textContent=tr('awake',{n:busy});$('#sum').textContent=tr('summary',{ask:n('ask'),stuck:n('stuck'),now:n('now')});document.title=(n('ask')+n('stuck')?`(${n('ask')+n('stuck')}) `:'')+tr('title');
  lanes();$('#sk').replaceChildren(...D.skills.length?[]:[el('tr')].map(r=>{r.append(Object.assign(el('td','note',tr('empty')),{colSpan:4}));return r}),...D.skills.map(s=>{const r=el('tr'),c=el('td','',s.title);c.append(el('br'),el('span','note',ago(s.at)));r.append(el('td','',s.project),c,el('td','',s.called.join(', ')||'–'),el('td','',s.read.join(', ')||'–'));return r}))}
 function lanes(){const A=D.now-86400,x=t=>(t-A)/864,h=el('div','lane'),hs=el('div','hours');h.append(el('span'));const f=new Date((A+3600)*1000);f.setMinutes(0,0,0);while(f.getHours()%3)f.setHours(f.getHours()+1);
@@ -401,40 +416,50 @@ async function relink(what){const x=spot(),path=$('#tfp').value.trim();if(!x||wh
  catch(e){const p=$('#tferr');p.textContent=e.told?e.message:tr(LOST);p.hidden=false}finally{for(const b of ['#tfs','#tfd'])$(b).disabled=false}}
 const rest=mail=>{const l=(D.limits||[]).find(l=>l.service=='claude'&&l.email?.toLowerCase()==mail.toLowerCase());return{name:l?.name||mail.split('@')[0],windows:(l?.windows||[]).map(([m,used,to])=>{const over=to&&to<D.now;return[m,over?100:Math.min(100,Math.max(0,Math.round(100-used))),over]})}};
 const least=mail=>Math.min(...rest(mail).windows.map(w=>w[1]),101)%101;
-async function task(){const T=$('#task');T.showModal();$('#tq').focus();$('#terr').hidden=$('#gow').hidden=true;if(!places)note('task_reading');paint();
- try{await spots(spot()?.project.folder||localStorage.task)}catch{note(LOST)}}
+// The same window changes a task that waits for its start; what was written for a new one comes back after it.
+let editing=null,put='';
+async function task(c){const T=$('#task');editing=c||null;if(c){put=$('#tq').value;$('#tq').value=c.text;places=null;$('#tp').replaceChildren();dirs()}$('#th').textContent=tr(c?'plan_head':'new_task');$('#gop').textContent=tr(c?'save':'plan');T.showModal();$('#tq').focus();$('#terr').hidden=$('#gow').hidden=true;if(!places)note('task_reading');paint();
+ try{if(c)await spots(c.folder,c.place,c);else await spots(spot()?.project.folder||localStorage.task)}catch{note(LOST)}}
 // Without a place the folder is only the last one used, and the project the board shows now goes first.
-async function spots(want,place){const r=await fetch('/api/choices?lang='+LANG);if(!r.ok)throw 0;places=await r.json();
+async function spots(want,place,plan){const r=await fetch('/api/choices?lang='+LANG);if(!r.ok)throw 0;places=await r.json();
  $('#tp').replaceChildren(...places.flatMap((p,i)=>p.agents.length?p.projects.flatMap((x,j)=>mates(i,j)[0][1]==j?[new Option(x.project+' · '+p.place+(x.gone?' · '+tr('folder_away'):''),i+'/'+j)]:[]):[]));
  const all=[...$('#tp').options],at=o=>{const [i,j]=o.value.split('/');return places[i].projects[j]},has=o=>{const [i,j]=o.value.split('/');return(!place||places[i].place==place)&&mates(i,j).some(([p])=>p.folder==want)},pick=!place&&all.find(o=>fp&&at(o).project==fp)||all.find(has);
- if(pick)pick.selected=true;note(all.length?'':'task_none');dirs(want);chosen()}
+ if(pick)pick.selected=true;else if(plan)$('#tp').selectedIndex=-1;note(!all.length?'task_none':plan&&!pick?'plan_lost':'');if(plan){worker=plan.agent;account=plan.email}dirs(want);chosen();if(plan)$('#tw').checked=!!plan.copy}
 const note=k=>{$('#tnote').hidden=!k;$('#tnote').textContent=k?tr(k):''};
 const near=(x,c)=>$('#tf').options.length<2||!c.cwd||c.cwd.toLowerCase().startsWith(x.project.folder.toLowerCase());
 const here=(x,cols)=>D.cards.filter(c=>c.project==x.project.project&&c.place==x.place.place&&near(x,c)&&(cols.includes(c.col)||c.works&&cols.includes('now'))&&!c.old);
 function chosen(){const x=spot();if(x){if(!x.place.agents.includes(worker))worker=x.place.agents[0];if(!x.place.accounts.includes(account))account=[...x.place.accounts].sort((a,b)=>least(b)-least(a))[0];$('#tw').checked=worker=='claude'&&x.project.git&&here(x,['now']).length>0}$('#terr').hidden=$('#gow').hidden=true;paint()}
 // The buttons stay in their places: the board is read while a person chooses, and that must not take away the focus or a click. For the click nothing inside them is a target: it may be replaced under a pressed mouse.
 function pick(box,all,on,go,fill){if([...box.children].map(b=>b.of).join()!=all.join())box.replaceChildren(...all.map(k=>{const b=el('button');b.type='button';b.of=k;b.onclick=()=>go(k);return b}));for(const b of box.children){b.setAttribute('aria-pressed',b.of==on);fill(b,b.of)}}
-function paint(){const x=spot(),list=L=>L.slice(0,3).map(c=>LANG=='ru'?'«'+c.title+'»':'“'+c.title+'”').join(', ')+(L.length>3?'…':'');for(const b of ['#go','#goo','#gow'])$(b).disabled=!x||x.project.gone||sending;const own=worker!='claude',copy=!own&&x?.project.git;$('#tw').disabled=!copy;$('#twn').textContent=tr(own?'task_copy_claude':x&&!x.project.git?'task_no_git':'task_copy_note');$('#goo').hidden=$('#tacc').hidden=own;
+function paint(){const x=spot(),list=L=>L.slice(0,3).map(c=>LANG=='ru'?'«'+c.title+'»':'“'+c.title+'”').join(', ')+(L.length>3?'…':'');for(const b of ['#go','#goo','#gow'])$(b).disabled=!x||x.project.gone||sending;$('#gop').disabled=!x||sending;const own=worker!='claude',copy=!own&&x?.project.git;$('#tw').disabled=!copy;$('#twn').textContent=tr(own?'task_copy_claude':x&&!x.project.git?'task_no_git':'task_copy_note');$('#goo').hidden=$('#tacc').hidden=own;
  const on=x?here(x,['now']):[],wait=x?here(x,['ask','stuck']):[];$('#tbusy').hidden=!on.length&&!wait.length;$('#tbusy').textContent=[on.length&&tr(copy?'task_working':'task_working_only',{chats:list(on)}),wait.length&&tr('task_waiting',{chats:list(wait)})].filter(Boolean).join(' ');
  $('#twho').hidden=!x||x.place.agents.length<2;pick($('#tc'),x?.place.agents||[],worker,k=>{worker=k;chosen()},(b,k)=>{const back=k=='claude';b.replaceChildren(who({service:k,at:D.now},true),el('small','',tr(back?'task_background':'task_own_window')))});
  pick($('#ta'),x?.place.accounts||[],account,mail=>{account=mail;paint()},(b,mail)=>{const r=rest(mail);b.title=mail;b.replaceChildren(el('b','',r.name),...(r.windows.length?r.windows.map(([m,n,over])=>el('small',n<10?'bad':'',period(m,true)+': '+tr(over?'limit_renewed':'task_left',{n}))):[el('small','',tr('task_unknown'))]))});
  const left=x&&!own&&account?Math.min(100,...rest(account).windows.map(w=>w[1])):100,low=left<10;$('#thow').className=low&&!sending?'bad':'note';$('#thow').textContent=agreeing?tr('task_agree'):sending?tr(x?.place.place=='Windows'?'task_starting':'task_starting_linux'):low?tr(left?'task_low':'task_over',{name:rest(account).name}):tr(own?'task_closes':'task_lives')}
-async function begin(how){const x=spot();if(!x||sending)return;const what={place:x.place.place,folder:x.project.folder,agent:worker,account:worker=='claude'?account:null,text:$('#tq').value,copy:worker=='claude'&&$('#tw').checked&&x.project.git},same=JSON.stringify(what);
+const written=x=>({place:x.place.place,folder:x.project.folder,agent:worker,account:worker=='claude'?account:null,text:$('#tq').value,copy:worker=='claude'&&$('#tw').checked&&x.project.git});
+// A task from the board is saved first and then started from there, so its words are never lost.
+let kept={};
+async function keep(how){const x=spot(),c=editing;if(!x||sending)return;const what=written(x),same=JSON.stringify(what),p=$('#terr');if(kept.same!=same)kept={same,key:token()};sending=true;p.hidden=$('#gow').hidden=true;paint();
+ try{await call('plan',{...what,...(c?{id:c.id}:{id:kept.key,new:true})});
+  if(!how){kept={};if(!c)$('#tq').value='';localStorage.task=what.folder;$('#task').close();toast(tr(c?'plan_saved':'plan_kept'));return load()}
+  running.add(c.id);await until('run',{id:c.id,...how},()=>{agreeing=true;paint()});if(how.window)return toast(tr('opening'));if(editing==c)$('#task').close();began(what.agent,how.open)}
+ catch(e){p.textContent=why(e);p.hidden=false;$('#gow').hidden=!c||!['board.not_trusted','board.old_claude'].includes(e.code);if(e.code=='board.plan_empty')$('#tq').focus();if(!$('#task').open)toast(p.textContent)}finally{if(c)running.delete(c.id);sending=agreeing=false;paint();load()}}
+async function begin(how){const x=spot();if(editing)return keep(how);if(!x||sending)return;const what=written(x),same=JSON.stringify(what);
  // The same task sent again after a lost answer has the same key, and the service returns the chat it has already started.
  if(last.same!=same)last={same,key:[...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('')};
  sending=true;$('#terr').hidden=$('#gow').hidden=true;paint();
  try{for(;;){const r=await fetch('/api/start?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...what,...how,key:last.key})}),d=await r.json();if(!r.ok)throw Object.assign(Error(d.error),d);
    // Claude asks in its own window whether to trust the folder. The chat begins as soon as the person agrees there.
    if(!d.waits)break;if(!agreeing){agreeing=true;paint();toast(tr('task_agree'))}await new Promise(r=>setTimeout(r,1000))}
-  if(how.window)return toast(tr('opening'));last={};localStorage.task=what.folder;if($('#tq').value==what.text)$('#tq').value='';$('#task').close();const own=what.agent!='claude';toast(tr(own?'task_started_window':how.open?'task_started_open':'task_started'));load()}
+  if(how.window)return toast(tr('opening'));last={};localStorage.task=what.folder;if($('#tq').value==what.text)$('#tq').value='';$('#task').close();began(what.agent,how.open);load()}
  catch(e){const p=$('#terr');p.textContent=e instanceof TypeError?tr(LOST):e.message;p.hidden=false;$('#gow').hidden=!['board.not_trusted','board.old_claude'].includes(e.code);if(!$('#task').open)toast(p.textContent)}finally{sending=agreeing=false;paint()}}
-$('#new').onclick=task;$('#tx').onclick=()=>$('#task').close();$('#tp').onchange=()=>{dirs();chosen()};$('#tf').onchange=()=>{folder();chosen()};
+$('#new').onclick=()=>task();$('#tx').onclick=()=>$('#task').close();$('#tp').onchange=()=>{dirs();chosen()};$('#tf').onchange=()=>{folder();chosen()};
 $('#tfm').onclick=()=>{link_row('move');$('#tfp').focus()};$('#tfa').onclick=()=>{link_row('add');$('#tfp').focus()};$('#tfx').onclick=()=>{link_row('');$('#tfm').focus()};$('#tfs').onclick=()=>relink(linking);$('#tfd').onclick=()=>relink('drop');$('#tfp').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();e.stopPropagation();relink(linking)}};
 $('#tq').placeholder=tr('task_hint');
-$('#tform').onsubmit=e=>{e.preventDefault();begin({})};$('#goo').onclick=()=>begin({open:true});$('#gow').onclick=()=>begin({window:true});$('#tq').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();begin({})}};
+$('#tform').onsubmit=e=>{e.preventDefault();begin({})};$('#goo').onclick=()=>begin({open:true});$('#gop').onclick=()=>keep();$('#task').onclose=()=>{if(editing){editing=null;$('#tq').value=put;places=null}};$('#gow').onclick=()=>begin({window:true});$('#tq').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();begin({})}};
 $('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
 for(const i of ['#per','#cp','#ca','#cg','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};$('#fg').onchange=e=>{fg=e.target.value;draw()};
-async function load(){let told=true;try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready){told=false;if(d.read)$('#sum').textContent=tr('reading')+' '+tr('reading_done',{n:d.read[0],all:d.read[1]});return}D=d;if(ALONE){chats(cols.length?keys():location.hash.slice(2).split(',').filter(k=>/^[0-9a-z-]{5,36}$/.test(k)));for(const f of feeds())f.again();return}const k=JSON.stringify([d.cards,d.skills,d.limits]);if(k!=seen||Date.now()-drawn>60000){seen=k;drawn=Date.now();draw()}beside.again()}catch{$('#lost').hidden=false}finally{if(told&&HOST){await document.fonts.load('1em Onest').catch(()=>{});HOST.postMessage('drawn')}}}      // without its font the page has no words yet
+async function load(){let told=true;try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready){told=false;if(d.read)$('#sum').textContent=tr('reading')+' '+tr('reading_done',{n:d.read[0],all:d.read[1]});return}D=d;if(ALONE){chats(cols.length?keys():location.hash.slice(2).split(',').filter(k=>/^[0-9a-z-]{5,36}$/.test(k)));for(const f of feeds())f.again();return}const k=JSON.stringify([d.cards,d.skills,d.limits,d.planned]);if(k!=seen||Date.now()-drawn>60000){seen=k;drawn=Date.now();draw()}beside.again()}catch{$('#lost').hidden=false}finally{if(told&&HOST){await document.fonts.load('1em Onest').catch(()=>{});HOST.postMessage('drawn')}}}      // without its font the page has no words yet
 let drawn=0;
 $('#lf').onclick=()=>{folded=!folded;if(HOST)HOST.postMessage(folded?'fold':'unfold');else localStorage.limits=folded?'0':'1';limit()};
 function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='costs')costs()}

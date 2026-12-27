@@ -40,6 +40,7 @@ sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
 import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
+import planning  # noqa: E402
 import feed  # noqa: E402
 import journal  # noqa: E402
 import keeping  # noqa: E402
@@ -877,6 +878,7 @@ class Board:
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
+        self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, 0          # filling: how many old logs are read by now
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
@@ -1144,7 +1146,7 @@ class Board:
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "planned": self.planned(), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def in_line(self, cards):
         """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
@@ -1310,6 +1312,9 @@ class Board:
                     seen.setdefault(folder, 0)
             for folder in [link["folder"] for links in self.links.all.values() for link in links if link["place"] == place.name]:
                 seen.setdefault(folder, 0)
+            planned = {task["folder"] for task in self.plans.all if task["place"] == place.name}       # they came from here, and stay when the chats of the project are old
+            for folder in planned:
+                seen.setdefault(folder, 0)
             projects, gone, same = [], [], set()
             for folder in sorted(seen, key=lambda f: (-seen[f], f.lower())):
                 key, real = folder if place.proc else os.path.normcase(folder), place.real(folder)
@@ -1321,7 +1326,7 @@ class Board:
                 about = {"folder": folder, "project": self.project(owner), "key": owner, **({"linked": True} if link else {})}
                 if os.path.isdir(real):
                     projects.append({**about, "git": os.path.exists(os.path.join(real, ".git"))})
-                elif link or seen[folder]:
+                elif link or seen[folder] or folder in planned:
                     gone.append({**about, "git": False, "gone": True})
             # A project that has moved is still named, so that the person can tell where it is now. One that lies somewhere else too has moved already.
             projects += [p for p in gone if p.get("linked") or all(p["key"] != other["key"] for other in projects)]
@@ -1344,6 +1349,8 @@ class Board:
             elif what in ("add", "move") and isinstance(path, str):
                 place, folder = linking.settle(path, list(self.places.values()))
                 self.links.add(old["key"], place.name, folder, (given["place"], old["folder"]) if what == "move" else None, self.project)
+                if what == "move":
+                    self.plans.move((given["place"], old["folder"]), (place.name, folder))
                 told = {"place": place.name, "folder": folder}
             else:
                 raise ValueError("wrong request")
@@ -1459,6 +1466,68 @@ class Board:
             if given.get("open"):
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
+
+    def planned(self):
+        return [{**task, "project": self.project(self.links.whose(task["place"], task["folder"], mark.folder(task["folder"]))), "email": task.get("account"),
+                 "account": task.get("account") and task["account"].split("@")[0], "title": short(task["text"])} for task in self.plans.all]
+
+    def show_plans(self):
+        with self.lock:
+            if self.data["ready"]:
+                self.data = {**self.data, "planned": self.planned()}
+
+    def leave_window(self, key):
+        """A task must not change while Claude asks about its folder: it would begin with the old words. A question nobody waits for any more is forgotten."""
+        asked = self.agreeing.get(key)
+        if asked and asked["window"].poll() is None and time.time() < asked["until"]:
+            raise texts.Refusal("board.is_starting")
+        self.agreeing.pop(key, None)
+
+    def plan(self, given):
+        """Keep a task with all that its start needs. Nothing is started."""
+        key, what = given["id"], planning.checked(given)
+        if not isinstance(key, str) or not re.fullmatch(r"[\w-]{8,64}", key):
+            raise ValueError("wrong request")
+        if key in self.made:
+            raise texts.Refusal("board.no_card")
+        here = next((c for c in self.choices() if c["place"] == what["place"]), None)
+        project = next((p for p in here["projects"] if p["folder"] == what["folder"]), None) if here else None
+        if not project:
+            raise texts.Refusal("board.unknown_folder")
+        if what["agent"] == "claude" and what["account"] not in here["accounts"]:
+            raise texts.Refusal("board.unknown_account")
+        self.leave_window(key)
+        self.plans.save(key, what, bool(given.get("new")))
+        self.show_plans()
+
+    def unplan(self, given):
+        self.leave_window(given["id"])
+        self.plans.drop(given["id"])
+        self.show_plans()
+
+    def run_planned(self, given):
+        """Start a kept task as start() does. It leaves the board only when its chat has begun; otherwise it stays and tells why."""
+        key = given["id"]
+        try:
+            task = self.plans.begin(key)
+        except texts.Refusal:
+            if key in self.made:        # the second press came after the first one had done all
+                return self.made[key]
+            raise
+        done, error = False, None
+        try:
+            told = self.start({**task, "key": key, "open": given.get("open"), "window": given.get("window")})
+            done = not told.get("waits") and not given.get("window")
+            return told
+        except texts.Refusal as refusal:
+            error = {"code": refusal.key, "given": {k: str(v)[:300] for k, v in refusal.given.items()}}
+            raise
+        except (OSError, subprocess.SubprocessError) as trouble:
+            error = {"code": "board.not_started", "given": {"error": str(trouble)[:300]}}
+            raise
+        finally:
+            self.plans.end(key, done, error)
+            self.show_plans()
 
     def agreed(self, key, asked):
         """Claude asks in its window whether to trust the folder. The page comes again with the same key until the person has answered."""
@@ -1611,6 +1680,7 @@ class Board:
         given = given if isinstance(given, dict) else {}
         session = str(given.get("session") or given.get("id"))
         path, chat = next(((p, c) for p, c in list(self.chats.items()) if c.session == session), (None, None))
+        given = {**next((task for task in self.plans.all if task["id"] == session), {}), **given}
         name, agent = self.where.get(path) if chat else given.get("place"), chat.agent_name if chat else given.get("agent")
         return {"agent": agent if agent in ("claude", *starting.OTHERS) else None, "linux": name not in (None, "Windows"), "files": len(given.get("files") or ())}
 
@@ -1789,7 +1859,7 @@ def handler(board, port):
             if not self.allowed():
                 return
             path, _, lang = self.asked()
-            told, does = {}, {"/api/start": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
+            told, does = {}, {"/api/start": "chat_start", "/api/run": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
             try:
                 if size > LONGEST:
                     raise texts.Refusal("board.too_long")
@@ -1807,9 +1877,13 @@ def handler(board, port):
                     board.call(given["email"], given["name"])
                 elif path == "/api/folders":
                     told = board.link(given)
+                elif path == "/api/plan":
+                    board.plan(given)
+                elif path == "/api/unplan":
+                    board.unplan(given)
                 elif does:
                     with journal.asked(does, **board.facts(given)) as fact:
-                        told = {"/api/start": board.start, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
+                        told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
                                 "/api/stop": lambda given: board.stop(str(given["session"]))}[path](given) or {}
                         fact.update(state=told.get("state"), often=bool(told.get("waits")))      # the page asks again and again until the person has answered Claude
                 elif path == "/api/quit":
@@ -1832,7 +1906,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, linking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, linking.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):
