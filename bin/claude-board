@@ -928,6 +928,7 @@ class Board:
         self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
+        self.veils = folder / "board-hidden.json"          # {project: when the person took it off the list}
         self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()))
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
@@ -1508,9 +1509,22 @@ class Board:
         """The last folder goes only when the person has added it: without it the project is as it was before."""
         return sum(p["key"] == key for p in projects) > 1 or len(self.links.all.get(key, [])) == 1
 
+    def hidden(self):
+        """Projects the person has taken off the list. A new message of the person in one brings it back: work must not go unseen."""
+        veils = keeping.read(self.veils, dict)
+        last = {}
+        for info in list(self.about.values()) if veils else ():
+            last[info["project"]] = max(last.get(info["project"], 0), info["user"] or 0)
+        return {key: at for key, at in veils.items() if isinstance(at, (int, float)) and last.get(self.project(key), 0) <= at}
+
+    def offered(self):
+        """choices() for the page: without the hidden projects, unless a planned task needs them."""
+        hidden, planned = self.hidden(), {(task["place"], task["folder"]) for task in self.plans.all}
+        return [{**c, "projects": [p for p in c["projects"] if p["key"] not in hidden or (c["place"], p["folder"]) in planned]} for c in self.choices()]
+
     def projects(self):
         """All projects for their tab, the last used first: where they lie, who has worked there, the last chats."""
-        found, places, trust = {}, [], {}
+        found, places, trust, hidden = {}, [], {}, self.hidden()
         for c in self.choices():
             place = self.places.get(c["place"])
             for file, _ in place.settings() if place else ():
@@ -1518,7 +1532,7 @@ class Board:
             places.append({"place": c["place"], "accounts": list(c["accounts"]), "agents": c["agents"]})
             for p in c["projects"]:
                 asks = [email for email in c["accounts"] if not linking.flat(p["folder"]).startswith(tuple(trust.get((c["place"], email), ())))]
-                one = found.setdefault(p["key"], {"key": p["key"], "name": p["project"], "folders": [], "been": [], "chats": [], "at": 0, "works": False})
+                one = found.setdefault(p["key"], {"key": p["key"], "name": p["project"], "folders": [], "been": [], "chats": [], "at": 0, "works": False, "hidden": p["key"] in hidden})
                 one["folders"].append({"place": c["place"], "folder": p["folder"], "gone": bool(p.get("gone")), "drop": bool(p.get("linked")) and self.may_leave(p["key"], c["projects"]), "asks": asks})
         for key, agent, email, chats in self.ledger.been(self.links.names):
             if key in found:
@@ -1539,21 +1553,23 @@ class Board:
     def shape(self, given):
         """Name a project, make a new one or let chats begin in a folder without a project. No folder is ever moved or deleted; only a new one may be made."""
         what, name, told = given["what"], given.get("name", ""), {}
-        if what not in ("name", "new", "free") or not isinstance(name, str):
+        if what not in ("name", "new", "free", "hide", "show") or not isinstance(name, str):
             raise ValueError("wrong request")
         name = " ".join(name.split())[:60]
         with self.links.lock:
+            hidden = self.hidden()
             known = [(c["place"], p) for c in self.choices() for p in c["projects"]]
 
             def free(key):
                 if name and any(p["key"] != key and p["project"].lower() == name.lower() for _, p in known):       # the board tells projects apart by their names
                     raise texts.Refusal("board.name_taken", name=name)
-            if what == "name":
+            if what in ("name", "hide", "show"):
                 key = given["key"]
                 if not any(p["key"] == key for _, p in known):
                     raise texts.Refusal("board.unknown_folder")
-                free(key)
-                self.entitle(key, name)
+                if what == "name":
+                    free(key)
+                    self.entitle(key, name)
             else:
                 path = given["path"]
                 if not isinstance(path, str):
@@ -1566,18 +1582,23 @@ class Board:
                 place, folder = linking.settle(path, list(self.places.values()), make=what == "new")
                 old = next((p for at, p in known if at == place.name and linking.flat(p["folder"]) == linking.flat(folder)), None)
                 if what == "free":
+                    key = old["key"] if old else self.links.whose(place.name, folder, mark.folder(folder))
                     if not old or old.get("gone"):
-                        self.links.add(self.links.whose(place.name, folder, mark.folder(folder)), place.name, folder, title=self.project)
+                        self.links.add(key, place.name, folder, title=self.project)
                 else:
-                    if old and old["key"]:
+                    back = old and old["key"] in hidden and old["key"]      # the person has forgotten that it is only hidden
+                    if old and old["key"] and not back:
                         raise texts.Refusal("board.folder_taken", project=old["project"])
-                    key, taken = linking.whole(folder), {str(k).lower() for k in (*(p["key"] for _, p in known), *self.links.all, *self.links.names)}
+                    key, taken = back or linking.whole(folder), {str(k).lower() for k in (*(p["key"] for _, p in known), *self.links.all, *self.links.names)}
                     if not key:
                         base = re.split(r"[\\/]", folder)[-1]
                         key = next(k for k in (base, *(f"{base} {n}" for n in range(2, 1000))) if k.lower() not in taken)
-                    self.links.add(key, place.name, folder, title=self.project)
+                    if not back or old.get("gone"):
+                        self.links.add(key, place.name, folder, title=self.project)
                     self.entitle(key, name)
                 told = {"place": place.name, "folder": old["folder"] if old and not old.get("gone") else folder}
+            if what == "hide" or what != "name" and key in hidden:
+                keeping.write(self.veils, {**{k: at for k, at in hidden.items() if k != key}, **({key: time.time()} if what == "hide" else {})})
         with self.lock:
             if self.data["ready"]:
                 self.data = self.build(time.time())
@@ -2119,7 +2140,7 @@ def handler(board, port):
                     known = isinstance(error, texts.Refusal)
                     self.send(400, {"error": error.say(lang) if known else "wrong request", "code": error.key if known else None})
             elif path == "/api/choices":
-                self.send(200, texts.translate([{**c, "accounts": list(c["accounts"])} for c in board.choices()], lang))
+                self.send(200, texts.translate([{**c, "accounts": list(c["accounts"])} for c in board.offered()], lang))
             elif path in ("/api/projects", "/api/handover"):
                 try:
                     self.send(200, texts.translate(board.projects(), lang) if path == "/api/projects" else board.hand_over(query.get("session", ""), lang))

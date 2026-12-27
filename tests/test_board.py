@@ -586,6 +586,32 @@ class Case(unittest.TestCase):
         self.assertNotIn("Чайник", self.shown())
         self.assertTrue(outside.is_dir())
 
+    def test_a_project_is_taken_off_the_list(self):
+        _, given = self.project()
+        shape = lambda what, **more: self.board.shape({"what": what, **more})
+        offered = lambda: [p["key"] for p in self.board.offered()[0]["projects"]]
+        self.assertEqual(self.refusal(lambda: shape("hide", key="nothing")), "board.unknown_folder")
+        shape("hide", key="garden")
+        self.again()
+        self.board.refresh()
+        self.assertEqual((offered(), self.shown()["garden"]["hidden"], len(self.board.data["cards"])), ([], True, 1))
+        self.assertTrue(Path(given["folder"]).is_dir())
+        self.board.plan({**given, "id": "plan-0001", "new": True})
+        self.assertEqual(offered(), ["garden"])         # or the planned task could not be changed
+        self.board.unplan({"id": "plan-0001"})
+        shape("show", key="garden")
+        self.assertEqual((offered(), self.shown()["garden"]["hidden"]), (["garden"], False))
+        # The same folder as a new project: it was only hidden.
+        shape("hide", key="garden")
+        shape("new", path=given["folder"], name="Сад")
+        self.assertEqual((offered(), self.shown()["Сад"]["hidden"]), (["garden"], False))
+        # The person writes there again.
+        shape("hide", key="garden")
+        self.assertEqual(offered(), [])
+        self.chat("next", (-1, "user", "ещё"), cwd=given["folder"])
+        self.board.refresh()
+        self.assertEqual(offered(), ["garden"])
+
     def test_a_chat_in_a_folder_without_a_project(self):
         _, given = self.project()
         site = self.folder("work", "site")

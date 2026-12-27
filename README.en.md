@@ -115,6 +115,7 @@ The Projects tab shows where every project lies, who has already worked in it an
 - **Everyone who can work is there:** what is left of the limit, how many chats they had in this project and whether they will ask to trust the folder.
 - **"Continue with another"** helps when an account has run out of its limit. A new chat begins, and its task already has extracts from the old one: how it began, the last messages, the changed files. You see them and can edit them. The old chat stays as it is.
 - "Rename" changes only the name on the board.
+- **"Archive"** takes a project you do not need off the list and out of "New task". The folder, the chats and the spending stay. Bring it back from "Archive" at the end of the list; it also comes back by itself when you write in a chat of this project again.
 
 ### Night watch
 The button "Night watch" above the board is there while somebody works. Eyebright writes down how each chat ends, and in the morning "Summary of the night" stands in its place: who is done and with what report, who waits for an answer, who has stopped.
