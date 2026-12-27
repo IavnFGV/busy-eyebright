@@ -289,6 +289,18 @@ public sealed class Tests
         Assert.Equal("\"demo-1,demo-8\"", await board.Page.Run(signs));
         await board.Page.Run("hide()");
 
+        // In the open window of a new task only what is left changes, together with the board: not the text, the choice, the focus or the place.
+        const string task = "JSON.stringify([$('#tq').value,$('#tp').selectedIndex,account,document.activeElement==window.held&&held.isConnected,$('#task').scrollTop,held.children[1].textContent,$('#thow').textContent.split(':')[0],$('#go').disabled,[...document.querySelectorAll('#lnow p')].some(p=>p.textContent.includes('Studio')&&p.textContent.includes(parseInt(held.children[1].textContent.split(':')[1])+' %'))])";
+        await board.Page.Run("$('#new').click()");
+        for (var i = 0; i < 100 && await board.Page.Run("$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
+        await board.Page.Run("$('#tp').selectedIndex=1;chosen();$('#tq').value='Half a thought';$('#task').style.maxHeight='300px';window.held=$('#ta [aria-pressed=true]');held.focus();$('#task').scrollTop=60");
+        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 70% left\",\"The chat keeps working even when its window or Busy Eyebright is closed.\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
+        demo.Spent = 100;
+        await board.Page.Run("load()");
+        for (var i = 0; i < 100 && await board.Page.Run("[...document.querySelectorAll('#lnow b')].some(b=>b.textContent=='0 %')") != "true"; i++) await Task.Delay(50);
+        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 0% left\",\"Studio has nothing left\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
+        await board.Page.Run("$('#tq').value='';$('#task').close()");
+
         // A chat goes to a window of its own and back. Nothing but the few known words is heard.
         foreach (var wrong in new[] { "detach:../../etc", "detach:demo-1')//", "detach:", "open:demo-1", "DETACH:demo-1" }) await board.Page.Run($"HOST.postMessage(\"{wrong}\")");
         await board.Page.Run("tell('detach','demo-1')");
