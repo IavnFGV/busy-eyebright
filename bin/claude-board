@@ -41,6 +41,7 @@ import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import planning  # noqa: E402
+import projects  # noqa: E402
 import feed  # noqa: E402
 import helpers  # noqa: E402
 import journal  # noqa: E402
@@ -923,7 +924,7 @@ class Board:
         self.told_of, self.unsaved = watching.Told(folder / "board-told.json"), watching.Unsaved()
         self.clock, self.asked_at = watching.Clock(90), watching.Clock(60)        # between two readings, between two questions of the page or the app
         self.reveal = getattr(os, "startfile", None)
-        self.data = {"ready": False}
+        self.data, self.about = {"ready": False}, {}      # about: every chat the board knows, also those without a card
         self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
@@ -1182,12 +1183,22 @@ class Board:
         except OSError:
             pass
 
-    def project(self, folder):
+    def titled(self, strict=False):
+        """Names of projects, written by the person or on the tab "Projects". strict: a damaged file is told of, or it would be written over."""
         try:
-            names = json.loads(self.titles.read_text(encoding="utf-8"))
+            names = json.loads(self.titles.read_text(encoding="utf-8-sig"))
+            if isinstance(names, dict):
+                return names
+        except FileNotFoundError:
+            return {}
         except (OSError, ValueError):
-            names = {}
-        return names.get(folder) or (texts.say("board.no_project") if folder == "new-chat" else folder) or texts.say("board.shared")
+            pass
+        if strict:
+            raise texts.Refusal("board.names_damaged", file=self.titles)
+        return {}
+
+    def project(self, folder):
+        return self.titled().get(folder) or (texts.say("board.no_project") if folder == "new-chat" else folder) or texts.say("board.shared")
 
     def build(self, now):
         cards, days, skills = [], {}, []
@@ -1259,6 +1270,7 @@ class Board:
             if not item.get("session") and not (item["col"] == "ok" and item["at"] < now - DAY):
                 cards.append({**item, "project": self.project_of(item), "notes": []})
         cards = [card for card in cards if card]
+        self.about = about
         for card in cards:
             if card["col"] in ("ask", "stuck") and card["id"].startswith("s:") and not any(n["col"] == "ask" for n in card["notes"]):
                 card["old"] = card["at"] < now - DAY
@@ -1492,6 +1504,104 @@ class Board:
             found.append({"place": place.name, "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
         return found
 
+    def may_leave(self, key, projects):
+        """The last folder goes only when the person has added it: without it the project is as it was before."""
+        return sum(p["key"] == key for p in projects) > 1 or len(self.links.all.get(key, [])) == 1
+
+    def projects(self):
+        """All projects for their tab, the last used first: where they lie, who has worked there, the last chats."""
+        found, places, trust = {}, [], {}
+        for c in self.choices():
+            place = self.places.get(c["place"])
+            for file, _ in place.settings() if place else ():
+                trust.setdefault((c["place"], place.owner(file)), []).extend(map(linking.flat, starting.trusted(file)))
+            places.append({"place": c["place"], "accounts": list(c["accounts"]), "agents": c["agents"]})
+            for p in c["projects"]:
+                asks = [email for email in c["accounts"] if not linking.flat(p["folder"]).startswith(tuple(trust.get((c["place"], email), ())))]
+                one = found.setdefault(p["key"], {"key": p["key"], "name": p["project"], "folders": [], "been": [], "chats": [], "at": 0, "works": False})
+                one["folders"].append({"place": c["place"], "folder": p["folder"], "gone": bool(p.get("gone")), "drop": bool(p.get("linked")) and self.may_leave(p["key"], c["projects"]), "asks": asks})
+        for key, agent, email, chats in self.ledger.been(self.links.names):
+            if key in found:
+                found[key]["been"].append([agent, email, chats])
+        with self.lock:
+            about, cards = self.about, {c["session"]: c for c in self.data.get("cards", []) if c.get("session")}
+        names = {one["name"]: one for one in found.values()}
+        for key, info in sorted(about.items(), key=lambda x: -(x[1]["user"] or 0)):
+            one = names.get(info["project"])
+            if one:
+                card = cards.get(key)
+                one["at"] = max(one["at"], info["user"] or 0)
+                one["works"] = one["works"] or bool(card and card["works"])
+                if len(one["chats"]) < projects.SHOWN:
+                    one["chats"].append({**{k: info.get(k) for k in ("session", "title", "agent", "account", "email", "place", "cwd")}, "at": info["user"], "col": card["col"] if card else None})
+        return {"places": places, "projects": sorted(found.values(), key=lambda p: (-p["works"], -p["at"], p["name"].lower()))}
+
+    def shape(self, given):
+        """Name a project, make a new one or let chats begin in a folder without a project. No folder is ever moved or deleted; only a new one may be made."""
+        what, name, told = given["what"], given.get("name", ""), {}
+        if what not in ("name", "new", "free") or not isinstance(name, str):
+            raise ValueError("wrong request")
+        name = " ".join(name.split())[:60]
+        with self.links.lock:
+            known = [(c["place"], p) for c in self.choices() for p in c["projects"]]
+
+            def free(key):
+                if name and any(p["key"] != key and p["project"].lower() == name.lower() for _, p in known):       # the board tells projects apart by their names
+                    raise texts.Refusal("board.name_taken", name=name)
+            if what == "name":
+                key = given["key"]
+                if not any(p["key"] == key for _, p in known):
+                    raise texts.Refusal("board.unknown_folder")
+                free(key)
+                self.entitle(key, name)
+            else:
+                path = given["path"]
+                if not isinstance(path, str):
+                    raise ValueError("wrong request")
+                if what == "new":
+                    if not name:
+                        raise texts.Refusal("board.no_name")
+                    free(None)
+                    self.titled(strict=True)        # before anything is made
+                place, folder = linking.settle(path, list(self.places.values()), make=what == "new")
+                old = next((p for at, p in known if at == place.name and linking.flat(p["folder"]) == linking.flat(folder)), None)
+                if what == "free":
+                    if not old or old.get("gone"):
+                        self.links.add(self.links.whose(place.name, folder, mark.folder(folder)), place.name, folder, title=self.project)
+                else:
+                    if old and old["key"]:
+                        raise texts.Refusal("board.folder_taken", project=old["project"])
+                    key, taken = linking.whole(folder), {str(k).lower() for k in (*(p["key"] for _, p in known), *self.links.all, *self.links.names)}
+                    if not key:
+                        base = re.split(r"[\\/]", folder)[-1]
+                        key = next(k for k in (base, *(f"{base} {n}" for n in range(2, 1000))) if k.lower() not in taken)
+                    self.links.add(key, place.name, folder, title=self.project)
+                    self.entitle(key, name)
+                told = {"place": place.name, "folder": old["folder"] if old and not old.get("gone") else folder}
+        with self.lock:
+            if self.data["ready"]:
+                self.data = self.build(time.time())
+        return told
+
+    def entitle(self, key, name):
+        names = self.titled(strict=True)
+        names.pop(key, None)
+        keeping.write(self.titles, {**names, key: name} if name and name != key else names)
+
+    def hand_over(self, session, lang):
+        """The task for a new chat that goes on with the work of this one. The old chat is only read."""
+        path, chat = next(((p, c) for p, c in list(self.chats.items()) if c.session == session and not c.helper), (None, None))
+        info = self.about.get(session)
+        place = self.places.get(self.where.get(path))
+        if not chat or not info or not place:
+            raise texts.Refusal("board.no_chat")
+        try:
+            items, first = projects.tail(path, chat.agent_name, chat.home), projects.first(path, chat.agent_name, chat.home)
+        except OSError:
+            raise texts.Refusal("board.no_chat") from None
+        who = {"claude": "Claude", **{k: k.capitalize() for k in starting.OTHERS}}[chat.agent_name] + (f" ({info['account']})" if info["account"] else "")
+        return {"text": projects.brief(items, first, lang, info["title"], who, chat.home, info["branch"], None if place.proc else path)}
+
     def link(self, given):
         """Link a folder to a project, move the project to another one or take a folder away. Only the board remembers it: the disk stays as it is."""
         what, path = given["what"], given.get("path")
@@ -1501,7 +1611,7 @@ class Board:
             if not old:
                 raise texts.Refusal("board.unknown_folder")
             if what == "drop":
-                if not old.get("linked") or sum(p["key"] == old["key"] for p in projects) < 2:
+                if not old.get("linked") or not self.may_leave(old["key"], projects):
                     raise ValueError("wrong request")
                 self.links.drop(old["key"], given["place"], old["folder"])
                 told = {}
@@ -2010,6 +2120,11 @@ def handler(board, port):
                     self.send(400, {"error": error.say(lang) if known else "wrong request", "code": error.key if known else None})
             elif path == "/api/choices":
                 self.send(200, texts.translate([{**c, "accounts": list(c["accounts"])} for c in board.choices()], lang))
+            elif path in ("/api/projects", "/api/handover"):
+                try:
+                    self.send(200, texts.translate(board.projects(), lang) if path == "/api/projects" else board.hand_over(query.get("session", ""), lang))
+                except texts.Refusal as error:
+                    self.send(400, {"error": error.say(lang), "code": error.key})
             elif path == "/api/spending":
                 try:
                     self.send(200, texts.translate(board.report(query), lang))
@@ -2098,6 +2213,8 @@ def handler(board, port):
                     board.call(given["email"], given["name"])
                 elif path == "/api/folders":
                     told = board.link(given)
+                elif path == "/api/project":
+                    told = board.shape(given)
                 elif path == "/api/night":
                     board.look_after(given)
                 elif path == "/api/plan":
