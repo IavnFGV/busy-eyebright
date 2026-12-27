@@ -201,6 +201,18 @@ public sealed class Tests
         Assert.Contains("function words(", await client.GetStringAsync(new Uri((await demo.Address)!, "/markdown.js")));
     }
 
+    [Fact]
+    public void AWarningNamesTheTroubleAndTheChat()
+    {
+        Speech.Load(typeof(App).Assembly);
+        Speech.Choose(LanguageChoice.English);
+        Trouble one = new("a|request|5", "request", "garden", "Beds");
+        Assert.Equal(("The model has not answered for a long time", "garden: Beds"), Phrases.Warning([one]));
+        Assert.Equal("garden: Beds\nAnd more chats: 2", Phrases.Warning([one, one, one]).More);
+        Assert.Equal("The board has not been updated for a while", Phrases.Warning([new("board|1", "board", "", "")]).Words);
+        Assert.Equal("A chat has stopped", Phrases.Warning([one with { Why = "something new" }]).Words);
+    }
+
     /// <summary>Every window, the menu and the hint in both languages and themes, and then the life of the same windows.</summary>
     [OnGitHubFact]
     public void AllWindowsAreDrawnAndLive()

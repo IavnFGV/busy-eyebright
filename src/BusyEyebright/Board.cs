@@ -13,6 +13,9 @@ internal sealed record BoardState(BoardStage Stage, Uri? Address = null, bool Re
     internal IReadOnlyList<string> Waits => Waiting ?? [];
 }
 
+/// <summary>Something is wrong with a chat, or with the board itself. The board names every trouble until it hears that the user has been told.</summary>
+internal sealed record Trouble(string Id, string Why, string Project, string Title);
+
 /// <summary>
 /// Moving: the old data are on their way. NotMoved: they did not come, and the board waits for the word of the user:
 /// if it began anew by itself, its new files would be newer than the old ones and nothing would replace them.
@@ -42,6 +45,9 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
 
     /// <summary>Comes from another thread.</summary>
     internal event Action? Changed;
+
+    /// <summary>Troubles the user has not been told about, every one once. Comes from another thread.</summary>
+    internal event Action<IReadOnlyList<Trouble>>? Troubled;
 
     internal void Start() => life = Task.Run(Live);
 
@@ -94,6 +100,7 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
             {
                 silences = 0;
                 Tell(new(BoardStage.Works, address, !said.Ready, said.Ready ? said.Waits : state.Waits, said.Read));
+                await Pass(address, said.Troubles);
             }
             else if (!run.Ended.IsCompleted && ++silences >= SilencesToEnd) return; // It hangs.
             // The user looks at the window until the logs are read, so the answer must not come late.
@@ -103,7 +110,21 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
         }
     }
 
-    private async Task<(bool Ready, string[] Waits, (int, int)? Read)?> Ask(Uri address)
+    private readonly HashSet<string> passed = []; // The board may not hear at once that they are told.
+
+    private async Task Pass(Uri address, Trouble[] troubles)
+    {
+        if (troubles.Length == 0) return;
+        if (troubles.Where(trouble => passed.Add(trouble.Id)).ToArray() is { Length: > 0 } news) Troubled?.Invoke(news);
+        try
+        {
+            using var words = new StringContent(JsonSerializer.Serialize(new { ids = troubles.Select(trouble => trouble.Id) }), new System.Net.Http.Headers.MediaTypeHeaderValue("application/json"));
+            using var _ = await http.PostAsync(new Uri(address, "api/told"), words, end.Token);
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !end.IsCancellationRequested) { }
+    }
+
+    private async Task<(bool Ready, string[] Waits, (int, int)? Read, Trouble[] Troubles)?> Ask(Uri address)
     {
         var began = Environment.TickCount64;
         try
@@ -120,14 +141,17 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
     }
 
     /// <summary>Null when it is not an answer of a board.</summary>
-    internal static (bool Ready, string[] Waits, (int, int)? Read)? Read(string text)
+    internal static (bool Ready, string[] Waits, (int, int)? Read, Trouble[] Troubles)? Read(string text)
     {
         try
         {
             using var said = JsonDocument.Parse(text);
             var root = said.RootElement;
             return (root.GetProperty("ready").GetBoolean(), [.. root.GetProperty("waits").EnumerateArray().Select(chat => chat.GetProperty("id").GetString()!).Where(id => id != null).Distinct()],
-                root.TryGetProperty("read", out var read) ? (read[0].GetInt32(), read[1].GetInt32()) : null);
+                root.TryGetProperty("read", out var read) ? (read[0].GetInt32(), read[1].GetInt32()) : null,
+                root.TryGetProperty("troubles", out var troubles) ? [.. troubles.EnumerateArray().Select(one => new Trouble(Word(one, "id"), Word(one, "why"), Word(one, "project"), Word(one, "title")))] : []);
+
+            static string Word(JsonElement one, string name) => one.GetProperty(name).GetString() ?? "";
         }
         catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or FormatException) { return null; }
     }
