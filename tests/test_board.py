@@ -992,7 +992,7 @@ class Case(unittest.TestCase):
         wrapper = [sys.executable, "-c", f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"]
         began = time.monotonic()
         with unittest.mock.patch.object(asking, "WAIT", 2):
-            session = asking.Session(wrapper[0], wrapper[1:], {}, None)
+            session = asking.Session(wrapper[0], wrapper[1:], {})
             with self.assertRaises(asking.NoAnswer):
                 session.ask({"id": 1}, lambda reply: reply)
             session.close()
@@ -1347,6 +1347,7 @@ class Case(unittest.TestCase):
         (self.home / "fake.py").write_text("""import json, os, sys
 from pathlib import Path
 home, name, args = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
+quiet = all(os.environ.get(name) == "1" for name in ("DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING"))
 told, folder = json.loads((home / "fake.json").read_text(encoding="utf-8")), os.environ.get("CLAUDE_CONFIG_DIR")
 with open(home / "calls.txt", "a") as calls:
     calls.write(" ".join([name, *args]) + "\\n")
@@ -1361,7 +1362,7 @@ elif name == "agy":
     print(json.dumps(told["agy"]))
 else:
     mine = told["claude"][Path(folder).name if folder else "main"]
-    foreign = "ANTHROPIC_API_KEY" in os.environ
+    foreign = "ANTHROPIC_API_KEY" in os.environ or not quiet
     for line in sys.stdin if "--input-format" in args else ():
         ask = json.loads(line)
         kind = ask["request"]["subtype"]
@@ -1383,13 +1384,7 @@ else:
             file.chmod(0o755)
             return str(file)
         self.board.asker.find = find
-        self.quiet()                    # the stand-ins read their answers at the start
-        self.addCleanup(self.quiet)
         return self.ask()
-
-    def quiet(self):
-        for key in list(self.board.asker.sessions):
-            self.board.asker.leave(key)
 
     def ask(self):
         self.board.asker.refresh(self.board.fixed[0])
@@ -1461,29 +1456,27 @@ else:
         self.ask()
         self.assertEqual(len(spent()), 2)
 
-    def test_claude_stays_open_and_codex_does_not(self):
+    def test_nothing_stays_open_after_a_question(self):
+        """An open claude loads megabytes from the network by itself."""
         self.account("anna@example.com")
-        asker, place = self.board.asker, self.board.fixed[0]
-        starts = lambda name: sum(line.startswith(name) for line in (self.home / "calls.txt").read_text().splitlines())
-        numbers = self.programs(claude={"main": self.claude("anna@example.com", 20, 30)}, codex=self.CODEX)
-        for _ in range(3):
-            asker.refresh(place, {"codex"})
-        self.assertEqual((self.told(), starts("claude"), starts("codex")), (numbers, 1, 4))
-        self.assertEqual(sorted(asker.sessions), [(1, "anna@example.com")])
-        for session in asker.sessions.values():         # it has fallen: a new one is asked at once
-            session.talk.kill()
-            session.talk.wait()
-        asker.refresh(place, {"codex"})
-        self.assertEqual((self.told(), starts("claude"), starts("codex")), (numbers, 2, 5))
-        os.utime(self.home / ".claude" / ".credentials.json", (5, 5))                # somebody else may have signed in
-        asker.refresh(place)
-        self.assertEqual((starts("claude"), starts("codex")), (3, 6))
-        self.assertEqual(list(asker.sessions), [(1, "anna@example.com")])
-        talk = asker.sessions[1, "anna@example.com"].talk
-        asker.close()
-        self.assertIsNotNone(talk.poll())
-        asker.refresh(place)                            # the board is leaving: nothing is started any more
-        self.assertEqual(starts("claude"), 3)
+        asker, place, talks = self.board.asker, self.board.fixed[0], []
+        session = board.asking.Session
+        with unittest.mock.patch.object(board.asking, "Session", lambda *a: talks.append(session(*a)) or talks[-1]):
+            numbers = self.programs(claude={"main": self.claude("anna@example.com", 20, 30)}, codex=self.CODEX)
+            asker.refresh(place)
+            self.assertEqual((self.told(), len(talks), asker.session), (numbers, 4, None))
+            self.assertTrue(all(s.talk.poll() is not None for s in talks))
+            asker.close()
+            asker.refresh(place)                        # the board is leaving: nothing is started any more
+            self.assertEqual(len(talks), 4)
+
+    def test_the_program_that_is_being_asked_goes_with_the_board(self):
+        asker = self.board.asker
+        with unittest.mock.patch.object(asker, "start", lambda *a: (sys.executable, {})), self.assertRaises(board.asking.NoAnswer):
+            with asker.talk(None, "claude", ["-c", "import sys; sys.stdin.read()"]) as session:
+                threading.Timer(.5, asker.close).start()
+                session.ask({"id": 1}, lambda reply: reply)
+        self.assertIsNotNone(session.talk.poll())
 
     def test_the_numbers_are_told_to_other_programs(self):
         self.account("anna@example.com")
@@ -1513,24 +1506,100 @@ else:
         self.assertEqual(self.told(), [("codex", None, None, 63)])
         self.assertEqual(self.programs(codex={"error": {"message": "codex account authentication required"}}), [("codex", None, None, 63)])
 
-    def test_when_the_limits_are_asked(self):
-        asker, place = self.board.asker, self.board.fixed[0]
-        asker.find = lambda name: None
-        asker.refresh(place, now=1000)
-        self.assertEqual((asker.due(1599), asker.due(1600), asker.next[0, ""]), (False, True, 11800))
-        self.assertEqual((asker.due(1001, {"codex"}), asker.due(1001, {"claude"})), (True, False))      # it has begun to work; there is no account of Claude
-        asker.refresh(place, {"codex"}, now=1001, due=True)
-        self.assertEqual(asker.next, {(0, ""): 1601, (2, ""): 1600})                # the others are not asked for it
-        asker.heard(1500, [[300, 7, None]])             # the log of a working Codex: no need to start it
-        self.assertEqual((asker.next[0, ""], asker.rows()[0]["windows"]), (2100, [[300, 7, None]]))
-        asker.heard(1400, [[300, 6, None]])             # an older word
-        self.assertEqual((asker.next[0, ""], asker.rows()[0]["at"]), (2100, 1500))
-        with unittest.mock.patch.object(asker, "codex_signs", lambda: 1550):        # somebody has signed in: the old numbers may be of another account
-            asker.heard(1540, [[300, 8, None]])
-            self.assertEqual((asker.rows()[0]["at"], asker.due(1560), asker.next[0, ""]), (1500, True, 1560))
-        with unittest.mock.patch.object(asker, "codex", lambda place: [{"service": "codex", "group": None, "at": 1000, "windows": [[300, 5, 1100]]}]):
-            asker.refresh(place, now=1000)          # it renews before the usual time
-        self.assertEqual((asker.due(1114), asker.due(1115)), (False, True))
+    def asking(self, *emails):
+        """The clock of the test and the programs that only count. Returns how to live some minutes: what works, and what was asked."""
+        for n, email in enumerate(emails):
+            self.account(email, n and f"a{n}")
+        asker, place, asked, clock = self.board.asker, self.board.fixed[0], [], [1_800_000_000]
+        self.left = {"used": 20, "renews": None}
+
+        def row(service, email=None, group=None):
+            asked.append(email or service)
+            if self.left["used"] is None:
+                raise board.asking.NoAnswer(service)
+            return [{"service": service, "account": email, "email": email, "group": group, "at": clock[0], "windows": [[300, self.left["used"], self.left["renews"]]]}]
+        for name, stand in (("codex", lambda p: row("codex")), ("agy", lambda p: row("antigravity", group="Gemini")), ("claude", lambda p, folder, email: row("claude", email))):
+            patch = unittest.mock.patch.object(asker, name, stand)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def live(seconds, *works, log=False):
+            asked.clear()
+            for _ in range(seconds // 5):
+                if log:
+                    asker.heard(clock[0], [[300, 7, None]])
+                if asker.due(clock[0], works):
+                    asker.refresh(place, clock[0], due=True)
+                clock[0] += 5
+            return {who: asked.count(who) for who in sorted(asked)}
+        live.clock = clock
+        return live
+
+    def test_a_day_of_work_costs_few_questions_and_a_night_almost_none(self):
+        live = self.asking("anna@example.com", "ivan@example.com", "olga@example.com")
+        everybody = {"anna@example.com": 1, "antigravity": 1, "codex": 1, "ivan@example.com": 1, "olga@example.com": 1}
+        self.assertEqual(live(600), everybody)                      # nothing is known at the start
+        day = live(8 * 3600, ("claude", "Ivan@example.com"), ("codex", None), log=True)
+        self.assertEqual(set(day), {"ivan@example.com", "codex"})   # the other accounts are left in peace
+        self.assertTrue(94 <= day["ivan@example.com"] <= 97 and day["codex"] <= 3, day)
+        self.left["renews"] = live.clock[0] + 5 * 3600
+        self.assertEqual(live(1800), {"ivan@example.com": 1})       # once more after the work
+        self.assertEqual(live(1800, ("claude", None)), {"anna@example.com": 6, "codex": 1})     # Codex once after its work; a chat that does not name its account belongs to the main one
+        self.assertEqual(live(1800, ("antigravity", None)), {"anna@example.com": 1, "antigravity": 2})
+        self.left["renews"] = None
+        night = live(5 * 3600)
+        self.assertEqual({who: night[who] for who in ("anna@example.com", "ivan@example.com")}, {"anna@example.com": 1, "ivan@example.com": 1})     # the limit has renewed
+        self.assertTrue(all(count <= 2 for count in night.values()), night)
+        self.assertTrue(all(count <= 2 for count in live(24 * 3600).values()))      # so that nobody leaves the board
+
+    def test_limits_that_are_full_give_nothing_back(self):
+        live = self.asking("anna@example.com")
+        self.left.update(used=0, renews=live.clock[0] + 3600)
+        self.assertEqual(live(2 * 3600), {"anna@example.com": 1, "antigravity": 1, "codex": 1})
+        self.left["used"] = 5
+        self.board.asker.refresh(self.board.fixed[0], live.clock[0])
+        self.assertEqual(live(3600), {})
+
+    def test_no_answer_is_tried_again_a_few_times(self):
+        live = self.asking("anna@example.com")
+        self.left["used"] = None
+        self.assertEqual(live(3 * 3600), {"anna@example.com": 4, "antigravity": 4, "codex": 4})
+        self.left["used"] = 5
+        self.assertEqual(live(60, ("claude", "anna@example.com")), {"anna@example.com": 1})
+
+    def test_who_has_signed_in_is_asked_at_once(self):
+        live = self.asking("anna@example.com")
+        asker, file = self.board.asker, self.home / ".claude" / ".credentials.json"
+        live(60)
+        os.utime(file, (5, 5))                          # claude renews it by itself
+        self.assertEqual(live(60), {})
+        asker.known[1, "anna@example.com"] = []         # it was signed out
+        os.utime(file, (9, 9))
+        self.assertEqual(live(60), {"anna@example.com": 1})
+        with unittest.mock.patch.object(asker, "codex_file", lambda: file):
+            asker.refresh(self.board.fixed[0], live.clock[0])
+            os.utime(file, (live.clock[0] + 5, live.clock[0] + 5))
+            asker.heard(live.clock[0], [[300, 8, None]])            # the log may be of another account
+            self.assertEqual((asker.rows()[0]["windows"][0][1], live(60)), (20, {"codex": 1}))
+        self.account("ivan@example.com", "ivan")        # a new account is noticed within ten minutes
+        self.assertEqual(live(600), {"ivan@example.com": 1})
+
+    def test_a_number_gets_old_only_when_somebody_works(self):
+        live, row = self.asking("anna@example.com"), {"service": "claude", "email": "anna@example.com"}
+        live(60)
+        row["at"] = live.clock[0] - 60
+        live(3 * 3600)
+        self.assertFalse(self.board.asker.stale(row, live.clock[0]))
+        live(5, ("claude", "anna@example.com"))
+        self.assertTrue(self.board.asker.stale(row, live.clock[0]))
+
+    def test_a_program_that_is_not_here_is_only_looked_for(self):
+        asker, looks = self.board.asker, []
+        asker.find = lambda name: looks.append(name)
+        for now in range(1000, 1000 + 3 * 600, 5):
+            if asker.due(now):
+                asker.refresh(self.board.fixed[0], now, due=True)
+        self.assertEqual((looks.count("codex"), looks.count("agy")), (3, 3))
 
     def test_times_of_claude(self):
         now = datetime(2026, 12, 17, 19, 0).timestamp()

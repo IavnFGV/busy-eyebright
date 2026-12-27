@@ -207,7 +207,7 @@ function rename(l){const P=$('#panel'),f=el('form','in'),row=el('div','own'),i=e
  f.append(el('h2','',tr('short_name')),el('p','note',tr('name_note',{email:l.email})),row,er,m);
  f.onsubmit=async e=>{e.preventDefault();try{const r=await fetch('/api/name?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:l.email,name:i.value})});if(!r.ok)throw 0;P.close();load()}catch{say(l,tr('not_saved'))}};P.replaceChildren(f);P.showModal();i.select()}
 function limit(){const L=D.limits||[],M=[...new Set(L.flatMap(l=>l.windows.map(w=>w[0])))].sort((a,b)=>a-b),b=$('#lnow');
- b.hidden=!L.length||folded;b.style.setProperty('--cells',M.length);b.replaceChildren(...L.map(l=>{const p=el('p',D.now-l.at>900?'old':'');p.style.setProperty('--of',`var(--${l.service})`);p.append(who(l),...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(w):el('span')}));return p}));
+ b.hidden=!L.length||folded;b.style.setProperty('--cells',M.length);b.replaceChildren(...L.map(l=>{const p=el('p',l.stale?'old':'');p.style.setProperty('--of',`var(--${l.service})`);p.append(who(l),...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(w):el('span')}));return p}));
  $('#lf').hidden=!L.length;$('#lf').setAttribute('aria-expanded',!folded);
  $('#low').textContent=folded?L.filter(l=>l.windows.some(([,used,to])=>!(to&&to<D.now)&&Math.round(100-used)<10)).map(l=>tr('limit_low',{name:[AGENT[l.service],l.name||l.account,l.group].filter(Boolean).join(' · ')})).join(', '):'';
  $('#lnote').textContent=tr(L.length?'limits_note':'limits_none');$('#leach').replaceChildren(...L.map(l=>{const d=el('div');d.append(who(l,true),...l.windows.map(w=>gauge(w,true)));return d}))}

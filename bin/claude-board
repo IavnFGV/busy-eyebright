@@ -1451,7 +1451,7 @@ class Board:
             elif at > same["at"] and place == next(iter(self.places), None):     # in a Linux there may be another sign-in
                 same.update(at=at, windows=windows)
         names = self.own_names()
-        return [{**r, "name": names.get(str(r.get("email")).lower())} for r in found]
+        return [{**r, "name": names.get(str(r.get("email")).lower()), "stale": self.asker.stale(r, now)} for r in found]
 
     def own_names(self):
         try:
@@ -1475,14 +1475,14 @@ class Board:
         """The slow questions beside the board. Only this computer is asked, not a Linux inside it."""
         now, place = time.time(), next(iter(self.places.values()), None)
         with self.lock:
-            works = {c["agent"] for c in self.data.get("cards", []) if c.get("works")}
+            works = {(c["agent"], c.get("email")) for c in self.data.get("cards", []) if c.get("works")}
             here = next(iter(self.places), None)
             logs = [c.limit for p, c in self.chats.items() if c.agent_name == "codex" and c.limit and self.where[p] == here]
         if logs:
             said = max(logs, key=lambda limit: limit["at"])
             self.asker.heard(said["at"], said["windows"])
         if place and self.asker.due(now, works):
-            self.asker.refresh(place, works, due=True)
+            self.asker.refresh(place, due=True)
         elif now - self.asker.told >= 60:
             self.asker.tell()
 
