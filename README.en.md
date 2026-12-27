@@ -18,6 +18,8 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - The cross only hides the window. "Exit" in the menu closes the program for good.
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it, and the conversation opens beside the board.
 - **One chat is one card.** What the chat asks you to check, has postponed or has done is written inside it, and every note has its own "Done" button. The card of a finished chat stays for one more day, and with open notes until you close them.
+- **What is done and read is folded** into the line "More done: 40" under the "Done" column; click it to unfold. What you have not read stays in sight.
+- **Outdated notes close by themselves:** "Update Iris to 0.9.0" replaces the same note about 0.8.0, and a request to update Eyebright itself goes away once that version is installed. Everything else is closed only by you.
 - **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
 - **In the "Working" column the cards keep their places.** A new chat comes to the bottom. You can move a card yourself: drag it, or right-click it.
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
