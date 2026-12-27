@@ -297,6 +297,17 @@ class Ledger:
                     f"SELECT session,SUM(dollars),SUM(input+write+hour+read+output) FROM spent WHERE session IN ({','.join('?' * len(new))}) GROUP BY session", new))
             return {s: self.sums[s] for s in sessions if self.sums[s]}
 
+    def been(self, same=None):
+        """[[project, agent, e-mail, chats]] of all the time; same: second names of projects."""
+        with self.lock:
+            rows = self.db.execute("""SELECT COALESCE(chat.project,''),COALESCE(source.agent,'claude'),COALESCE(account.email,''),COUNT(DISTINCT spent.session)
+                FROM spent LEFT JOIN chat USING(session) LEFT JOIN source USING(session) LEFT JOIN account ON account.id=spent.account GROUP BY 1,2,3""").fetchall()
+        found = {}
+        for project, *who, chats in rows:
+            key = ((same or {}).get(project, project), *who)
+            found[key] = found.get(key, 0) + chats
+        return [[*key, chats] for key, chats in found.items()]
+
     def report(self, days, by="project", account=None, project=None, label=lambda folder: folder, now=None, agent=None, same=None):
         """Everything the page shows for a period. days: 1 is the last 24 hours, 0 is all the time; same: second names of projects."""
         now = now or time.time()

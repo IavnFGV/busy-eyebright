@@ -231,7 +231,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 2 + 4 * (10 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (12 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)

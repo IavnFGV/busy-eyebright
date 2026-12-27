@@ -33,8 +33,9 @@ def whole(folder):
     return mark.folder(folder) if main and flat(main) == flat(folder) else None
 
 
-def settle(path, places, near=showing.settled):
-    """The place and the folder the person has written, or a refusal. Only a folder that is there, on this computer or in its Linux."""
+def settle(path, places, near=showing.settled, make=False):
+    """The place and the folder the person has written, or a refusal. Only a folder that is there, on this computer or in its Linux.
+    make: the last folder of the path may be missing, then it is made."""
     path = path.strip().strip('"').strip()
     inside = re.match(r"[\\/]{2}wsl(?:\$|\.localhost)[\\/]+([^\\/]+)(.*)$", path, re.I)
     if inside:                  # as Windows shows a folder of Linux
@@ -56,15 +57,27 @@ def settle(path, places, near=showing.settled):
             folder, home = os.path.normpath(path), str(place.home)
         else:
             continue
-        if os.path.isdir(place.real(folder)):
+        real = place.real(folder)
+        fresh = make and not os.path.exists(real)
+        if fresh and not os.path.isdir(os.path.dirname(real)):
+            raise texts.Refusal("board.folder_no_parent", folder=(posixpath if place.proc else os.path).dirname(folder))
+        if fresh or os.path.isdir(real):
             if flat(home).startswith(flat(folder)) or re.fullmatch(r"[A-Za-z]:\\|/", folder):
                 raise texts.Refusal("board.folder_wide")
+            if fresh:
+                try:
+                    if os.name == "nt" and re.search(r'[<>:"|?*]|[. ]$', os.path.basename(real)):       # a colon would make a hidden stream of a file
+                        raise OSError(os.path.basename(real))
+                    os.mkdir(real)
+                except OSError as error:
+                    raise texts.Refusal("board.folder_not_made", error=error) from None
             return place, folder
     raise texts.Refusal("board.folder_wrong")
 
 
 class Links:
-    """{project: [{place, folder, at, old}]}; at: when it was linked, old: the project has moved away from there."""
+    """{project: [{place, folder, at, old}]}; at: when it was linked, old: the project has moved away from there.
+    The project "" holds folders without a project: chats may begin there, and any project may take them."""
 
     def __init__(self, file):
         self.file, self.lock, self.lost = file, threading.Lock(), None
@@ -115,7 +128,7 @@ class Links:
         """instead: (place, folder) the project leaves."""
         owner, link = self.at(place, folder)
         name = whole(folder)
-        if owner not in (None, key) or name not in (None, key) and (name in self.all or self.names.get(name, key) != key):
+        if owner and owner != key or name not in (None, key) and (name in self.all or self.names.get(name, key) != key):
             raise texts.Refusal("board.folder_taken", project=title(owner or self.names.get(name, name)))
         links = [x for x in self.all.get(key, []) if x is not link]
         if instead and (instead[0] != place or flat(instead[1]) != flat(folder)):
@@ -124,7 +137,8 @@ class Links:
             if not left or time.time() - left.get("at", 0) > MISTAKE:
                 links.append({"place": instead[0], "folder": instead[1], "old": True})
         links.append({"place": place, "folder": folder, "at": link["at"] if link and not link.get("old") and "at" in link else time.time()})
-        self.keep({**self.all, key: links})
+        free = [x for x in self.all.get("", []) if x is not link]
+        self.keep({**self.all, "": free, key: links})
 
     def drop(self, key, place, folder):
         self.keep({**self.all, key: [x for x in self.all.get(key, []) if not (x["place"] == place and flat(x["folder"]) == flat(folder))]})

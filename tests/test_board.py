@@ -518,6 +518,111 @@ class Case(unittest.TestCase):
         self.assertEqual(self.projects(), {"garden": ("garden", False, True), "tea": ("tea", False, False)})
         self.assertEqual(self.cards()["t"]["project"], "tea")
 
+    # The tab "Projects".
+
+    def shown(self):
+        return {p["name"]: p for p in self.board.projects()["projects"]}
+
+    def test_the_tab_knows_who_has_worked_where(self):
+        _, given = self.project()
+        self.spend("seen-garden.jsonl", (9, "r1", "claude-opus-5-6", 1_000_000, 0, 0, 0))
+        self.board.refresh()
+        told = self.board.projects()
+        self.assertEqual([(p["place"], p["accounts"]) for p in told["places"]], [(self.places(), ["anna@example.com"])])
+        one = told["projects"][0]
+        self.assertEqual((one["key"], one["name"], one["been"], [c["session"] for c in one["chats"]]), ("garden", "garden", [["claude", "anna@example.com", 1]], ["seen-garden"]))
+        self.assertEqual([(f["folder"], f["drop"], f["asks"]) for f in one["folders"]], [(given["folder"], False, ["anna@example.com"])])
+        account = json.loads((self.home / ".claude.json").read_text())
+        account["projects"] = {Path(given["folder"]).as_posix(): {"hasTrustDialogAccepted": True}}
+        (self.home / ".claude.json").write_text(json.dumps(account))
+        self.assertEqual(self.shown()["garden"]["folders"][0]["asks"], [])
+
+    def test_a_project_is_named_on_the_tab(self):
+        self.project()
+        tea = self.folder("projects", "tea")
+        self.chat("t", (5, "user", "делай"), (4, "agent", "Готово."), cwd=tea)
+        self.board.refresh()
+        name = lambda key, name: self.board.shape({"what": "name", "key": key, "name": name})
+        name("garden", "  Мой   сад ")
+        self.assertEqual({c["project"] for c in self.board.data["cards"]}, {"Мой сад", "tea"})
+        self.assertEqual(self.refusal(name, "tea", "мой сад"), "board.name_taken")
+        self.assertEqual(self.refusal(name, "nothing", "Чай"), "board.unknown_folder")
+        name("garden", "")
+        self.assertEqual((json.loads(self.board.titles.read_text(encoding="utf-8")), sorted(self.shown())), ({}, ["garden", "tea"]))
+        self.board.titles.write_text('{"garden": "Сад",', encoding="utf-8")
+        self.assertEqual(self.refusal(name, "garden", "Огород"), "board.names_damaged")
+        self.assertEqual(self.board.titles.read_text(encoding="utf-8"), '{"garden": "Сад",')       # what the person has written is not lost
+
+    def test_a_new_project(self):
+        _, given = self.project()
+        new = lambda path, name: self.board.shape({"what": "new", "path": str(path), "name": name})
+        inside, outside = self.home / "projects" / "tea", self.home / "work" / "tea"
+        self.assertEqual(self.refusal(new, outside, "Чай"), "board.folder_no_parent")
+        self.assertEqual(self.refusal(new, inside, " "), "board.no_name")
+        self.assertEqual(self.refusal(new, inside, "Garden"), "board.name_taken")
+        self.assertEqual(self.refusal(new, given["folder"], "Чай"), "board.folder_taken")
+        self.assertEqual(self.refusal(new, self.home, "Чай"), "board.folder_wide")
+        self.assertFalse(inside.exists())
+        told = new(inside, "Чай")
+        self.assertTrue(inside.is_dir())
+        self.assertEqual((self.shown()["Чай"]["key"], self.shown()["Чай"]["folders"][0]["folder"]), ("tea", told["folder"]))
+        self.board.start({**given, "folder": told["folder"]})
+        self.assertEqual(Path(self.calls[0][1]["cwd"]), inside)
+        outside.mkdir(parents=True)
+        (outside / "a.txt").write_text("a")
+        new(outside, "Чайник")
+        self.assertEqual((self.shown()["Чайник"]["key"], (outside / "a.txt").read_text()), ("tea 2", "a"))
+        self.chat("far", (5, "user", "делай"), (4, "agent", "Готово."), cwd=str(outside))
+        self.assertEqual(self.cards()["far"]["project"], "Чайник")
+        self.again()
+        self.assertEqual(sorted(self.shown()), ["garden", "Чай", "Чайник"])
+        if board.WIN:
+            for wrong in ("a:b", "a?b"):
+                self.assertIn(self.refusal(new, str(inside) + "\\" + wrong, "Файл"), ("board.folder_wrong", "board.folder_not_made"))
+            self.assertEqual(list(inside.iterdir()), [])
+        # A mistake is taken back, and the folder stays.
+        self.assertTrue(self.shown()["Чайник"]["folders"][0]["drop"])
+        self.board.link({"what": "drop", "place": self.places(), "folder": str(outside)})
+        self.assertNotIn("Чайник", self.shown())
+        self.assertTrue(outside.is_dir())
+
+    def test_a_chat_in_a_folder_without_a_project(self):
+        _, given = self.project()
+        site = self.folder("work", "site")
+        free = lambda path: self.board.shape({"what": "free", "path": str(path)})
+        self.assertEqual(self.refusal(free, self.home / "work" / "none"), "board.folder_wrong")
+        self.assertEqual(free(given["folder"])["folder"], given["folder"])        # it is a project already
+        told = free(site)
+        self.assertEqual(free(site), told)
+        self.board.start({**given, "folder": told["folder"]})
+        self.assertEqual(Path(self.calls[0][1]["cwd"]), Path(site))
+        shared = texts.say("board.shared")
+        self.assertEqual((self.shown()[shared]["key"], len(self.shown()[shared]["folders"])), ("", 1))
+        self.chat("far", (5, "user", "делай"), (4, "agent", "Готово."), cwd=site)
+        self.assertEqual(self.cards()["far"]["project"], shared)
+        # Later a project takes it.
+        self.board.link({"what": "add", "place": self.places(), "folder": given["folder"], "path": site})
+        self.assertEqual((self.cards()["far"]["project"], shared in self.shown()), ("garden", False))
+        # A folder inside a project belongs to it all the same.
+        free(self.folder("projects", "garden", "docs"))
+        self.assertEqual(len(self.shown()["garden"]["folders"]), 3)
+
+    def test_another_account_goes_on(self):
+        _, given = self.project()
+        cwd = given["folder"]
+        self.chat("old", (90, "user", "Сделай грядку\nв тени"), *((80 - n, "agent" if n % 2 else "user", f"слово {n} " + "я" * 900) for n in range(12)),
+                  (9, "tool", {"name": "Edit", "input": {"file_path": cwd + "/bed.txt"}}), (8, "agent", "Посадил укроп. Дальше петрушка."), cwd=cwd)
+        self.board.refresh()
+        before = (self.home / ".claude" / "projects" / "p" / "old.jsonl").read_bytes()
+        text = self.board.hand_over("old", "ru")["text"]
+        for part in ("«Чат old»", "Claude (anna)", cwd, "С чего начали:\nСделай грядку\nв тени", "Агент: Посадил укроп. Дальше петрушка.", "- bed.txt", "old.jsonl"):
+            self.assertIn(part, text)
+        self.assertNotIn("слово 1 ", text)
+        self.assertLess(len(text), 12_000)
+        self.assertIn("The last messages:", self.board.hand_over("old", "en")["text"])
+        self.assertEqual((self.home / ".claude" / "projects" / "p" / "old.jsonl").read_bytes(), before)
+        self.assertEqual(self.refusal(self.board.hand_over, "nobody", "ru"), "board.no_chat")
+
     def test_only_a_folder_that_is_here_is_linked(self):
         _, given = self.project()
         place, tea, site = self.places(), self.folder("projects", "tea"), self.folder("work", "site")
@@ -2486,6 +2591,13 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
             self.assertNotRegex(en[key], "[А-Яа-яЁё]", key)
         self.assertEqual(len(texts.OWN), len([k for k in ru if k.startswith("board.") and "{" not in ru[k]]))      # no two alike
 
+    def test_the_script_of_the_page_can_be_read(self):
+        """One name declared twice leaves the whole window empty."""
+        page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = page[page.index("<script>\n") + 9:page.rindex("</script>")]
+        done = subprocess.run([shutil.which("node"), "--check", "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+
     def test_every_text_is_in_the_dictionary_and_used(self):
         page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         self.assertNotRegex(page, "[А-Яа-яЁё]")
@@ -2500,7 +2612,7 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
                             ("watch_", "command request helper silent no_log begins waits git"), ("todo_", "command request helper silent no_log begins waits git")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
-        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/leaving.py", "board/planning.py") if (ROOT / f).is_file())
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/leaving.py", "board/planning.py", "board/projects.py") if (ROOT / f).is_file())
         server = set(re.findall(r"""(?:say|Refusal|attempt|no)\(["'](\w+\.\w+)["']""", code))
         self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_", "now_", "helper_", "watch_", "todo_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())

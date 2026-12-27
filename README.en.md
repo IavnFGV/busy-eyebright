@@ -96,10 +96,25 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 - The account with the most left of its limit is chosen for you.
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
 - If the account has not worked in the folder yet, Eyebright opens a Claude window with the question about trust. Agree, the window closes, and the chat starts.
-- The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute.
+- The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute. A new folder is added on the [Projects](#projects) tab.
 - **A project has moved or lies in several folders:** in the same window "Change the path" tells the new place, and "Add a folder" one more working folder, outside `projects` too. The chats and the spending of the old folder stay in the project. Eyebright moves and deletes nothing on the disk.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
 - Codex and Antigravity chats open in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card. In a new folder the program first asks whether to trust it.
+
+### Projects
+The Projects tab shows where every project lies, who has already worked in it and who can start.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/projects-dark-en.png">
+  <img src="docs/images/projects-light-en.png" alt="The Projects tab: the list on the left, on the right the folders of a project, who can work and the last chats" width="792">
+</picture>
+
+- **"New project":** write a name and a path. If there is no such folder yet, Eyebright makes it; an existing one is taken as it is.
+- **"Chat in a folder without a project"** starts a chat in any folder on the disk. On the board it is among "General chats", and a project can take the folder later.
+- **A project may have several folders,** outside `projects` too: add one, take it out, change the path, start a chat in the one you need. Eyebright moves and deletes nothing on the disk.
+- **Everyone who can work is there:** what is left of the limit, how many chats they had in this project and whether they will ask to trust the folder.
+- **"Continue with another"** helps when an account has run out of its limit. A new chat begins, and its task already has extracts from the old one: how it began, the last messages, the changed files. You see them and can edit them. The old chat stays as it is.
+- "Rename" changes only the name on the board.
 
 ### Night watch
 The button "Night watch" above the board is there while somebody works. Eyebright writes down how each chat ends, and in the morning "Summary of the night" stands in its place: who is done and with what report, who waits for an answer, who has stopped.
@@ -132,7 +147,7 @@ The board without a window, for WSL or Linux, is described there too, at the end
 
 Start with Windows, messages about chats that something is wrong with, light or dark look, colors, language, animation, looking for a new version. "Reset" brings back the settings of the first start and does not touch marks and spending.
 
-Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects instead of folder names go to `board-projects.json` there, in lines like `"folder": "Name"`.
+Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects are changed on the Projects tab and kept in `board-projects.json` there, in lines like `"folder": "Name"`.
 
 ## Updates and feedback
 
@@ -143,7 +158,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`: it starts them for a second or two and closes them at once ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. The page of the board opens only on it.
+- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`: it starts them for a second or two and closes them at once ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. "Continue with another" adds extracts from the old chat to the task: you see them before it starts. The page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md), [OpenAI](https://developers.openai.com/api/docs/pricing.md) and [Google](https://ai.google.dev/gemini-api/docs/pricing) once a day, and the feedback server of the author when you press "Send".
 - If the window cannot show the board, the "WebView2 page" button opens the [Microsoft page](https://developer.microsoft.com/microsoft-edge/webview2/) with WebView2 in the browser. Nothing goes there without your press.
 - Links on the board and in conversations are opened by you, with a click, and in the browser. Eyebright itself does not go there.
