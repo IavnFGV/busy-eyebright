@@ -65,7 +65,7 @@ internal static class Pictures
             await Shown("document.querySelectorAll('#pone .pr').length>6", "The project has no folders, accounts and chats.");
             await Paged("board-projects");
             await board.Page.Run("document.querySelector('#pb-add').click()");
-            await Shown("document.querySelector('#panel').open&&!!document.querySelector('#pf-pick.primary')", "A folder cannot be chosen.");
+            await Shown("document.querySelector('#panel').open&&!!document.querySelector('#pf-pick.primary')&&document.querySelectorAll('#panel .primary').length==1", "A folder cannot be chosen.");
             await Paged("board-folder");
             await board.Page.Run("document.querySelector('#panel').close()");
             await board.Page.Run("document.querySelector('#pone [id^=pb-hdemo]').click()");
