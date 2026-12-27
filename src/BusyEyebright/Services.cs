@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using BusyGarden.Support;
 
@@ -25,13 +24,7 @@ internal sealed class Services : IDisposable
     /// <param name="daily">Whether the program may look for a new version by itself.</param>
     internal Services(bool demo, Func<bool> daily)
     {
-        var folder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        App = AppInfo.From(typeof(Services).Assembly, "busy-eyebright", "IavnFGV/busy-eyebright", "BusyEyebright", AppFolder.Path, "{6E1D4C52-9A37-4B0F-8D26-73C5E0B1F9A4}") with
-        {
-            ReportSettings = Path.Combine(folder, "report-hub.json"),
-            InstallRoot = Path.GetDirectoryName(folder) ?? folder,
-            ExeName = "BusyEyebright.exe",
-        };
+        App = About();
         journal = new Journal(App);
         Checker = new UpdateChecker(App);
         schedule = new UpdateSchedule(Checker, daily);
@@ -39,6 +32,18 @@ internal sealed class Services : IDisposable
         Download = new UpdateDownload(App, journal);
         Install = new UpdateInstall(App, journal, demo);
         Feedback = new Feedback(App, journal);
+    }
+
+    /// <summary>What Busy Garden has to know about the program.</summary>
+    internal static AppInfo About()
+    {
+        var folder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        return AppInfo.From(typeof(Services).Assembly, "busy-eyebright", "IavnFGV/busy-eyebright", "BusyEyebright", AppFolder.Path, "{6E1D4C52-9A37-4B0F-8D26-73C5E0B1F9A4}") with
+        {
+            ReportSettings = Path.Combine(folder, "report-hub.json"),
+            InstallRoot = Path.GetDirectoryName(folder) ?? folder,
+            ExeName = "BusyEyebright.exe",
+        };
     }
 
     internal bool HasUpdate => Checker.State == UpdateState.Available;
@@ -63,11 +68,6 @@ internal sealed class Services : IDisposable
     internal void Log(string operation, string? problem = null) => journal.Add(new JournalEvent(Guid.NewGuid().ToString(), problem == null ? "succeeded" : "failed",
         operation, problem == null ? null : new EventError(problem, null, null)));
 
-    /// <summary>The kind of the error and the place in the code.</summary>
-    internal void Log(string operation, Exception error)
-    {
-        var places = new StackTrace(error).GetFrames().Select(frame => frame.GetMethod()).Where(method => method != null)
-            .Select(method => $"   at {method!.DeclaringType?.FullName}.{method.Name}");
-        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", operation, new EventError(error.GetType().FullName, null, string.Join("\n", places))));
-    }
+    /// <summary>The kind of the error and the places in the code. The program goes on.</summary>
+    internal void Log(string operation, Exception error) => journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", operation, Crash.Describe(error)));
 }

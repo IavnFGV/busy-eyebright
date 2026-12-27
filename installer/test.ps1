@@ -37,7 +37,10 @@ $data = "$work\data\busy-eyebright"
 $links = "$homeFolder\.claude\skills\board", "$homeFolder\.codex\skills\board"
 $before = @{}
 foreach ($name in 'USERPROFILE', 'HOME', 'LOCALAPPDATA') { $before[$name] = [Environment]::GetEnvironmentVariable($name) }
-$window = $worker = $oldBoard = $lock = $null
+$window = $worker = $oldBoard = $lock = $helper = $taken = $null
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Hang {
+    [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
+    [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process); }'
 $ourTask = $false
 $utf8 = New-Object Text.UTF8Encoding($false)
 # With the UTF-8 code page Windows PowerShell starts the input of every program with a byte order mark.
@@ -94,7 +97,7 @@ function Wait-Window($Process, $What) {
 function Show-Window($Process) {
     $again = Start-Process $exe -PassThru
     $null = $again.Handle
-    Check ($again.WaitForExit(15000)) 'a second start does not stay'
+    Check ($again.WaitForExit(20000) -and $again.ExitCode -eq 0) 'a second start does not stay'
     Wait-Window $Process 'and shows the window of the first'
 }
 function Start-Eyebright {
@@ -126,12 +129,12 @@ function Measure-Rest($Process) {
     Check ($share -lt 1) 'at rest it takes less than 1 % of one core'
 }
 # Closing the window only hides it: the program lives near the clock.
-function Leave($Process, $What) {
+function Leave($Process, $What, [switch]$WithoutBoard) {
     $leave = [Threading.EventWaitHandle]::OpenExisting("Local\BusyEyebright.Exit.$($Process.Id)")
     [void]$leave.Set()
     $leave.Dispose()
     Check ($Process.WaitForExit(15000)) $What
-    Check (Wait-For { -not (Find-Board).Count } 15) 'and takes its board with it'
+    if (-not $WithoutBoard) { Check (Wait-For { -not (Find-Board).Count } 15) 'and takes its board with it' }
 }
 function Read-Worker { $line = $worker.StandardOutput.ReadLineAsync(); if (-not $line.Wait(60000)) { throw 'The updater did not answer' }; $line.Result }
 
@@ -197,6 +200,35 @@ try {
     $window = Start-Eyebright
     Hide-Window $window
     Measure-Rest $window
+
+    # The first copy hangs: the second one does not keep silent.
+    [void][Hang]::NtSuspendProcess($window.Handle)
+    $helper = Start-Process $exe -PassThru
+    $null = $helper.Handle
+    Wait-Window $helper 'the second copy tells that the first one does not answer'
+    Check ((Find-Board).Count -eq 1) 'and does not start a board of its own'
+    Leave $helper 'the window of help leaves' -WithoutBoard
+    [void][Hang]::NtResumeProcess($window.Handle)
+    Show-Window $window
+    Leave $window 'and the first one works again'
+    Check ((Read-Text "$data\events.jsonl") -match '"operation":"start".*NotResponding') 'the journal knows about it'
+
+    # A thing of another kind has the name the program needs: it cannot start.
+    $taken = New-Object Threading.Mutex $false, 'Local\BusyEyebright.Show'
+    $broken = Start-Process $exe -PassThru
+    $null = $broken.Handle
+    $script:found = $null
+    [void](Wait-For { $script:found = Get-CimInstance Win32_Process -Filter "Name='BusyEyebright.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '--rescue' } | Select-Object -First 1; $script:found } 60)
+    Check $found 'after a failure the program opens to help'
+    $helper = Get-Process -Id $found.ProcessId
+    $null = $helper.Handle
+    Wait-Window $helper 'and there is a window of help'
+    Check ($broken.WaitForExit(60000)) 'the failed copy is gone'
+    $taken.Dispose()
+    Leave $helper 'the window of help leaves' -WithoutBoard
+    Check ((Read-Text "$data\events.jsonl") -match '"operation":"crash".*WaitHandleCannotBeOpenedException') 'the failure is in the journal'
+    $window = Start-Eyebright
+    Hide-Window $window
 
     'old' | Set-Content "$app\app\old-module.dll"
     Check ((Install $next) -ne 0) 'a silent update refuses while the program runs'
@@ -278,7 +310,8 @@ catch {
 finally {
     if ($lock) { $lock.Dispose() }
     if ($worker -and -not $worker.HasExited) { try { $worker.StandardInput.Close() } catch { } }
-    if ($window -and -not $window.HasExited) { $window.Kill() }
+    if ($taken) { $taken.Dispose() }
+    foreach ($process in $window, $helper) { if ($process -and -not $process.HasExited) { $process.Kill() } }
     if ($oldBoard -and -not $oldBoard.HasExited) {
         # The one that watches first, or it would start the board again.
         $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($oldBoard.Id)")
