@@ -108,7 +108,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and keeps the first two open so as not to start them every time ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. The page of the board opens only on it.
+- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and keeps `claude` open so as not to start it every time ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. The page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md), [OpenAI](https://developers.openai.com/api/docs/pricing.md) and [Google](https://ai.google.dev/gemini-api/docs/pricing) once a day, and the feedback server of the author when you press "Send".
 
 ## Why Eyebright

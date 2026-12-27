@@ -3,7 +3,8 @@
 Every program answers for its own sign-in; the keys are never read here. An account of Claude is asked in its own folder,
 and its numbers are taken only when the answer names the same e-mail as the folder. Python 3.8+, no packages.
 
-Claude and Codex stay open and are asked again and again: almost everything they read, they read at the start.
+Claude stays open and is asked again and again: almost everything it reads, it reads at the start.
+Codex writes what is left into its logs, the board reads them anyway; the program itself is asked seldom.
 What is known is also written to limits.json for other programs, so that nobody asks the same twice: docs/limits.md.
 """
 import json
@@ -22,6 +23,7 @@ WIN = os.name == "nt"
 WAIT = 40                       # seconds for one program
 OFTEN, SELDOM = 60, 600         # while the service works, and when it does not
 AGY_OFTEN = 300                 # it cannot stay open: every question starts it anew
+RARELY = 10800                  # Codex at rest: it writes what is left into its logs itself, and only a start of it reads 18 MB
 RENEWED = 15                    # so long after a limit renews it is asked again
 WEEK, HOURS = 10080, 300        # the two windows, in minutes
 # Every flag keeps the question free: no chat is kept, no tools, no settings and hooks of the person, no money to spend.
@@ -201,6 +203,7 @@ class Asker:
         self.sessions, self.talking, self.over = {}, threading.Lock(), False
         self.file, self.told = self.folder / "limits.json", 0
         self.slowly = {}                                # when an account was asked in the slow way
+        self.signed = None                              # when somebody signed in to Codex, as it was at the last question
 
     def rows(self):
         with self.lock:
@@ -208,17 +211,36 @@ class Asker:
 
     @staticmethod
     def step(key, works):
-        service, often = (("codex", OFTEN), ("claude", OFTEN), ("antigravity", AGY_OFTEN))[key[0]]
-        return often if service in works else SELDOM
+        service, often, seldom = (("codex", SELDOM, RARELY), ("claude", OFTEN, SELDOM), ("antigravity", AGY_OFTEN, SELDOM))[key[0]]
+        return often if service in works else seldom
+
+    @staticmethod
+    def codex_signs():
+        try:
+            return os.stat(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex", "auth.json")).st_mtime
+        except OSError:
+            return None
+
+    def heard(self, at, windows):
+        """What Codex wrote into its log. A newer word than the last answer puts the question off."""
+        key = (0, "")
+        with self.lock:
+            row = next(iter(self.known.get(key, ())), None)
+            if key not in self.next or self.signed != self.codex_signs() or at <= max(self.signed or 0, row["at"] if row else 0):
+                return
+            self.known[key] = [{**(row or {"service": "codex", "account": None, "group": None}), "at": at, "windows": windows}]
+            self.next[key] = max(self.next[key], at + SELDOM)       # once more after the work: something may have gone on elsewhere
 
     def due(self, now, works=()):
         """Also when a service has begun to work: it does not wait for its seldom time."""
+        if self.next and self.signed != self.codex_signs():
+            self.next[0, ""] = now                      # it may be another account
         return not self.next or any(at <= now or at > now + self.step(key, works) for key, at in self.next.items())
 
     def refresh(self, place, works=(), now=None, due=False):
         """Asks everybody at this computer, one after another; with due only those whose time has come. works: services with a working chat."""
         now = now or time.time()
-        emails, questions = set(), [((0, ""), lambda: self.codex(place, "codex" in works)), ((2, ""), lambda: self.agy(place))]
+        emails, questions = set(), [((0, ""), lambda: self.codex(place)), ((2, ""), lambda: self.agy(place))]
         for file, folder in place.settings():
             email = place.owner(file)
             if email and email.lower() not in emails and (folder / ".credentials.json").is_file():
@@ -415,8 +437,8 @@ class Asker:
             raise SignedOut("agy") if "sign in" in errors.lower() else NoAnswer("agy")
         return [{"service": "antigravity", "account": None, "group": group, "at": at, "windows": windows} for group, windows in found.items()]
 
-    def codex(self, place, works=False):
-        """It stays open only while it works: an open program cannot be updated by npm."""
+    def codex(self, place):
+        """It does not stay open: an open program cannot be updated by npm, and it is asked seldom."""
         def question(session, new):
             def ask(method, **more):
                 session.number += 1
@@ -429,12 +451,11 @@ class Asker:
                 ask("initialize", params={"clientInfo": {"name": "busy-eyebright", "version": "1"}})
                 session.say({"method": "initialized"})
             return ask("account/rateLimits/read").get("rateLimits")
-        home = os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+        self.signed = self.codex_signs()
         try:
-            limits = self.held((0, ""), question, place, "codex", ["app-server"], Path(home, "auth.json"))
+            limits = self.held((0, ""), question, place, "codex", ["app-server"], Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex", "auth.json"))
         finally:
-            if not works:
-                self.leave((0, ""))
+            self.leave((0, ""))
         windows = of_codex(limits)
         if not windows:
             raise NoAnswer("codex")
