@@ -95,6 +95,15 @@ internal sealed class BoardDemo : IBoardRun
             "/api/state" => (json, Bytes(State())),
             "/api/feed" => (json, Bytes(Feed(address))),
             "/api/choices" => (json, Bytes(Choices())),
+            "/api/limits" => (json, Bytes(new JsonObject
+            {
+                ["ok"] = true, ["cost"] = new JsonObject
+                {
+                    ["claude"] = new JsonObject { ["starts"] = 42, ["kb"] = 1176, ["cpu"] = 31.5, ["peak"] = 214_000_000, ["read"] = 88_000_000, ["written"] = 2_100_000 },
+                    ["codex"] = new JsonObject { ["starts"] = 2, ["kb"] = 552, ["cpu"] = 1.9, ["peak"] = 96_000_000, ["read"] = 37_000_000, ["written"] = 400_000 },
+                    ["board"] = new JsonObject { ["cpu"] = 64.2, ["peak"] = 71_000_000, ["read"] = 24_000_000, ["written"] = 9_000_000 },
+                },
+            })),
             "/api/spending" => (json, Bytes(Spending())),
             "/api/attach" => (json, Bytes(new JsonObject { ["ok"] = true, ["file"] = "demo" })),
             "/api/reply" => (json, Bytes(new JsonObject { ["ok"] = true, ["state"] = "came" })),

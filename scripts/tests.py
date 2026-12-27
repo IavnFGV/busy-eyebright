@@ -14,6 +14,7 @@ def names(suite):
         yield from names(test) if isinstance(test, unittest.TestSuite) else [test.id()]
 
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 a = argparse.ArgumentParser()
 a.add_argument("part", nargs="?", default="")
 a.add_argument("--jobs", type=int, default=4)
