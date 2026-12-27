@@ -59,7 +59,16 @@ internal static class Pictures
             await board.Page.Run("[...document.querySelectorAll('.lp')].sort((a,b)=>b.querySelectorAll('.piece.a').length-a.querySelectorAll('.piece.a').length)[0].querySelector('[id^=every]').click()");
             if (await board.Page.Run("document.querySelectorAll('#lefts .piece :checked').length>1&&!!document.querySelector('#lefts .primary:enabled')") != "true") throw new InvalidOperationException("Nothing can be chosen from the list of what is left.");
             await Paged("board-left");
-            await board.Page.Run("sel.clear();tab('now');draw()");
+            await board.Page.Run("sel.clear();tab('projects')");
+            await Shown("document.querySelectorAll('#plist button').length>4", "The list of projects is empty.");
+            await board.Page.Run("[...document.querySelectorAll('#plist button')].find(b=>PR.projects.some(p=>p.folders.length>1&&p.name==b.firstChild.textContent)).click()");
+            await Shown("document.querySelectorAll('#pone .pr').length>6", "The project has no folders, accounts and chats.");
+            await Paged("board-projects");
+            await board.Page.Run("document.querySelector('#pone [id^=pb-hdemo]').click()");
+            await Shown("document.querySelector('#task').open&&document.querySelector('#tq').value.length>50&&!document.querySelector('#go').disabled", "Another account cannot go on with a chat.");
+            await Paged("board-handover");
+            await board.Page.Run("document.querySelector('#task').close()");
+            await board.Page.Run("tab('now');draw()");
             await board.Page.Run("document.querySelector('#new').click()");
             for (var i = 0; i < 100 && await board.Page.Run("document.querySelector('#tp').options.length>1&&!!places") != "true"; i++) await Task.Delay(100);
             await board.Page.Run($"document.querySelector('#tp').selectedIndex=1;dirs();document.querySelector('#tq').value='{(Speech.Russian ? "Добавь в список покупок отделы магазина" : "Group the shopping list by the sections of the shop")}';chosen()");
@@ -126,6 +135,12 @@ internal static class Pictures
         return (board, settings);
 
         string Name() => (Speech.Russian ? "" : "english-") + (app.Theme.Dark ? "dark" : "light");
+
+        async Task Shown(string what, string problem)
+        {
+            for (var i = 0; i < 100 && await board.Page.Run(what) != "true"; i++) await Task.Delay(100);
+            if (await board.Page.Run(what) != "true") throw new InvalidOperationException(problem);
+        }
 
         async Task<ChatWindow> Chat(int count)
         {

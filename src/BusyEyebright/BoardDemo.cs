@@ -96,6 +96,8 @@ internal sealed class BoardDemo : IBoardRun
             "/api/state" => (json, Bytes(State())),
             "/api/feed" => (json, Bytes(Feed(address))),
             "/api/choices" => (json, Bytes(Choices())),
+            "/api/projects" => (json, Bytes(Projects())),
+            "/api/handover" => (json, Bytes(new JsonObject { ["text"] = (string)Read()["handover"]! })),
             "/api/limits" => (json, Bytes(new JsonObject
             {
                 ["ok"] = true, ["cost"] = new JsonObject
@@ -219,6 +221,38 @@ internal sealed class BoardDemo : IBoardRun
             ["folder"] = @"C:\demo\" + folder, ["project"] = (string)name!, ["key"] = (string)name!, ["git"] = true, ["linked"] = folder != (string)name!,
         })]),
     });
+
+    /// <summary>The same projects for their own tab: who has worked there and the last chats.</summary>
+    private JsonObject Projects()
+    {
+        var (now, place, cards) = (Now, Choices()[0]!.AsObject(), Read()["cards"]!.AsArray());
+        string? Mail(JsonNode? account) => account == null ? null : (string)account! + "@example.com";
+        var all = place["projects"]!.AsArray().GroupBy(folder => (string)folder!["key"]!).Select(folders =>
+        {
+            var chats = cards.Where(card => (string)card!["project"]! == folders.Key).OrderBy(card => (double)card!["ago"]!).ToArray();
+            var been = chats.GroupBy(card => ((string)card!["agent"]!, Mail(card["account"]))).ToArray();
+            return (JsonNode)new JsonObject
+            {
+                ["key"] = folders.Key, ["name"] = folders.Key, ["at"] = chats.Length > 0 ? now - (double)chats[0]!["ago"]! : 0, ["works"] = chats.Any(card => (string)card!["col"]! == "now"),
+                ["folders"] = new JsonArray([.. folders.Select(folder => (JsonNode)new JsonObject
+                {
+                    ["place"] = "Windows", ["folder"] = (string)folder!["folder"]!, ["gone"] = false, ["drop"] = (bool)folder["linked"]!,
+                    ["asks"] = new JsonArray([.. place["accounts"]!.AsArray().Select(mail => (string)mail!).Where(mail => been.All(who => who.Key.Item2 != mail)).Select(mail => (JsonNode)mail!)]),
+                })]),
+                ["been"] = new JsonArray([.. been.Select(who => (JsonNode)new JsonArray(who.Key.Item1, who.Key.Item2 ?? "", who.Count() * 4 + folders.Key.Length))]),
+                ["chats"] = new JsonArray([.. chats.Select(card => (JsonNode)new JsonObject
+                {
+                    ["session"] = (string)card!["id"]!, ["title"] = (string)card["title"]!, ["agent"] = (string)card["agent"]!, ["account"] = (string?)card["account"], ["email"] = Mail(card["account"]),
+                    ["place"] = "Windows", ["cwd"] = (string)folders.First()!["folder"]!, ["at"] = now - (double)card["ago"]!, ["col"] = (string)card["col"]!,
+                })]),
+            };
+        });
+        return new()
+        {
+            ["places"] = new JsonArray(new JsonObject { ["place"] = "Windows", ["accounts"] = place["accounts"]!.DeepClone(), ["agents"] = place["agents"]!.DeepClone() }),
+            ["projects"] = new JsonArray([.. all.OrderByDescending(project => (bool)project["works"]!).ThenByDescending(project => (double)project["at"]!)]),
+        };
+    }
 
     /// <summary>What is left: one is almost used up, one is measured long ago.</summary>
     private JsonArray Limits(double now)

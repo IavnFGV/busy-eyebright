@@ -1,4 +1,5 @@
 {
+  "handover": "Continue the work of another chat, “Forecast for a week”. Claude (anna) led it in the folder C:\\demo\\Weather. Git branch: forecast.\n\nBelow are extracts from that conversation. First look at what is already done in the files and in git, then go on from where it stopped.\n\nThe last messages:\nPerson: Add a forecast for a week.\n\nAgent: The forecast is ready. What is left is to choose the city to show first.",
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
   "planned": [{"project": "Garden", "agent": "claude", "account": "anna", "text": "Remind about watering a day before the heat"}],
   "left": [
