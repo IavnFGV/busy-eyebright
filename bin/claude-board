@@ -928,6 +928,7 @@ class Board:
         self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
+        self.used = folder / "board-used.json"             # {project: {place: {folder, at}}}: where the person has last wanted to work
         self.veils = folder / "board-hidden.json"          # {project: when the person took it off the list}
         self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()))
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
@@ -1466,7 +1467,7 @@ class Board:
 
     def choices(self):
         """Where a chat may be started: projects the board has seen or the person has let Claude into, and accounts that are signed in."""
-        found = []
+        found, used = [], keeping.read(self.used, dict)
         for place in list(self.places.values()):
             seen, accounts = {}, {}
             for path, chat in list(self.chats.items()):
@@ -1496,6 +1497,9 @@ class Board:
                 same.add(key)
                 owner = self.links.whose(place.name, folder, mark.folder(folder))
                 about = {"folder": folder, "project": self.project(owner), "key": owner, **({"linked": True} if link else {})}
+                at = self.used_at(used, owner, place.name, folder, link)
+                if at:
+                    about["used"] = at
                 if os.path.isdir(real):
                     projects.append({**about, "git": os.path.exists(os.path.join(real, ".git"))})
                 elif link or seen[folder] or folder in planned:
@@ -1504,6 +1508,27 @@ class Board:
             projects += [p for p in gone if p.get("linked") or all(p["key"] != other["key"] for other in projects)]
             found.append({"place": place.name, "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
         return found
+
+    @staticmethod
+    def used_at(used, key, place, folder, link):
+        """When the person has last turned to this folder: linked it, chosen it or begun a chat there. Of several folders the latest one is offered first."""
+        kept = used.get(key)
+        kept = kept.get(place) if isinstance(kept, dict) else None
+        same = isinstance(kept, dict) and isinstance(kept.get("folder"), str) and linking.flat(kept["folder"]) == linking.flat(folder)
+        return max([at for at in ((link or {}).get("at"), kept.get("at") if same else None) if isinstance(at, (int, float))], default=0)
+
+    def use(self, place, project, projects):
+        """Remember the folder. Nothing is written when it is the latest one already; a memory that cannot be written stops nothing."""
+        latest = max((p.get("used", 0) for p in projects if p["key"] == project["key"] and p is not project), default=0)
+        if project.get("used", 0) > latest:
+            return
+        used = keeping.read(self.used, dict)
+        kept = used.get(project["key"])
+        used[project["key"]] = {**(kept if isinstance(kept, dict) else {}), place: {"folder": project["folder"], "at": max(time.time(), latest + .001)}}
+        try:
+            keeping.write(self.used, used)
+        except (OSError, texts.Refusal):
+            pass
 
     def may_leave(self, key, projects):
         """The last folder goes only when the person has added it: without it the project is as it was before."""
@@ -1533,7 +1558,7 @@ class Board:
             for p in c["projects"]:
                 asks = [email for email in c["accounts"] if not linking.flat(p["folder"]).startswith(tuple(trust.get((c["place"], email), ())))]
                 one = found.setdefault(p["key"], {"key": p["key"], "name": p["project"], "folders": [], "been": [], "chats": [], "at": 0, "works": False, "hidden": p["key"] in hidden})
-                one["folders"].append({"place": c["place"], "folder": p["folder"], "gone": bool(p.get("gone")), "drop": bool(p.get("linked")) and self.may_leave(p["key"], c["projects"]), "asks": asks})
+                one["folders"].append({"place": c["place"], "folder": p["folder"], "gone": bool(p.get("gone")), "used": p.get("used", 0), "drop": bool(p.get("linked")) and self.may_leave(p["key"], c["projects"]), "asks": asks})
         for key, agent, email, chats in self.ledger.been(self.links.names):
             if key in found:
                 found[key]["been"].append([agent, email, chats])
@@ -1553,12 +1578,19 @@ class Board:
     def shape(self, given):
         """Name a project, make a new one or let chats begin in a folder without a project. No folder is ever moved or deleted; only a new one may be made."""
         what, name, told = given["what"], given.get("name", ""), {}
-        if what not in ("name", "new", "free", "hide", "show") or not isinstance(name, str):
+        if what not in ("name", "new", "free", "hide", "show", "use") or not isinstance(name, str):
             raise ValueError("wrong request")
         name = " ".join(name.split())[:60]
         with self.links.lock:
             hidden = self.hidden()
             known = [(c["place"], p) for c in self.choices() for p in c["projects"]]
+
+            if what == "use":
+                chosen = next((p for at, p in known if at == given["place"] and p["folder"] == given["folder"]), None)
+                if not chosen:
+                    raise texts.Refusal("board.unknown_folder")
+                self.use(given["place"], chosen, [p for at, p in known if at == given["place"]])
+                return {}
 
             def free(key):
                 if name and any(p["key"] != key and p["project"].lower() == name.lower() for _, p in known):       # the board tells projects apart by their names
@@ -1709,6 +1741,9 @@ class Board:
                 raise texts.Refusal("board.unknown_folder")
             if project.get("gone"):
                 raise texts.Refusal("board.folder_gone", folder=project["folder"])
+            if not given.get("planned"):        # that one was chosen long ago
+                with self.links.lock:
+                    self.use(here["place"], project, here["projects"])
             if given["agent"] != "claude":
                 if given["agent"] not in here["agents"]:
                     raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
@@ -1812,7 +1847,7 @@ class Board:
             raise
         done, error = False, None
         try:
-            told = self.start({**task, "key": key, "lang": given.get("lang"), "open": given.get("open"), "window": given.get("window")})
+            told = self.start({**task, "key": key, "planned": True, "lang": given.get("lang"), "open": given.get("open"), "window": given.get("window")})
             done = not told.get("waits") and not given.get("window")
             return told
         except texts.Refusal as refusal:

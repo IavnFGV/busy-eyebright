@@ -399,7 +399,11 @@ public sealed class Tests
         for (var i = 0; i < 100 && await board.Page.Run("$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
         await board.Page.Run("$('#tp').selectedIndex=1;chosen();dirs();$('#tfa').click()");
         Assert.Equal(@"D:\garden", await Picks("#tfc", "#tfp", "", @"D:\garden"));
-        await board.Page.Run("$('#tfx').click();$('#task').close()");
+        await board.Page.Run("$('#tfx').click()");
+        // The folder is seen next to the button that starts the chat.
+        await board.Page.Run("$('#tp').selectedIndex=0;$('#tp').onchange();$('#tf').selectedIndex=1;$('#tf').onchange()");
+        Assert.Equal("true", await board.Page.Run("$('#tf').options.length==2&&!$('#twhere').hidden&&$('#twhere code').textContent==$('#tf').selectedOptions[0].text&&$('#twhere code').textContent.endsWith(' 2')"));
+        await board.Page.Run("$('#task').close()");
 
         // A chat goes to a window of its own and back. Nothing but the few known words is heard.
         foreach (var wrong in new[] { "detach:../../etc", "detach:demo-1')//", "detach:", "open:demo-1", "DETACH:demo-1" }) await board.Page.Run($"HOST.postMessage(\"{wrong}\")");
