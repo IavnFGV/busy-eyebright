@@ -2,6 +2,9 @@
 
 Every program answers for its own sign-in; the keys are never read here. An account of Claude is asked in its own folder,
 and its numbers are taken only when the answer names the same e-mail as the folder. Python 3.8+, no packages.
+
+Claude and Codex stay open and are asked again and again: almost everything they read, they read at the start.
+What is known is also written to limits.json for other programs, so that nobody asks the same twice: docs/limits.md.
 """
 import json
 import os
@@ -10,13 +13,13 @@ import shutil
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 WIN = os.name == "nt"
 WAIT = 40                       # seconds for one program
-OFTEN, SELDOM = 300, 600        # while somebody works, and when nobody does
+OFTEN, SELDOM = 60, 600         # while the service works, and when it does not
+AGY_OFTEN = 300                 # it cannot stay open: every question starts it anew
 RENEWED = 15                    # so long after a limit renews it is asked again
 WEEK, HOURS = 10080, 300        # the two windows, in minutes
 # Every flag keeps the question free: no chat is kept, no tools, no settings and hooks of the person, no money to spend.
@@ -113,6 +116,15 @@ def of_codex(limits):
     return [w for _, w in sorted(found.items()) if w]
 
 
+def credits(limits):
+    """What was bought besides the plan; it comes as a text."""
+    found = limits.get("credits")
+    try:
+        return None if not isinstance(found, dict) or found.get("unlimited") is True else max(0.0, float(found.get("balance") or 0)) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def of_agy(answer):
     """Its own models and those of other companies are counted apart."""
     found = {"Gemini": {}, "Claude + GPT": {}}
@@ -132,34 +144,80 @@ def of_agy(answer):
     return {group: [w for _, w in sorted(windows.items())] for group, windows in found.items() if windows}
 
 
+class Session:
+    """A program that stays open and answers line by line. It ends by itself when the board is gone: its input closes."""
+
+    def __init__(self, path, args, options, stamp):
+        self.stamp, self.number, self.owner = stamp, 0, None
+        self.talk = subprocess.Popen([path, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **options)
+
+    def say(self, line):
+        self.talk.stdin.write(json.dumps(line).encode() + b"\n")
+        self.talk.stdin.flush()
+
+    def ask(self, line, answered):
+        """The first answer that fits. A program that is silent is stopped."""
+        late = threading.Timer(WAIT, self.talk.kill)
+        late.start()
+        try:
+            self.say(line)
+            for reply in self.talk.stdout:
+                reply = answered(parsed(reply))
+                if reply is not None:
+                    return reply
+            raise NoAnswer("ended")
+        finally:
+            late.cancel()
+
+    def close(self):
+        try:
+            self.talk.stdin.close()
+            self.talk.wait(3)
+        except (OSError, subprocess.TimeoutExpired):
+            self.talk.kill()
+            self.talk.wait()
+        self.talk.stdout.close()
+
+
 class Asker:
     """Keeps the last answer of every account."""
 
     def __init__(self, folder, find=program):
         self.folder, self.find = Path(folder), find
         self.guard = self.folder / "limits-spent.json"  # versions of programs that took the question for work
-        self.lock, self.known, self.next = threading.Lock(), {}, 0
+        self.lock, self.known, self.next = threading.Lock(), {}, {}     # next: when to ask, by accounts
+        self.sessions, self.talking, self.over = {}, threading.Lock(), False
+        self.file, self.told = self.folder / "limits.json", 0
         self.slowly = {}                                # when an account was asked in the slow way
 
     def rows(self):
         with self.lock:
             return [dict(row) for _, rows in sorted(self.known.items()) for row in rows]
 
-    def due(self, now):
-        return now >= self.next
+    @staticmethod
+    def step(key, works):
+        service, often = (("codex", OFTEN), ("claude", OFTEN), ("antigravity", AGY_OFTEN))[key[0]]
+        return often if service in works else SELDOM
 
-    def refresh(self, place, busy=False, now=None):
-        """Asks everybody at this computer, one after another: every question starts a program."""
+    def due(self, now, works=()):
+        """Also when a service has begun to work: it does not wait for its seldom time."""
+        return not self.next or any(at <= now or at > now + self.step(key, works) for key, at in self.next.items())
+
+    def refresh(self, place, works=(), now=None, due=False):
+        """Asks everybody at this computer, one after another; with due only those whose time has come. works: services with a working chat."""
         now = now or time.time()
-        self.next = now + (OFTEN if busy else SELDOM)
-        emails, questions = set(), [((0, ""), lambda: self.codex(place)), ((2, ""), lambda: self.agy(place))]
+        emails, questions = set(), [((0, ""), lambda: self.codex(place, "codex" in works)), ((2, ""), lambda: self.agy(place))]
         for file, folder in place.settings():
             email = place.owner(file)
             if email and email.lower() not in emails and (folder / ".credentials.json").is_file():
                 emails.add(email.lower())
                 questions.append(((1, email), lambda folder=folder, email=email: self.claude(place, folder, email)))
+        self.next = {key: self.next.get(key, now) for key, _ in questions}
+        questions = [q for q in questions if not due or not now < self.next[q[0]] <= now + self.step(q[0], works)]
+        for key in set(self.sessions) - set(self.next):
+            self.leave(key)
         with self.lock:
-            self.known = {key: rows for key, rows in self.known.items() if key in dict(questions)}
+            self.known = {key: rows for key, rows in self.known.items() if key in self.next}
         for key, ask in sorted(questions, key=lambda q: q[0]):
             try:
                 rows = ask()
@@ -175,8 +233,70 @@ class Asker:
                 for row in rows if kind == 1 else []:
                     name = email.split("@")[0]
                     row["account"] = name if names.count(name.lower()) < 2 else email
-            ends = [w[2] + RENEWED for rows in self.known.values() for row in rows for w in row["windows"] if w[2] and w[2] > now]
-        self.next = max(now + 60, min([self.next, *ends]))
+            for key, _ in questions:
+                ends = [w[2] + RENEWED for row in self.known.get(key, ()) for w in row["windows"] if w[2] and w[2] > now]
+                self.next[key] = max(now + 60, min([now + self.step(key, works), *ends]))
+        self.tell(now)
+
+    def tell(self, now=None):
+        """For the programs beside: the numbers, and by written_utc also that the board is alive."""
+        now = now or time.time()
+        utc = lambda at: at and datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = [{"service": r["service"], "account": r["email"] if r["service"] == "claude" else None, "group": r["group"], "measured_utc": utc(r["at"]),
+                 "windows": [{"name": "5h" if m == HOURS else "week", "left_percent": round(100 - used, 1), "resets_utc": utc(at)} for m, used, at in r["windows"]],
+                 **({"credits": r["credits"]} if r.get("credits") else {})} for r in self.rows()]
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            new = self.file.with_suffix(".tmp")
+            new.write_text(json.dumps({"format": 1, "written_utc": utc(now), "services": rows}, ensure_ascii=False), encoding="utf-8")
+            os.replace(new, self.file)
+            self.told = now
+        except OSError:
+            pass                            # somebody reads it just now: the next minute will do
+
+    # ---- the programs that stay open
+
+    def session(self, key, place, name, args, signs, config=None):
+        """The open one, or a new one: it has fallen, was updated, or somebody else has signed in."""
+        try:
+            stamp = self.version(name), os.stat(signs).st_mtime
+        except OSError:
+            stamp = self.version(name), None
+        with self.talking:
+            known = self.sessions.get(key)
+            if known and known.stamp == stamp and known.talk.poll() is None:
+                return known, False
+            if known:
+                self.sessions.pop(key).close()
+            if self.over:
+                raise NoAnswer(name)
+            path, options = self.start(place, name, config)
+            self.sessions[key] = Session(path, args, options, stamp)
+            return self.sessions[key], True
+
+    def leave(self, key):
+        with self.talking:
+            if key in self.sessions:
+                self.sessions.pop(key).close()
+
+    def close(self):
+        self.over = True
+        for key in list(self.sessions):
+            self.leave(key)
+
+    def held(self, key, question, *how):
+        """Asks the open program. If it has fallen since the last time, a new one is asked at once."""
+        for again in (True, False):
+            session, new = self.session(key, *how)
+            try:
+                return question(session, new)
+            except (NoAnswer, OSError, ValueError):
+                self.leave(key)
+                if new or not again:
+                    raise
+            except BaseException:
+                self.leave(key)
+                raise
 
     # ---- the programs
 
@@ -219,23 +339,29 @@ class Asker:
         raise SignedOut(name)
 
     def claude(self, place, folder, email):
-        """One start for both: whose sign-in it is and what is left."""
-        with self.talk(place, "claude", CLAUDE, place.config(folder)) as (say, lines):
+        """Whose sign-in it is and what is left. The program stays open for the next time."""
+        def question(session, new):
             def ask(name, **more):
-                say({"type": "control_request", "request_id": name, "request": {"subtype": name, **more}})
-                for line in lines:
-                    reply = parsed(line).get("response")
-                    if isinstance(reply, dict) and reply.get("request_id") == name:
-                        return reply.get("response") if reply.get("subtype") == "success" else None
-            started = ask("initialize")
-            told = ask("get_usage", skip_behaviors=True) if isinstance(started, dict) else None
-        if not isinstance(told, dict):
+                session.number += 1
+                number = str(session.number)
+
+                def answered(reply):
+                    reply = reply.get("response")
+                    if isinstance(reply, dict) and reply.get("request_id") == number:
+                        return (reply.get("response") if reply.get("subtype") == "success" else None) or {}
+                return session.ask({"type": "control_request", "request_id": number, "request": {"subtype": name, **more}}, answered)
+            if new:
+                owner = ask("initialize").get("account")
+                session.owner = owner.get("email") if isinstance(owner, dict) else None
+            return session.owner, ask("get_usage", skip_behaviors=True)
+        owner, told = self.held((1, email), question, place, "claude", CLAUDE, folder / ".credentials.json", place.config(folder))
+        if "rate_limits" not in told:
+            self.leave((1, email))
             return self.slow_claude(place, folder, email)
-        owner = started.get("account")
-        owner = owner.get("email") if isinstance(owner, dict) else None
         if not owner or str(owner).lower() != email.lower():
+            self.leave((1, email))
             raise SignedOut(email)          # never the numbers of one account under the name of another
-        return self.of_account(email, of_usage(told.get("rate_limits")))
+        return self.of_account(email, of_usage(told["rate_limits"]))
 
     def slow_claude(self, place, folder, email):
         if self.spends("claude"):
@@ -270,44 +396,27 @@ class Asker:
             raise SignedOut("agy") if "sign in" in errors.lower() else NoAnswer("agy")
         return [{"service": "antigravity", "account": None, "group": group, "at": at, "windows": windows} for group, windows in found.items()]
 
-    def codex(self, place):
-        with self.talk(place, "codex", ["app-server"]) as (say, lines):
-            say({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "busy-eyebright", "version": "1"}}})
-            for line in lines:
-                reply = parsed(line)
-                if "method" in reply or reply.get("id") not in (1, 2):
-                    continue
+    def codex(self, place, works=False):
+        """It stays open only while it works: an open program cannot be updated by npm."""
+        def question(session, new):
+            def ask(method, **more):
+                session.number += 1
+                number = session.number
+                reply = session.ask({"id": number, "method": method, **more}, lambda r: r if r.get("id") == number and "method" not in r else None)
                 if "error" in reply:
                     raise SignedOut("codex") if re.search(r"auth|log ?in", str(reply["error"]), re.I) else NoAnswer("codex")
-                if reply["id"] == 1:
-                    say({"method": "initialized"})
-                    say({"id": 2, "method": "account/rateLimits/read"})
-                    continue
-                windows = of_codex((reply.get("result") or {}).get("rateLimits"))
-                if windows:
-                    return [{"service": "codex", "account": None, "group": None, "at": time.time(), "windows": windows}]
-                break
-        raise NoAnswer("codex")
-
-    @contextmanager
-    def talk(self, place, name, args, config=None):
-        """Questions and answers line by line with one program."""
-        path, options = self.start(place, name, config)
-        talk = subprocess.Popen([path, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **options)
-        late = threading.Timer(WAIT, talk.kill)
-        late.start()
-
-        def say(line):
-            talk.stdin.write(json.dumps(line).encode() + b"\n")
-            talk.stdin.flush()
+                return reply.get("result") or {}
+            if new:
+                ask("initialize", params={"clientInfo": {"name": "busy-eyebright", "version": "1"}})
+                session.say({"method": "initialized"})
+            return ask("account/rateLimits/read").get("rateLimits")
+        home = os.environ.get("CODEX_HOME") or Path.home() / ".codex"
         try:
-            yield say, talk.stdout
+            limits = self.held((0, ""), question, place, "codex", ["app-server"], Path(home, "auth.json"))
         finally:
-            try:
-                talk.stdin.close()          # it ends by itself then
-                talk.wait(3)
-            except (OSError, subprocess.TimeoutExpired):
-                talk.kill()
-                talk.wait()
-            late.cancel()
-            talk.stdout.close()
+            if not works:
+                self.leave((0, ""))
+        windows = of_codex(limits)
+        if not windows:
+            raise NoAnswer("codex")
+        return [{"service": "codex", "account": None, "group": None, "at": time.time(), "windows": windows, "credits": credits(limits)}]

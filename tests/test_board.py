@@ -1339,7 +1339,13 @@ else:
             file.chmod(0o755)
             return str(file)
         self.board.asker.find = find
+        self.quiet()                    # the stand-ins read their answers at the start
+        self.addCleanup(self.quiet)
         return self.ask()
+
+    def quiet(self):
+        for key in list(self.board.asker.sessions):
+            self.board.asker.leave(key)
 
     def ask(self):
         self.board.asker.refresh(self.board.fixed[0])
@@ -1411,6 +1417,41 @@ else:
         self.ask()
         self.assertEqual(len(spent()), 2)
 
+    def test_claude_stays_open_and_codex_only_while_it_works(self):
+        self.account("anna@example.com")
+        asker, place = self.board.asker, self.board.fixed[0]
+        starts = lambda name: sum(line.startswith(name) for line in (self.home / "calls.txt").read_text().splitlines())
+        numbers = self.programs(claude={"main": self.claude("anna@example.com", 20, 30)}, codex=self.CODEX)
+        for _ in range(3):
+            asker.refresh(place, {"codex"})
+        self.assertEqual((self.told(), starts("claude"), starts("codex")), (numbers, 1, 2))
+        self.assertEqual(sorted(asker.sessions), [(0, ""), (1, "anna@example.com")])
+        for session in asker.sessions.values():         # both have fallen: new ones are asked at once
+            session.talk.kill()
+            session.talk.wait()
+        asker.refresh(place, {"codex"})
+        self.assertEqual((self.told(), starts("claude"), starts("codex")), (numbers, 2, 3))
+        os.utime(self.home / ".claude" / ".credentials.json", (5, 5))                # somebody else may have signed in
+        asker.refresh(place)
+        self.assertEqual((starts("claude"), starts("codex")), (3, 3))
+        self.assertEqual(list(asker.sessions), [(1, "anna@example.com")])
+        talk = asker.sessions[1, "anna@example.com"].talk
+        asker.close()
+        self.assertIsNotNone(talk.poll())
+        asker.refresh(place)                            # the board is leaving: nothing is started any more
+        self.assertEqual(starts("claude"), 3)
+
+    def test_the_numbers_are_told_to_other_programs(self):
+        self.account("anna@example.com")
+        self.programs(claude={"main": self.claude("anna@example.com", 20, 30)}, codex={"result": {"rateLimits": {**self.CODEX["result"]["rateLimits"], "credits": {"balance": "134.1147520000"}}}}, agy=self.AGY)
+        told = json.loads((self.home / "limits.json").read_text(encoding="utf-8"))
+        self.assertEqual((told["format"], [(r["service"], r["account"], r["group"]) for r in told["services"]]),
+                         (1, [("codex", None, None), ("claude", "anna@example.com", None), ("antigravity", None, "Gemini"), ("antigravity", None, "Claude + GPT")]))
+        self.assertEqual((told["services"][0]["credits"], told["services"][1]["windows"]),
+                         (134.114752, [{"name": "5h", "left_percent": 80, "resets_utc": "2026-12-27T03:00:00Z"}, {"name": "week", "left_percent": 70, "resets_utc": None}]))
+        self.board.asker.tell(self.now + 60)
+        self.assertGreater(json.loads((self.home / "limits.json").read_text(encoding="utf-8"))["written_utc"], told["written_utc"])
+
     def test_an_older_claude_is_asked_in_the_slow_way_and_seldom(self):
         self.account("anna@example.com")
         slow = lambda: (self.home / "calls.txt").read_text().count("/usage")
@@ -1433,9 +1474,11 @@ else:
         asker.find = lambda name: None
         asker.refresh(place, now=1000)
         self.assertEqual((asker.due(1599), asker.due(1600)), (False, True))
-        asker.refresh(place, busy=True, now=1000)
-        self.assertEqual((asker.due(1299), asker.due(1300)), (False, True))
-        with unittest.mock.patch.object(asker, "codex", lambda place: [{"at": 1000, "windows": [[300, 5, 1100]]}]):
+        self.assertEqual((asker.due(1001, {"codex"}), asker.due(1001, {"claude"})), (True, False))      # it has begun to work; there is no account of Claude
+        asker.refresh(place, {"codex"}, now=1001, due=True)
+        self.assertEqual(asker.next, {(0, ""): 1061, (2, ""): 1600})                # the others are not asked for it
+        self.assertEqual((asker.due(1060, {"codex"}), asker.due(1061, {"codex"})), (False, True))
+        with unittest.mock.patch.object(asker, "codex", lambda place, works: [{"service": "codex", "group": None, "at": 1000, "windows": [[300, 5, 1100]]}]):
             asker.refresh(place, now=1000)          # it renews before the usual time
         self.assertEqual((asker.due(1114), asker.due(1115)), (False, True))
 
