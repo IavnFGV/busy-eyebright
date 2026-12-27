@@ -597,6 +597,21 @@ class Case(unittest.TestCase):
         self.assertEqual(self.board.data["planned"], [])
         self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.no_card")
 
+    def test_a_release_is_allowed_in_the_words_of_the_task(self):
+        _, given = self.project()
+        said = lambda: self.calls[0][1]["input"].decode()
+        self.board.start({**given, "text": "  ", "release": True})      # nothing to release without a task
+        self.assertEqual(said(), "")
+        self.calls.clear()
+        self.board.start({**given, "key": "press-0002", "release": True, "lang": "en"})
+        self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.release", "en"))
+        self.calls.clear()
+        task, = self.planned(given, release=True)
+        self.assertEqual((task["text"], task["release"]), (given["text"], True))        # kept apart: it can still be taken back
+        self.again()
+        self.board.run_planned({"id": "plan-0001"})
+        self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.release"))
+
     def test_a_planned_task_is_changed_and_deleted(self):
         _, given = self.project()
         self.planned(given)

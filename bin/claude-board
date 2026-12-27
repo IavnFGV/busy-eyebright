@@ -1558,6 +1558,8 @@ class Board:
         key, text = given["key"], given.get("text", "")
         if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")
+        if given.get("release") and text.strip():       # said in the chat itself: every agent understands it, and the person sees what was allowed
+            text = text.rstrip() + "\n\n" + texts.say("board.release", given.get("lang") or "ru")
         with self.starting:         # the second press waits here and gets the chat of the first one
             if key in self.made:
                 return self.made[key]
@@ -1668,7 +1670,7 @@ class Board:
             raise
         done, error = False, None
         try:
-            told = self.start({**task, "key": key, "open": given.get("open"), "window": given.get("window")})
+            told = self.start({**task, "key": key, "lang": given.get("lang"), "open": given.get("open"), "window": given.get("window")})
             done = not told.get("waits") and not given.get("window")
             return told
         except texts.Refusal as refusal:
@@ -2064,6 +2066,7 @@ def handler(board, port):
                     board.unplan(given)
                 elif does:
                     with journal.asked(does, **board.facts(given)) as fact:
+                        given["lang"] = lang
                         told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
                                 "/api/stop": lambda given: board.stop(str(given["session"]))}[path](given) or {}
                         fact.update(state=told.get("state"), often=bool(told.get("waits")))      # the page asks again and again until the person has answered Claude
