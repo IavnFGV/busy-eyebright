@@ -40,8 +40,8 @@ internal sealed class SettingsWindow : BusyGardenWindow
         var source = new UpdateSource(services.App, services.Checker)
         {
             Download = services.Download, Install = services.Install, Installing = Peeking.Movie(),
-            Daily = () => app.Settings.CheckUpdates, DailyChosen = on => { app.Settings.CheckUpdates = on; app.Settings.Save(); },
-            Close = () => { app.End(); return Task.CompletedTask; },
+            Daily = () => app.Settings.CheckUpdates, DailyChosen = on => { app.Settings.CheckUpdates = on; app.Keep(); },
+            Close = () => { app.End("update"); return Task.CompletedTask; },
             Report = words =>
             {
                 Section = Write;
@@ -157,7 +157,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
         Draw(() =>
         {
             var pairs = new PairPicker(); // It has its language from the beginning.
-            pairs.Chosen += id => { app.Settings.Pair = id; app.Settings.Save(); };
+            pairs.Chosen += id => { app.Settings.Pair = id; app.Keep(); };
             colors.Child = pairs;
         });
         panel.Children.Add(colors);
@@ -261,7 +261,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
         {
             if (read() == on) return;
             change(on);
-            app.Settings.Save();
+            app.Keep();
             check.IsChecked = read();
         }
         check.Checked += (_, _) => Take(true);
@@ -287,7 +287,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
             {
                 if (value.Equals(read())) return;
                 choose(value);
-                app.Settings.Save();
+                app.Keep();
             };
             row.Children.Add(button);
         }

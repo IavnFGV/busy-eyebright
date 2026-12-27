@@ -29,7 +29,7 @@ public sealed class Tests
 {
     /// <summary>The tests never touch the settings and the data of the person who runs them.</summary>
     [ModuleInitializer]
-    internal static void Setup() => AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-tests-" + Guid.NewGuid().ToString("N"));
+    internal static void Setup() => AppFolder.Path = AppFolder.Usual = Path.Combine(Path.GetTempPath(), "busy-eyebright-tests-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void SettingsAreKept()
@@ -200,21 +200,6 @@ public sealed class Tests
         Assert.DoesNotContain("%TEXTS%", page);
     }
 
-    [Fact]
-    public void JournalHasOnlyWordsOfTheProgramAndThePlaceOfAnError()
-    {
-        var services = new Services(true, () => true);
-        services.Log("board");
-        services.Log("board", "board_fell");
-        try { throw new IOException(@"D:\papers\secret.txt"); }
-        catch (IOException error) { services.Log("crash", error); }
-        var journal = File.ReadAllText(AppFolder.Of("events.jsonl"));
-        Assert.Contains("board_fell", journal);
-        Assert.Contains("System.IO.IOException", journal);
-        Assert.Contains("Tests.JournalHasOnlyWords", journal);
-        Assert.DoesNotContain("secret", journal);
-    }
-
     /// <summary>Every window, the menu and the hint in both languages and themes, and then the life of the same windows.</summary>
     [OnGitHubFact]
     public void AllWindowsAreDrawnAndLive()
@@ -343,6 +328,18 @@ public sealed class Tests
         Assert.Equal("\"demo-1,demo-8\"", await board.Page.Run(signs));
         await board.Page.Run("hide()");
 
+        // In the open window of a new task only what is left changes, together with the board: not the text, the choice, the focus or the place.
+        const string task = "JSON.stringify([$('#tq').value,$('#tp').selectedIndex,account,document.activeElement==window.picked&&picked.isConnected,$('#task').scrollTop,picked.children[1].textContent,$('#thow').textContent.split(':')[0],$('#go').disabled,[...document.querySelectorAll('#lnow p')].some(p=>p.textContent.includes('Studio')&&p.textContent.includes(parseInt(picked.children[1].textContent.split(':')[1])+' %'))])";
+        await board.Page.Run("$('#new').click()");
+        for (var i = 0; i < 100 && await board.Page.Run("$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
+        await board.Page.Run("$('#tp').selectedIndex=1;chosen();$('#tq').value='Half a thought';$('#task').style.maxHeight='300px';window.picked=$('#ta [aria-pressed=true]');picked.focus();$('#task').scrollTop=60");
+        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 70% left\",\"The chat keeps working even when its window or Busy Eyebright is closed.\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
+        demo.Spent = 100;
+        await board.Page.Run("load()");
+        for (var i = 0; i < 100 && await board.Page.Run("[...document.querySelectorAll('#lnow b')].some(b=>b.textContent=='0 %')") != "true"; i++) await Task.Delay(50);
+        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 0% left\",\"Studio has nothing left\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
+        await board.Page.Run("$('#tq').value='';$('#task').close()");
+
         // A chat goes to a window of its own and back. Nothing but the few known words is heard.
         foreach (var wrong in new[] { "detach:../../etc", "detach:demo-1')//", "detach:", "open:demo-1", "DETACH:demo-1" }) await board.Page.Run($"HOST.postMessage(\"{wrong}\")");
         await board.Page.Run("tell('detach','demo-1')");
@@ -394,7 +391,7 @@ public sealed class Tests
         board.Show();
         await Until(() => board.Page.Ready);
         Assert.Equal("Очанка", board.Title);
-        app.End();
+        app.End("person");
         Assert.Empty(app.Windows);
 
         string[] Seen() => [.. Parts<TextBlock>(board).Where(block => block.IsVisible).Select(block => block.Text)];

@@ -22,7 +22,7 @@ internal static class Pictures
         AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-pictures");
         Directory.CreateDirectory(folder);
         PageView.Plain = true;
-        var app = new App(demo: true, updated: false) { Still = true };
+        var app = new App(new Diary(Services.About(), "demo"), demo: true) { Still = true };
         var code = 0;
         app.Dispatcher.InvokeAsync(async () =>
         {
@@ -33,7 +33,7 @@ internal static class Pictures
                 using var demo = new BoardDemo(pages, () => Speech.Russian);
                 var (board, settings) = await All(app, folder, demo);
                 if (then != null) await then(app, board, settings, demo);
-                else app.End();
+                else app.End("person");
             }
             catch (Exception error) { Console.Error.WriteLine(Problem = error); code = 1; }
             app.Dispatcher.InvokeShutdown();

@@ -1,0 +1,50 @@
+"""Plays claude, codex and agy for --stand: the answers are made up, <name>.json beside says how late they come and whether they come at all."""
+import json
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+
+def later(hours):
+    return datetime.now(timezone.utc) + timedelta(hours=hours)
+
+
+def say(what):
+    print(what if isinstance(what, str) else json.dumps(what), flush=True)
+
+
+def main():
+    folder, name, *args = sys.argv[1:]
+    if args == ["--version"]:
+        return say("0.0.0 (played)")
+    file = Path(folder, f"{name}.json")
+
+    def wait():
+        how = json.loads(file.read_text(encoding="utf-8"))      # read every time: it may be changed while the program is open
+        time.sleep(how.get("ms", 0) / 1000)
+        if how.get("fails"):
+            sys.exit(1)
+    if name == "agy":
+        wait()
+        times = {"5h": later(3), "weekly": later(70)}
+        return say({"command": {"data": {"groups": [{"buckets": [{"id": "gemini", "window": w, "remaining_fraction": 0.7, "reset_time": at.isoformat()} for w, at in times.items()]}]}}})
+    if "stream-json" not in args and args[:1] != ["app-server"]:
+        wait()
+        print("The stand has no such answer.", file=sys.stderr)
+        return sys.exit(1)
+    for line in sys.stdin:
+        asked = json.loads(line)
+        if "id" not in asked and "request_id" not in asked:
+            continue
+        wait()
+        if name == "codex":
+            windows = {"primary": {"usedPercent": 20, "windowDurationMins": 300, "resetsAt": int(later(3).timestamp())}, "secondary": {"usedPercent": 40, "windowDurationMins": 10080, "resetsAt": int(later(70).timestamp())}}
+            say({"id": asked["id"], "result": {"rateLimits": windows} if asked["method"].startswith("account") else {}})
+        else:
+            told = {"account": {"email": "anna@example.com"}} if asked["request"]["subtype"] == "initialize" else {
+                "rate_limits": {"five_hour": {"utilization": 30, "resets_at": later(3).isoformat()}, "seven_day": {"utilization": 50, "resets_at": later(70).isoformat()}}}
+            say({"type": "control_response", "response": {"subtype": "success", "request_id": asked["request_id"], "response": told}})
+
+
+main()

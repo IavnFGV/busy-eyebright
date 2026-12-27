@@ -34,7 +34,8 @@ internal sealed class ChatWindow : Window
         page.Asked += app.Ask;
         page.Titled += title => Title = title;
         page.Changed += ShowState;
-        page.Failed += error => app.Services.Log("page", error);
+        page.Failed += error => app.Diary.Failed("page", error);
+        page.Did += (what, problem, took) => app.Diary.Often($"{what}|chat", what, problem, took, ("window", "chat"));
         app.Theme.Changed += ShowState;
         Speech.Changed += ShowState;
         IsVisibleChanged += (_, _) => Wake();
@@ -98,6 +99,6 @@ internal sealed class ChatWindow : Window
     {
         if (app.Still || RestoreBounds is not { IsEmpty: false } at) return;
         app.Settings.ChatPlace = [at.Left, at.Top, at.Width, at.Height];
-        app.Settings.Save();
+        app.Keep();
     }
 }

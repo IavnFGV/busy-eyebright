@@ -80,8 +80,9 @@ internal sealed class BoardWindow : Window
         page.Asked += app.Ask;
         page.Leave = Leave;
         page.Folded = () => app.Settings.LimitsFolded;
-        page.Folding += folded => { app.Settings.LimitsFolded = folded; app.Settings.Save(); };
-        page.Failed += error => app.Services.Log("page", error);
+        page.Folding += folded => { app.Settings.LimitsFolded = folded; app.Keep(); };
+        page.Failed += error => app.Diary.Failed("page", error);
+        page.Did += (what, problem, took) => app.Diary.Often($"{what}|board", what, problem, took, ("window", "board"));
         app.Theme.Changed += ShowState;
         Speech.Changed += ShowState;
         IsVisibleChanged += (_, _) => Wake();
@@ -133,7 +134,7 @@ internal sealed class BoardWindow : Window
     {
         if (app.Still || !IsVisible || WindowState == WindowState.Minimized || RestoreBounds is not { IsEmpty: false } at) return;
         (app.Settings.BoardMaximized, app.Settings.BoardPlace) = (WindowState == WindowState.Maximized, [at.Left, at.Top, at.Width, at.Height]);
-        app.Settings.Save();
+        app.Keep();
     }
 
     internal void ShowState()
