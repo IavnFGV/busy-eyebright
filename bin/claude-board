@@ -1428,6 +1428,11 @@ class Board:
         now, place = time.time(), next(iter(self.places.values()), None)
         with self.lock:
             works = {c["agent"] for c in self.data.get("cards", []) if c.get("works")}
+            here = next(iter(self.places), None)
+            logs = [c.limit for p, c in self.chats.items() if c.agent_name == "codex" and c.limit and self.where[p] == here]
+        if logs:
+            said = max(logs, key=lambda limit: limit["at"])
+            self.asker.heard(said["at"], said["windows"])
         if place and self.asker.due(now, works):
             self.asker.refresh(place, works, due=True)
         elif now - self.asker.told >= 60:
