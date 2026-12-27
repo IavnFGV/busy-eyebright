@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -19,7 +20,10 @@ OFTEN, SELDOM = 300, 600        # while somebody works, and when nobody does
 RENEWED = 15                    # so long after a limit renews it is asked again
 WEEK, HOURS = 10080, 300        # the two windows, in minutes
 # Every flag keeps the question free: no chat is kept, no tools, no settings and hooks of the person, no money to spend.
-CLAUDE = ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--safe-mode", "--tools", "", "--max-budget-usd", "0.0001"]
+FREE = ["--no-session-persistence", "--safe-mode", "--tools", "", "--max-budget-usd", "0.0001"]
+CLAUDE = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", *FREE]
+# /usage also tells what the limit went to, and reads all chats of the last week for it: gigabytes. Only for a version that does not know the question above.
+SLOW, SLOWLY = ["-p", "/usage", "--output-format", "json", *FREE], 1800
 AGY = ["usage", "--output-format", "json"]
 # These would win over the sign-in in the folder and show the limits of somebody else.
 FOREIGN = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN")
@@ -87,6 +91,19 @@ def of_claude(text, now):
     return [w for w in found if w]
 
 
+def of_usage(limits):
+    found = []
+    for minutes, name in ((HOURS, "five_hour"), (WEEK, "seven_day")):
+        w = limits.get(name) if isinstance(limits, dict) else None
+        if isinstance(w, dict):
+            try:
+                at = datetime.fromisoformat(w["resets_at"].replace("Z", "+00:00")).timestamp()
+            except (KeyError, AttributeError, ValueError):
+                at = None
+            found.append(window(minutes, w.get("utilization"), at))
+    return [w for w in found if w]
+
+
 def of_codex(limits):
     found = {}
     for name in ("primary", "secondary"):               # plans differ in what is primary, so the length decides
@@ -122,6 +139,7 @@ class Asker:
         self.folder, self.find = Path(folder), find
         self.guard = self.folder / "limits-spent.json"  # versions of programs that took the question for work
         self.lock, self.known, self.next = threading.Lock(), {}, 0
+        self.slowly = {}                                # when an account was asked in the slow way
 
     def rows(self):
         with self.lock:
@@ -201,18 +219,45 @@ class Asker:
         raise SignedOut(name)
 
     def claude(self, place, folder, email):
+        """One start for both: whose sign-in it is and what is left."""
+        with self.talk(place, "claude", CLAUDE, place.config(folder)) as (say, lines):
+            def ask(name, **more):
+                say({"type": "control_request", "request_id": name, "request": {"subtype": name, **more}})
+                for line in lines:
+                    reply = parsed(line).get("response")
+                    if isinstance(reply, dict) and reply.get("request_id") == name:
+                        return reply.get("response") if reply.get("subtype") == "success" else None
+            started = ask("initialize")
+            told = ask("get_usage", skip_behaviors=True) if isinstance(started, dict) else None
+        if not isinstance(told, dict):
+            return self.slow_claude(place, folder, email)
+        owner = started.get("account")
+        owner = owner.get("email") if isinstance(owner, dict) else None
+        if not owner or str(owner).lower() != email.lower():
+            raise SignedOut(email)          # never the numbers of one account under the name of another
+        return self.of_account(email, of_usage(told.get("rate_limits")))
+
+    def slow_claude(self, place, folder, email):
         if self.spends("claude"):
             raise SignedOut("claude")
-        config = place.config(folder)
-        answer = parsed(self.run(place, "claude", CLAUDE, config)[0])
+        if time.time() - self.slowly.get(email, 0) < SLOWLY:
+            raise NoAnswer(email)
+        self.slowly[email], config = time.time(), place.config(folder)
+        answer = parsed(self.run(place, "claude", SLOW, config)[0])
         self.free("claude", answer)
-        windows, at = of_claude(str(answer.get("result") or ""), time.time()), time.time()
+        windows = of_claude(str(answer.get("result") or ""), time.time())
         owner = parsed(self.run(place, "claude", ["auth", "status"], config)[0])
         if owner.get("loggedIn") is False or owner.get("email") and str(owner["email"]).lower() != email.lower():
-            raise SignedOut(email)          # never the numbers of one account under the name of another
-        if not windows or not owner.get("email"):
+            raise SignedOut(email)
+        if not owner.get("email"):
             raise NoAnswer(email)
-        return [{"service": "claude", "account": email.split("@")[0], "email": email, "group": None, "at": at, "windows": windows}]
+        return self.of_account(email, windows)
+
+    @staticmethod
+    def of_account(email, windows):
+        if not windows:
+            raise NoAnswer(email)
+        return [{"service": "claude", "account": email.split("@")[0], "email": email, "group": None, "at": time.time(), "windows": windows}]
 
     def agy(self, place):
         if self.spends("agy"):
@@ -226,17 +271,9 @@ class Asker:
         return [{"service": "antigravity", "account": None, "group": group, "at": at, "windows": windows} for group, windows in found.items()]
 
     def codex(self, place):
-        path, options = self.start(place, "codex")
-        talk = subprocess.Popen([path, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **options)
-        late = threading.Timer(WAIT, talk.kill)
-        late.start()
-
-        def say(line):
-            talk.stdin.write(json.dumps(line).encode() + b"\n")
-            talk.stdin.flush()
-        try:
+        with self.talk(place, "codex", ["app-server"]) as (say, lines):
             say({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "busy-eyebright", "version": "1"}}})
-            for line in talk.stdout:
+            for line in lines:
                 reply = parsed(line)
                 if "method" in reply or reply.get("id") not in (1, 2):
                     continue
@@ -250,7 +287,21 @@ class Asker:
                 if windows:
                     return [{"service": "codex", "account": None, "group": None, "at": time.time(), "windows": windows}]
                 break
-            raise NoAnswer("codex")
+        raise NoAnswer("codex")
+
+    @contextmanager
+    def talk(self, place, name, args, config=None):
+        """Questions and answers line by line with one program."""
+        path, options = self.start(place, name, config)
+        talk = subprocess.Popen([path, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **options)
+        late = threading.Timer(WAIT, talk.kill)
+        late.start()
+
+        def say(line):
+            talk.stdin.write(json.dumps(line).encode() + b"\n")
+            talk.stdin.flush()
+        try:
+            yield say, talk.stdout
         finally:
             try:
                 talk.stdin.close()          # it ends by itself then
