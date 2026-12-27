@@ -140,6 +140,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
         var panel = Page();
         Head(panel, () => Speech.Text("work.title"));
         var start = Check(panel, () => Speech.Text("work.with-windows"), () => app.WithWindows, on => app.WithWindows = on);
+        Check(panel, () => Speech.Text("work.troubles"), () => app.Settings.TellTroubles, on => app.Settings.TellTroubles = on);
         var note = Words(() => Speech.Text("work.about"), "NoteText");
         note.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(note);

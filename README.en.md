@@ -19,6 +19,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - A card shows the project, the account, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the conversation opens beside the board.
 - **One chat is one card.** What the chat asks you to check, has postponed or has done is written inside it, and every note has its own "Done" button. The card of a finished chat stays for one more day, and with open notes until you close them.
 - **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
+- **Eyebright itself notices that something is wrong with a chat:** the model has not answered for a long time, a command runs unusually long, a helper has gone silent, the chat has long been waiting for you, or it has finished and left its changes out of git. The reason and the time stand on the card, and one message appears near the clock; it can be turned off in the settings. Eyebright does not stop the chats.
 - **In the "Working" column the cards keep their places.** A new chat comes to the bottom. You can move a card yourself: drag it, or right-click it.
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
@@ -96,7 +97,7 @@ The board without a window, for WSL or Linux, is described there too, at the end
 
 ## Settings
 
-Start with Windows, light or dark look, colors, language, animation, looking for a new version. "Reset" brings back the settings of the first start and does not touch marks and spending.
+Start with Windows, messages about chats that something is wrong with, light or dark look, colors, language, animation, looking for a new version. "Reset" brings back the settings of the first start and does not touch marks and spending.
 
 Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects instead of folder names go to `board-projects.json` there, in lines like `"folder": "Name"`.
 

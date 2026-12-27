@@ -48,6 +48,7 @@ import showing  # noqa: E402
 import spending  # noqa: E402
 import starting  # noqa: E402
 import texts  # noqa: E402
+import watching  # noqa: E402
 
 WIN = os.name == "nt"
 DAY = 86400
@@ -538,13 +539,13 @@ def antigravity_state(chat, held, now):
     return None
 
 
-def codex_state(chat, now):
+def codex_state(chat, now, quiet=None):
     """As state(), by the marks that are in the logs of Codex. A turn that was stopped by the person is not a trouble."""
     reply = chat.reply or {"at": 0, "id": "", "text": ""}
     if chat.tool:           # before the silence: a chat that asks is silent, and the window of a Linux is not seen
         return "ask", {"q": chat.tool["q"], "at": chat.last}
-    if chat.turn and now - chat.last > SILENT:
-        return "stuck", {"note": texts.say("board.quiet"), "at": chat.last}
+    if chat.turn and (now - chat.last > SILENT if quiet is None else quiet):
+        return "stuck", {"note": texts.say("board.quiet") if quiet is None else None, "at": chat.last}
     if chat.error:
         return "stuck", {"note": chat.error, "at": chat.last}
     if chat.turn:
@@ -560,8 +561,9 @@ def codex_state(chat, now):
     return None
 
 
-def state(chat, live, now):
-    """The column of a chat and the words for its card; None when there is nothing to show."""
+def state(chat, live, now, quiet=None):
+    """The column of a chat and the words for its card; None when there is nothing to show.
+    quiet: whether watching.py says that a busy chat has stopped, its mark tells why; None when it was not asked."""
     reply = chat.reply or {"at": 0, "id": "", "text": ""}
     if chat.tool and chat.tool.get("q") and live:
         return "ask", {"q": chat.tool["q"], "at": chat.last}
@@ -570,8 +572,8 @@ def state(chat, live, now):
     if chat.error:
         return "stuck", {"note": chat.error, "at": chat.last}
     if live == "busy":
-        if now - chat.last > SILENT:
-            return "stuck", {"note": texts.say("board.silent"), "at": chat.last}
+        if now - chat.last > SILENT if quiet is None else quiet:
+            return "stuck", {"note": texts.say("board.silent") if quiet is None else None, "at": chat.last}
         return "now", {"note": short(reply["text"]) if reply["at"] >= chat.user else texts.say("board.reads"), "at": chat.last}
     if not live and (chat.tool or chat.user > reply["at"]):
         return "stuck", {"note": texts.say("board.cut"), "at": chat.last}
@@ -883,6 +885,8 @@ class Board:
         self.told = {}          # what Antigravity says about its chats, by the places
         self.popen, self.run = subprocess.Popen, subprocess.run
         self.helping = helpers.Helpers()
+        self.told_of, self.unsaved = watching.Told(folder / "board-told.json"), watching.Unsaved()
+        self.clock, self.asked_at = watching.Clock(90), watching.Clock(60)        # between two readings, between two questions of the page or the app
         self.reveal = getattr(os, "startfile", None)
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
@@ -915,6 +919,7 @@ class Board:
 
     def refresh(self):
         now = time.time()
+        self.clock.tick(now)
         places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
         self.lives = {}
         self.items = {}
@@ -954,8 +959,9 @@ class Board:
         self.count(self.chats)
         with self.lock:
             self.data = self.build(now)
-        if any(card.get("works") for card in self.data["cards"]):
+        if any(card.get("works") and not (card.get("watch") and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
             self.awake()
+        self.clock.seen = time.time()       # a long reading is not a sleep
         self.keep()
 
     def codex(self, place, now):
@@ -1118,13 +1124,18 @@ class Board:
             if place:
                 info["reply"] = self.sender.how(place, chat, live if claude else None, held)
             info.update(self.busy(chat, live, helping.get(key, [])))
+            info["watch"] = self.watch(chat, info, place, now) if codex and chat.turn and (held or place and place.proc) or claude and live and live["status"] == "busy" else False
+            quiet = None if info["watch"] is False else bool(info["watch"]) and info["watch"]["level"] == "stuck"
+            info["watch"] = info["watch"] or None
             about[key] = info
             day = days.setdefault(info["project"], [])
             day += [s for s in chat.seg if s[1] > now - DAY]
             if chat.last > now - DAY:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
-            found = codex_state(chat, now) if codex else antigravity_state(chat, held, now) if not claude else state(chat, live and live["status"], now)
+            found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, live and live["status"], now, quiet)
+            if not found or found[0] not in ("now", "stuck") or chat.error:
+                info["watch"] = None
             reply, text = (chat.reply or {}), (chat.reply or {}).get("text") or ""
             ids = [f"s:{key}:{reply.get('id')}", f"s:{key}:{int(chat.user)}"]
             if found:
@@ -1136,6 +1147,8 @@ class Board:
         for key, info, words, text in self.newborn(now, {k for k, own in marks.items() if any(m["col"] != "ok" for m in own)}):
             about[key] = info
             ids, column = [f"s:{key}:{words.pop('id', 'new')}"], words.pop("col")
+            if column == "now":
+                info["watch"] = watching.unborn(words["note"] == texts.say("board.begins"), info["user"], now, self.clock.woke)
             cards.append(self.card(info, (column, words) if column else None, ids, marks.pop(key, []), words["at"] if text else 0, text, now))
         # What is left has no chat: it is deleted, or it was never seen from here.
         for item in self.items.values():
@@ -1155,9 +1168,39 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
+        for card in cards:
+            card["watch"] = watching.settled(card, now, self.left)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+
+    def watch(self, chat, info, place, now):
+        """What is wrong with a chat that counts as busy, None when it works."""
+        since, own = (self.lives.get(chat.session) or {}).get("at") or 0, self.helping.found.get(chat.session, {})
+        works = [{"last": h["last"], "commands": helpers.commands(self.chats[own[h["id"]]].run)} for h in info["helpers"] if h["state"] == "works"]
+
+        def printed(file):
+            try:
+                return os.path.getmtime(place.real(file) if place else file)
+            except OSError:
+                return 0
+        return watching.judge({"last": chat.last, "asked": chat.run["asked"], "commands": helpers.commands(chat.run, since), "helpers": works}, now, self.clock.woke, printed)
+
+    def left(self, card):
+        """How many files a finished chat has changed and not put into git."""
+        chat = self.helping.mains.get(card["session"])
+        place = self.places.get(card.get("place"))
+        if not chat or not chat.run["files"] or not place or place.proc:
+            return 0
+        left = self.unsaved.look(chat.session, chat.last, chat.run["files"])
+        if left == 0:
+            self.told_of.forget(f"{chat.session}|git")       # put into git: the next time it is a new trouble
+        return left
+
+    def stale(self, now):
+        """Since when the board has not been read anew; None when all is well."""
+        read, woke = self.data.get("now"), self.asked_at.tick(now)
+        return read if read and now - max(read, woke) > watching.STALE else None
 
     @staticmethod
     def busy(chat, live, helping):
@@ -1515,7 +1558,11 @@ class Board:
         # A new question in a chat that waits already is a new id: the eye must notice it.
         waits = [{"id": next((n["id"] for n in c["notes"] if n["col"] == "ask" and n["at"] == c["at"]), c["id"]), "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
                  for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old")]
-        return {"ready": data["ready"], "waits": waits, **({"read": data["read"]} if "read" in data else {})}
+        now = time.time()
+        news, stale = self.told_of.news(data["cards"], now) if data["ready"] else [], self.stale(now)
+        if stale and f"board|{int(stale)}" not in self.told_of.ids:
+            news.insert(0, {"id": f"board|{int(stale)}", "why": "board", "at": stale, "project": "", "title": ""})
+        return {"ready": data["ready"], "waits": waits, **({"troubles": news} if news else {}), **({"read": data["read"]} if "read" in data else {})}
 
     def config(self, name, email, live):
         place = self.places.get(name)
@@ -1701,7 +1748,8 @@ def handler(board, port):
             if path == "/api/board":
                 with board.lock:
                     data = board.data
-                self.send(200, texts.translate(data, lang))
+                stale = board.stale(time.time())
+                self.send(200, texts.translate({**data, "stale": stale} if stale else data, lang))
             elif path == "/api/state":
                 self.send(200, texts.translate(board.state(), lang))
             elif path == "/api/feed":
@@ -1785,6 +1833,8 @@ def handler(board, port):
                         raise texts.Refusal("board.no_card")
                 elif path == "/api/place":
                     board.place_at(str(given["id"]), None if given["before"] is None else str(given["before"]))
+                elif path == "/api/told":
+                    board.told_of.add([str(i)[:200] for i in given["ids"][:100]], time.time())
                 elif path == "/api/seen":
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
@@ -1814,7 +1864,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, helpers.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, helpers.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, watching.__file__, texts.FILE)]
 
 
 def data_args(folder):

@@ -18,6 +18,9 @@ public sealed class AppSettings
     /// <summary>Look for a new version once a day.</summary>
     public bool CheckUpdates { get; set; } = true;
 
+    /// <summary>Say near the clock when something is wrong with a chat.</summary>
+    public bool TellTroubles { get; set; } = true;
+
     /// <summary>The window of the board opens over the whole screen until the user makes it smaller.</summary>
     public bool BoardMaximized { get; set; } = true;
 

@@ -148,6 +148,7 @@ internal sealed class BoardDemo : IBoardRun
                 note!["at"] = now - (double)note["ago"]!;
                 note.AsObject().Remove("ago");
             }
+            if (card["watch"] is { } watch) watch["at"] = now - (double)watch["ago"]!;
             foreach (var helper in card["helpers"]?.AsArray() ?? [])
             {
                 var began = now - (double)helper!["ago"]!;

@@ -26,10 +26,12 @@ public sealed class BoardTests : IDisposable
 
     private Board Make(Func<IBoardRun> start, BoardTimes? times = null) => new(start, (what, _) => { lock (said) said.Add(what); }, (_, _) => { }, times ?? Quick);
 
-    private void Waits(params string[] ids)
+    private void Waits(params string[] ids) => Says($$"""{"ready": true, "waits": [{{string.Join(",", ids.Select(id => $$"""{"id": "{{id}}", "at": 1}"""))}}]}""");
+
+    private void Says(string state)
     {
         var file = Path.Combine(folder, "state.json");
-        File.WriteAllText(file + ".new", $$"""{"ready": true, "waits": [{{string.Join(",", ids.Select(id => $$"""{"id": "{{id}}", "at": 1}"""))}}]}""");
+        File.WriteAllText(file + ".new", state);
         for (var i = 0; ; i++)
             try { File.Move(file + ".new", file, true); return; }
             catch (Exception error) when (i < 50 && error is IOException or UnauthorizedAccessException) { Thread.Sleep(20); } // The board is reading it.
@@ -61,6 +63,25 @@ public sealed class BoardTests : IDisposable
     {
         Assert.Equal((3, 40), Board.Read("""{"ready": false, "waits": [], "read": [3, 40]}""")?.Read);
         Assert.Null(Board.Read("""{"ready": true, "waits": []}""")!.Value.Read);
+    }
+
+    [Fact]
+    public async Task ATroubleIsToldOnce()
+    {
+        using var board = Make(() => new ChildBoard(Stub()));
+        var told = new List<Trouble>();
+        board.Troubled += news => { lock (told) told.AddRange(news); };
+        const string One = """{"id": "a|request|5", "why": "request", "at": 5, "project": "garden", "title": "Beds"}""", Other = """{"id": "b|git", "why": "git", "at": 5, "project": "garden", "title": "Roses"}""";
+        int Count() { lock (told) return told.Count; }
+
+        Says($$"""{"ready": true, "waits": [], "troubles": [{{One}}]}""");
+        board.Start();
+        await Until(() => Count() == 1, "the first trouble");
+        await Task.Delay(400); // The stub does not remember what it was told, a board may not hear at once either.
+        Says($$"""{"ready": true, "waits": [], "troubles": [{{One}}, {{Other}}]}""");
+        await Until(() => Count() == 2, "the second one");
+        Assert.Equal([new("a|request|5", "request", "garden", "Beds"), new("b|git", "git", "garden", "Roses")], told);
+        Assert.Contains("api/told", File.ReadAllText(Path.Combine(folder, "asked.txt")));
     }
 
     private static bool Alive(int id)
