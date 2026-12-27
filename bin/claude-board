@@ -40,6 +40,7 @@ import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import feed  # noqa: E402
+import journal  # noqa: E402
 import sending  # noqa: E402
 import showing  # noqa: E402
 import spending  # noqa: E402
@@ -824,7 +825,8 @@ def linux_places():
     if not WIN:
         return []
     try:
-        out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=10, creationflags=0x08000000).stdout
+        with journal.asked("wsl", often=True):
+            out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=10, creationflags=0x08000000).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
     places = []
@@ -907,7 +909,8 @@ class Board:
                     chat.update()
                     self.chats[path], self.where[path] = chat, place.name
                     fresh.add(path)
-            except OSError:
+            except OSError as error:
+                journal.tell("place", journal.kind(error), often=True, linux=bool(place.proc), at=journal.place(error))
                 continue        # a Linux may stop at any moment
         # A log changed lately may hold only old words. It is remembered all the same, or it would be read from its beginning every time.
         for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP and c.main not in held]:
@@ -1002,6 +1005,25 @@ class Board:
         self.fill()
         if self.prices.due() and self.prices.check():
             self.ledger.reprice()
+
+    def size(self):
+        """How much there is to read, roughly: a slow board can be repeated only with as many logs."""
+        rough = lambda n: n if n < 10 else int(float(f"{n:.0e}"))
+        accounts = sum(1 for place in list(self.places.values()) for file, _ in place.settings() if file.is_file())
+        return {"logs": rough(len(self.chats)), "cards": rough(len(self.data.get("cards", []))), "accounts": accounts, "linux": sum(1 for p in list(self.places.values()) if p.proc)}
+
+    def programs(self):
+        """Which programs are here and of what version, once a start."""
+        for name in ("claude", "codex", "agy"):
+            path, version = self.program(name), None
+            with journal.asked("program", name=name, found=bool(path)) as fact:
+                try:
+                    if path:
+                        said = self.run([path, "--version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, creationflags=0x08000000 if WIN else 0).stdout
+                        version = re.search(rb"\d+(\.\d+)+", said)
+                except (OSError, subprocess.SubprocessError) as error:
+                    fact["trouble"] = journal.kind(error)
+                fact["version"] = version and version[0].decode()
 
     def report(self, query):
         days, by = int(query.get("days", 7)), query.get("by", "project")
@@ -1507,6 +1529,14 @@ class Board:
         else:
             self.window(place, ["attach", live["job"]] if live else ["--resume", session], chat.home, config)
 
+    def facts(self, given):
+        """What the journal may know about a press of a button: which program, and not which chat."""
+        given = given if isinstance(given, dict) else {}
+        session = str(given.get("session") or given.get("id"))
+        path, chat = next(((p, c) for p, c in list(self.chats.items()) if c.session == session), (None, None))
+        name, agent = self.where.get(path) if chat else given.get("place"), chat.agent_name if chat else given.get("agent")
+        return {"agent": agent if agent in ("claude", *starting.OTHERS) else None, "linux": name not in (None, "Windows"), "files": len(given.get("files") or ())}
+
     def look(self, given):
         """Show a file that a chat or a mark speaks of: a page, a picture or a text, never a program."""
         if not WIN:
@@ -1682,7 +1712,7 @@ def handler(board, port):
             if not self.allowed():
                 return
             path, _, lang = self.asked()
-            told = {}
+            told, does = {}, {"/api/start": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
             try:
                 if size > LONGEST:
                     raise texts.Refusal("board.too_long")
@@ -1698,16 +1728,13 @@ def handler(board, port):
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
                     board.call(given["email"], given["name"])
-                elif path == "/api/start":
-                    told = board.start(given)
-                elif path == "/api/reply":
-                    told = board.sender.reply(given)
+                elif does:
+                    with journal.asked(does, **board.facts(given)) as fact:
+                        told = {"/api/start": board.start, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
+                                "/api/stop": lambda given: board.stop(str(given["session"]))}[path](given) or {}
+                        fact.update(state=told.get("state"), often=bool(told.get("waits")))      # the page asks again and again until the person has answered Claude
                 elif path == "/api/quit":
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
-                elif path == "/api/look":
-                    board.look(given)
-                elif path in ("/api/open", "/api/stop"):
-                    (board.open if path == "/api/open" else board.stop)(str(given["session"]))
                 else:
                     raise ValueError("wrong request")
             except (ValueError, KeyError, TypeError) as error:
@@ -1726,7 +1753,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):
@@ -2003,7 +2030,8 @@ def main():
 
     if a.child:
         threading.Thread(target=follow_parent, daemon=True).start()
-        print(json.dumps({"port": port}), flush=True)
+        journal.hear = lambda line: print(line, flush=True)
+        journal.hear(json.dumps({"port": port}))
     else:
         url = f"http://127.0.0.1:{port}/"
 
@@ -2016,6 +2044,7 @@ def main():
                 board.care()
             except Exception as error:  # the board must outlive one bad file
                 print(f"Не удалось посчитать расходы: {error!r}", file=sys.stderr)
+                journal.tell("spending", journal.kind(error), often=True, at=journal.place(error))
 
     def ask():
         while True:
@@ -2024,6 +2053,7 @@ def main():
                 board.ask()
             except Exception as error:  # the board must outlive one bad answer
                 print(f"Не удалось узнать остаток лимитов: {error!r}", file=sys.stderr)
+                journal.tell("limits", journal.kind(error), often=True, at=journal.place(error))
 
     def work():
         while True:
@@ -2031,15 +2061,20 @@ def main():
             if a.watched and stamp() != born:
                 renew.append(True)
                 return server.shutdown()
+            problem = where = None
             try:
                 board.refresh()
             except Exception as error:  # the board must outlive one bad file
                 print(f"Не удалось обновить доску: {error!r}", file=sys.stderr)
+                problem, where = journal.kind(error), journal.place(error)
+            journal.tell("read", problem, round((time.time() - began) * 1000), often=True, at=where, **board.size())
             time.sleep(min(30, max(5, 3 * (time.time() - began))))     # a single slow reading must not leave old cards for minutes
 
     threading.Thread(target=work, daemon=True).start()
     threading.Thread(target=care, daemon=True).start()
     threading.Thread(target=ask, daemon=True).start()
+    if a.child:
+        threading.Thread(target=board.programs, daemon=True).start()
     if not a.child:
         print(f"Доска: {url}\nЗакрыть: Ctrl+C. Первый раз журналы читаются до пары минут.")
         if not a.no_open:

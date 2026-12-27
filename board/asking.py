@@ -16,6 +16,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import journal
+
 WIN = os.name == "nt"
 WAIT = 40                       # seconds for one program
 OFTEN, SELDOM = 60, 600         # while the service works, and when it does not
@@ -218,9 +220,11 @@ class Asker:
             self.leave(key)
         with self.lock:
             self.known = {key: rows for key, rows in self.known.items() if key in self.next}
+        accounts = sorted(self.next)        # for the journal: an account is a number there
         for key, ask in sorted(questions, key=lambda q: q[0]):
             try:
-                rows = ask()
+                with journal.asked("limits", often=True, service=("codex", "claude", "antigravity")[key[0]], account=accounts.index(key)):
+                    rows = ask()
             except SignedOut:
                 rows = []
             except (NoAnswer, OSError, ValueError, subprocess.SubprocessError):
