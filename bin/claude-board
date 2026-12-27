@@ -45,6 +45,7 @@ import feed  # noqa: E402
 import journal  # noqa: E402
 import keeping  # noqa: E402
 import linking  # noqa: E402
+import night  # noqa: E402
 import sending  # noqa: E402
 import showing  # noqa: E402
 import spending  # noqa: E402
@@ -909,6 +910,7 @@ class Board:
         self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
+        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()))
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, 0          # filling: how many old logs are read by now
@@ -979,7 +981,8 @@ class Board:
         self.count(self.chats)
         with self.lock:
             self.data = self.build(now)
-        if any(card.get("works") for card in self.data["cards"]):
+        self.watch_over(now)
+        if self.night.busy or any(card.get("works") for card in self.data["cards"]):
             self.awake()
         self.keep()
 
@@ -991,6 +994,45 @@ class Board:
             except OSError:
                 continue        # a Linux has stopped, the next reading tries again
             self.items[key].update(event)
+
+    def watch_over(self, now):
+        self.night.step(self.data["cards"], now)
+        with self.lock:
+            self.data = {**self.data, "night": self.night.told(now)}
+
+    def look_after(self, given):
+        """What the person asks of the night mode: to begin, to end it, or only to leave the computer on."""
+        what = given["what"]
+        if what == "start":
+            if not self.night.start(self.data.get("cards", []), given.get("restart") is True, given.get("off") is True):
+                raise texts.Refusal("board.night_nobody")
+        elif what == "stay":
+            self.night.stay()
+        elif what == "stop":
+            self.night.close("person")
+        else:
+            raise ValueError("wrong request")
+        with self.lock:
+            self.data = {**self.data, "night": self.night.told(time.time())}
+
+    def last_words(self, session):
+        return next(((c.reply or {}).get("text") or "" for c in list(self.chats.values()) if c.session == session and not c.helper), "")
+
+    def is_idle(self, session):
+        """Whether nothing would be broken off if the chat were stopped now."""
+        return True
+
+    def carry_on(self, session, hung):
+        """A chat that has stopped halfway goes on. A hung one is stopped first, and only when it is surely gone its log is continued."""
+        if hung:
+            self.stop(session)
+            end = time.time() + 40
+            while self.find(session)[2]:
+                if time.time() > end:
+                    raise texts.Refusal("board.not_stopped", error="")
+                time.sleep(1)
+        if self.sender.reply({"session": session, "text": texts.say("board.night_go"), "key": f"night-{session[:8]}-{int(time.time())}"})["state"] == "unknown":
+            raise texts.Refusal("board.night_unknown")
 
     def codex(self, place, now):
         known = [p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "codex"]
@@ -1187,7 +1229,7 @@ class Board:
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "planned": self.planned(), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def in_line(self, cards):
         """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
@@ -1928,6 +1970,8 @@ def handler(board, port):
                     board.call(given["email"], given["name"])
                 elif path == "/api/folders":
                     told = board.link(given)
+                elif path == "/api/night":
+                    board.look_after(given)
                 elif path == "/api/plan":
                     board.plan(given)
                 elif path == "/api/unplan":
@@ -1957,7 +2001,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, linking.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, linking.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):
@@ -2223,6 +2267,8 @@ def main():
     board.installed = mark.subject("program " + a.installed)[1]
     if a.stand:
         board.prices.due = lambda: []
+    elif WIN:
+        board.night.power = lambda: night.power_off(subprocess.run)
     try:
         server = Server(("127.0.0.1", a.port), None)
         port = server.server_address[1]
