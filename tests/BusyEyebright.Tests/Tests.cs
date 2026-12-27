@@ -7,6 +7,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using BusyGarden.Motion;
+using BusyGarden.Motion.Data;
 using BusyGarden.Wpf;
 using Xunit;
 
@@ -153,6 +155,22 @@ public sealed class Tests
         shown.Unregister(null);
     }
 
+    /// <summary>The movie of an installation begins without petals, only grows, and its waiting starts where it ends.</summary>
+    [Fact]
+    public void FlowerOpensWhileAnUpdateIsInstalled()
+    {
+        var flower = Flower.Get("eyebright");
+        var whole = Eye.Of(flower)!.Draw(EyePose.Calm, 144);
+        double Long(EyePicture picture) => picture.Lines.Sum(line => line.Points.Zip(line.Points.Skip(1)).Sum(pair => Math.Abs(pair.First.X - pair.Second.X) + Math.Abs(pair.First.Y - pair.Second.Y)));
+        Assert.Empty(Peeking.Grow(whole, 0).Lines);
+        var steps = Enumerable.Range(0, 101).Select(i => Long(Peeking.Grow(whole, i / 100.0))).ToArray();
+        Assert.All(steps.Zip(steps.Skip(1)), pair => Assert.True(pair.Second >= pair.First - 1e-9));
+        Assert.Equal(Long(whole), steps[^1]);
+        Assert.Equal(0, Peeking.Pose(0).Open);
+        Assert.True(Peeking.Pose(.34) is { Open: .5, X: -1 } && Peeking.Pose(.62) is { Open: .5, X: 1 });
+        foreach (var pose in new[] { Peeking.Pose(1), EyebrightLife.Glance(flower, 0), EyebrightLife.Glance(flower, 1) }) Assert.Equal(EyePose.Calm, pose);
+    }
+
     private static string Home([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
 
     [Fact]
@@ -197,7 +215,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 4 * (9 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (9 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)
