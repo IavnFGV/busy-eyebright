@@ -34,7 +34,7 @@
       ["write", "shopping/names.json"],
       ["edit", "shopping/list.py"],
       ["run", "python -m unittest"],
-      ["say", "**The tests pass.** Adding up the same products from three recipes."]
+      ["say", "**The tests pass.** Adding up the same products from three recipes.\n\n| Product | Recipes | To buy |\n|:---|:---:|---:|\n| Tomatoes | 3 | **900 g** |\n| Sour cream | 2 | 400 g |\n| Dill | 1 | 1 bunch |\n\nWhat is left:\n\n- [x] add up the same products\n- [ ] sort the list by the sections of the shop"]
     ],
     "demo-1": [
       ["me", "Make a forecast for the week for the main page."],

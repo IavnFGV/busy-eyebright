@@ -1121,6 +1121,7 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/")[0], 200)
         self.assertEqual(ask("/?app=1&lang=en&theme=dark")[0], 200)
         self.assertNotIn("%TEXTS%", ask("/")[1].decode())
+        self.assertIn(b"function words(", ask("/markdown.js")[1])
         self.assertEqual(json.loads(ask("/api/board")[1])["cards"][0]["col"], "ask")
         self.assertEqual(ask("/api/state", Origin="https://evil.example")[0], 403)
         self.assertEqual(json.loads(ask("/api/state")[1]), self.board.state())
@@ -1679,6 +1680,87 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         # The coloured part is what is left, the mark is the part of the time that is left. No mark without the end of the period, nothing coloured after it.
         self.assertEqual(bars, [["half bad", ["5%", "5%"]], ["half", ["80%"]], ["half", ["80%"]], ["half fast", ["60%", "75%"]]])
         self.assertEqual([x.split("\n")[-1] for x in titles], ["Not spent faster than evenly.", "80% left.", "80% left.", "Spent faster than evenly."])
+
+    def markdown(self, *said, then="shown"):
+        """What the page makes of these words: its own functions with elements that only remember. Code between tags, and letters as they are."""
+        page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = """const el=(t,c,x)=>({t,className:c||'',style:{},kids:x==null?[]:[x],append(...a){this.kids.push(...a)},setAttribute(){}}),LANG='en',tr=0,toast=0;
+const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textAlign:''}${n.value!=null?' '+n.value:''}${n.t=='input'?n.checked?' x':' -':''}${n.href?' '+n.href:''}|${n.kids.map(flat).join('')}}`;
+""" + (ROOT / "board" / "markdown.js").read_text(encoding="utf-8") + page[page.index("const SHOWN="):page.index("const from=c=>")] + page[page.index("function linked("):page.index("function count(")] \
+            + "\nconst shown=t=>words(el('div'),t,{}).kids.map(flat).join('');" + f"console.log(JSON.stringify({json.dumps(said)}.map({then})))"
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        return json.loads(done.stdout.decode())
+
+    def shows(self, said):
+        for (words, right), shown in zip(said.items(), self.markdown(*said)):
+            with self.subTest(words):
+                self.assertEqual(shown, right)
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_tables_in_answers(self):
+        table = lambda head, *rows: "{div|{table|{thead|{tr|" + head + "}}{tbody|" + "".join("{tr|" + r + "}" for r in rows) + "}}}"
+        self.shows({
+            "Итог:\n| Имя | Цена |  |\n|:---|---:|:-:|\n| **a** `b` | 5 | [x](https://example.com/) |\nВсё.":
+                "{p|Итог:}" + table("{th|Имя}{th right|Цена}{th center|}", "{td|{b|a} {code|b}}{td right|5}{td center|{a https://example.com/|x}}") + "{p|Всё.}",
+            "a | b\n--- | ---\n1 | 2": table("{th|a}{th|b}", "{td|1}{td|2}"),
+            "|a|b|\n|-|-|\n|x \\| y|`p | q`|\n|`p \\| q`||\n|1|\n|1|2|3|": table("{th|a}{th|b}", "{td|x | y}{td|{code|p | q}}", "{td|{code|p | q}}{td|}", "{td|1}{td|}", "{td|1}{td|2 | 3}"),
+            "|a|b|\n|-|-|\n|`|`|": table("{th|a}{th|b}", "{td|`}{td|`}"),
+            "- пункт\n\n  |a|\n  |-|\n  |1|": "{ul|{li|{p|пункт}" + table("{th|a}", "{td|1}") + "}}",
+            # Cut in the middle, or not a table at all.
+            "|a|b|\n|-|-|\n|1|**2…": table("{th|a}{th|b}", "{td|1}{td|**2…}"),
+            "|a|b|\n|-|-…": "{p||a|b|\n|-|-…}",
+            "|a|b|": "{p||a|b|}",
+            "cat a | sort | uniq\n---": "{p|cat a | sort | uniq}{hr|}",
+        })
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_the_rest_of_markdown_in_answers(self):
+        self.shows({
+            "- a\n  - b\n    1. c\n- d": "{ul|{li|{p|a}{ul|{li|{p|b}{ol|{li 1|{p|c}}}}}}{li|{p|d}}}",
+            "1. a\n   ```\n   x\n     y\n   ```\n\n2. b\n5. c": "{ol|{li 1|{p|a}{pre|x\n  y}}{li 2|{p|b}}{li 5|{p|c}}}",
+            "3. a\n3. b\n3. c": "{ol|{li 3|{p|a}}{li 4|{p|b}}{li 5|{p|c}}}",
+            "10. a\n  - b\n    - c": "{ol|{li 10|{p|a}{ul|{li|{p|b}{ul|{li|{p|c}}}}}}}",
+            "- [ ] a\n- [x] b": "{ul|{li|{input -|}{p|a}}{li|{input x|}{p|b}}}",
+            "# A\n## B ##\n#### C\n#no": "{h3|A}{h4|B}{h5|C}{p|#no}",
+            "> a\n> - b\n\n---\nc": "{blockquote|{p|a}{ul|{li|{p|b}}}}{hr|}{p|c}",
+            "*a* _b_ ~~c~~ ***d*** **e `**` *f* g**": "{p|{em|a} {em|b} {s|c} {b|{em|d}} {b|e {code|**} {em|f} g}}",
+            "**a\nb**, **слово**м": "{p|{b|a\nb}, {b|слово}м}",
+            "```py\na | b\n# c\n": "{pre|a | b\n# c\n}",                                   # without its end
+            "````\n```\n````\nx": "{pre|```}{p|x}",
+            "2026. Год\nстрока": "{p|2026. Год\nстрока}",
+            "![кот](https://example.com/cat.png)": "{p|{a https://example.com/cat.png|кот}}",       # nothing is loaded by itself
+            "[a](javascript:alert(1)) <img src=x onerror=alert(1)>": "{p|[a](javascript:alert(1)) <img src=x onerror=alert(1)>}",
+            "| <b>x</b> |\n|-|": "{div|{table|{thead|{tr|{th|<b>x</b>}}}{tbody|}}}",
+        })
+        source = (ROOT / "board" / "markdown.js").read_text(encoding="utf-8")
+        self.assertNotRegex(source, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|[А-Яа-яЁё]|el\('(img|iframe|script)")
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_ordinary_text_is_not_markdown(self):
+        plain = ["*.py и *.js", "*.py,*.js", "*.py и src/*", "src/** и lib/**", "**/*.js, **/*.ts", "**/a и b/**", "5 * 3 * 2, 2**3**4, a*b*c", "* * * * *", "*/5 * * * * run", "SELECT *, count(*) from (*)", "char *p, *q; int *a,*b",
+                 "__init__ и __main__", "_private_name, a_b_c, _x", "dir/_a_/b", r"D:\_x_ и C:\a\*", "ls | grep a | wc", "~/a и ~/b", "a ~ b ~~ c", "*args, **kwargs", "** a **", "1.5 и 2) нет", "+ добавлено", "f(**a, **b)"]
+        self.assertEqual(self.markdown(*plain), ["{p|" + t + "}" for t in plain])
+        self.assertEqual([board.plain(t) for t in plain if not t.startswith(("* ", "~/"))], [t for t in plain if not t.startswith(("* ", "~/"))])
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_a_line_of_a_card_has_no_marks(self):
+        self.assertEqual(self.markdown("**Взять** `a_b`, *это* или [то](https://example.com/)?", "- [ ] ~~a~~ **b `*.py`**", "*.py | src/**", then="t=>bare(t)"),
+                         ["Взять a_b, это или то?", "a b *.py", "*.py | src/**"])
+        self.assertEqual(board.short("**Готово.** *Да*, `*.py` и ~~нет~~ ***всё***\n\n| a | b |\n|---|---|\n| 1 | 2 |\n* пункт"), "Готово. Да, *.py и нет всё пункт")
+        self.assertEqual(board.short("| a |"), "| a |")
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_long_and_broken_answers_are_shown_quickly(self):
+        """A message has at most 20 000 letters; none of them may hang the page."""
+        bits = ["*", "**a ", "*a ", "_a ", "~~a", "`", "`a", "``a ", "[", "[a](", "![", "|", "|a", "- ", "> ", "1. ", "#", "# ", "-", "\t", " ", "a|b\n-|-\n", "|a|`\n", "- a\n\n", "```\n", "**`a", "*`a` ", "\\", "https://a.b/", "- a\n" + " " * 60, "# a" + " " * 200]
+        some = [(b * 20_000)[:20_000] for b in bits] + ["\n".join(" " * n + "- a" for n in range(190)), "|a|b|\n|-|-|\n" + "|**1**|`2`|\n" * 1500]
+        shown = self.markdown(*some, then="t=>{const b=performance.now();shown(t);bare(t);return performance.now()-b}")
+        self.assertLess(max(shown), 5000, dict(zip(bits, shown)))
+        for t in some:
+            began = time.time()
+            board.short(t)
+            self.assertLess(time.time() - began, 5, t[:9])
 
     def test_codex_spending(self):
         million = 1_000_000

@@ -38,6 +38,7 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - What the agent does is folded into a line, such as "Files read: 2". Click it, or turn on "Show every action".
 - A long conversation opens at its end; "Show earlier" goes back to the beginning.
 - The output of commands and the text of edits are not shown here, they are in the chat itself.
+- **The answers of the agent are laid out:** tables, lists with check boxes, headings, quotes and code look as in a document. A wide table scrolls by itself, and a selected one is pasted into Excel by columns. Eyebright loads no pictures from the network, there is a link in their place. Your messages are shown as you wrote them.
 - **Links in a conversation open by a click:** addresses in the browser, and pages, pictures, texts and PDFs from the folder of the chat in their own program. Eyebright does not open programs or files on other computers.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 
