@@ -13,6 +13,7 @@ public sealed class AppSettings
     public string Theme { get; set; } = "System";
     public string? Pair { get; set; }
     public string Language { get; set; } = "System";
+    public bool WatchLimits { get; set; } = true;
     public bool Animation { get; set; } = true;
 
     /// <summary>Look for a new version once a day.</summary>

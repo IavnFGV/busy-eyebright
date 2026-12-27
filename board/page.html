@@ -114,7 +114,7 @@ details.more>summary{cursor:pointer;padding:6px 4px;font-size:13px;color:var(--m
 <nav role="tablist" data-a="sections">
 <button role="tab" data-tab="now" data-t="tab_now"></button><button role="tab" data-tab="limits" data-t="tab_limits"></button><button role="tab" data-tab="day" data-t="tab_day"></button><button role="tab" data-tab="costs" data-t="tab_costs"></button><button role="tab" data-tab="skills" data-t="tab_skills"></button></nav>
 <section role="tabpanel" id="now"><div class="filters"><button class="primary" id="new" data-t="new_task"></button><select id="fp" data-a="project"></select><select id="fg" data-a="agent" hidden></select><select id="fa" data-a="account"></select><button id="lf" data-t="tab_limits" aria-controls="lnow" hidden></button><span class="bad" id="low"></span><span class="awake" id="awake" hidden></span></div><div class="note lim" id="lnow" hidden></div><div class="board" id="board" tabindex="0" data-a="tab_now"></div></section>
-<section role="tabpanel" id="limits" hidden><h2 data-t="limits_head"></h2><p class="note" id="lnote"></p><div class="each" id="leach"></div></section>
+<section role="tabpanel" id="limits" hidden><h2 data-t="limits_head"></h2><button id="asknow" data-t="ask_now"></button><div class="note" id="bill"></div><p class="note" id="lnote"></p><div class="each" id="leach"></div></section>
 <section role="tabpanel" id="day" hidden><h2 data-t="day_head"></h2><p class="note" data-t="day_note"></p><div class="scroll"><div class="time" id="time"></div></div></section>
 <section role="tabpanel" id="costs" hidden><div class="filters"><select id="per" data-a="period"><option value="1" data-t="period_1"></option><option value="7" selected data-t="period_7"></option><option value="30" data-t="period_30"></option><option value="90" data-t="period_90"></option><option value="0" data-t="period_0"></option></select><select id="cp" data-a="project"></select><select id="cg" data-a="agent" hidden></select><select id="ca" data-a="account"></select><select id="by" data-a="color_by"><option value="project" data-t="by_project"></option><option value="account" data-t="by_account"></option><option value="model" data-t="by_model"></option><option value="agent" data-t="by_agent"></option></select></div>
 <div id="cbody"><p class="note" id="cnote" data-t="counting"></p><div class="tiles" id="tiles"></div>
@@ -210,7 +210,7 @@ function limit(){const L=D.limits||[],M=[...new Set(L.flatMap(l=>l.windows.map(w
  b.hidden=!L.length||folded;b.style.setProperty('--cells',M.length);b.replaceChildren(...L.map(l=>{const p=el('p',l.stale?'old':'');p.style.setProperty('--of',`var(--${l.service})`);p.append(who(l),...M.map(m=>{const w=l.windows.find(w=>w[0]==m);return w?gauge(w):el('span')}));return p}));
  $('#lf').hidden=!L.length;$('#lf').setAttribute('aria-expanded',!folded);
  $('#low').textContent=folded?L.filter(l=>l.windows.some(([,used,to])=>!(to&&to<D.now)&&Math.round(100-used)<10)).map(l=>tr('limit_low',{name:[AGENT[l.service],l.name||l.account,l.group].filter(Boolean).join(' · ')})).join(', '):'';
- $('#lnote').textContent=tr(L.length?'limits_note':'limits_none');$('#leach').replaceChildren(...L.map(l=>{const d=el('div');d.append(who(l,true),...l.windows.map(w=>gauge(w,true)));return d}))}
+ $('#lnote').textContent=tr(L.length?'limits_note':'limits_none');$('#leach').replaceChildren(...L.map(l=>{const d=el('div');d.append(who(l,true),el("span","",new Date(l.at*1000).toLocaleString()),...l.windows.map(w=>gauge(w,true)));return d}))}
 // The coloured part is what is left, the mark is how much of the time is left: a part shorter than that is spent faster than evenly.
 const period=(m,wide)=>wide&&m==300?tr('five_hours'):m==10080?tr(wide?'week_full':'week'):m%1440?tr('hours',{n:Math.round(m/60)}):tr('days',{n:m/1440});
 function gauge([m,used,to],wide){const over=to&&to<D.now,top=el('span',wide?'top':'');top.append(el('span','',period(m,wide)));
@@ -427,10 +427,34 @@ $('#new').onclick=task;$('#tx').onclick=()=>$('#task').close();$('#tp').onchange
 $('#tform').onsubmit=e=>{e.preventDefault();begin({})};$('#goo').onclick=()=>begin({open:true});$('#gow').onclick=()=>begin({window:true});$('#tq').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();begin({})}};
 $('#panel').onclick=e=>{if(e.target==$('#panel'))$('#panel').close()};
 for(const i of ['#per','#cp','#ca','#cg','#by'])$(i).onchange=costs;addEventListener('resize',()=>{if(S&&!$('#costs').hidden)spent()});setInterval(()=>{if(!$('#costs').hidden&&!document.hidden&&!$('#chart').contains(document.activeElement)&&!$('#chart').matches(':hover'))costs()},60000);$('#fp').onchange=e=>{fp=e.target.value;draw()};$('#fa').onchange=e=>{fa=e.target.value;draw()};$('#fg').onchange=e=>{fg=e.target.value;draw()};
-async function load(){let told=true;try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready){told=false;if(d.read)$('#sum').textContent=tr('reading')+' '+tr('reading_done',{n:d.read[0],all:d.read[1]});return}D=d;if(ALONE){chats(cols.length?keys():location.hash.slice(2).split(',').filter(k=>/^[0-9a-z-]{5,36}$/.test(k)));for(const f of feeds())f.again();return}const k=JSON.stringify([d.cards,d.skills,d.limits]);if(k!=seen||Date.now()-drawn>60000){seen=k;drawn=Date.now();draw()}beside.again()}catch{$('#lost').hidden=false}finally{if(told&&HOST){await document.fonts.load('1em Onest').catch(()=>{});HOST.postMessage('drawn')}}}      // without its font the page has no words yet
+async function load(){let told=true;try{const d=await(await fetch('/api/board?lang='+LANG)).json();$('#lost').hidden=true;if(!d.ready){told=false;if(d.read)$('#sum').textContent=tr('reading')+' '+tr('reading_done',{n:d.read[0],all:d.read[1]});return}D=d;bill();if(ALONE){chats(cols.length?keys():location.hash.slice(2).split(',').filter(k=>/^[0-9a-z-]{5,36}$/.test(k)));for(const f of feeds())f.again();return}const k=JSON.stringify([d.cards,d.skills,d.limits]);if(k!=seen||Date.now()-drawn>60000){seen=k;drawn=Date.now();draw()}beside.again()}catch{$('#lost').hidden=false}finally{if(told&&HOST){await document.fonts.load('1em Onest').catch(()=>{});HOST.postMessage('drawn')}}}      // without its font the page has no words yet
 let drawn=0;
+async function bill(){
+ if($('#limits').hidden||!D?.ready)return;
+ try{
+  const {cost,heavy,why,asking}=await(await fetch('/api/limits')).json(),box=$('#bill');
+  $('#asknow').disabled=asking;
+  box.replaceChildren();
+  if(why)box.append(el('p','',why=='off'?tr('watch_off'):tr('watch_metered')));
+  if(heavy)box.append(el('p','',tr('watch_less')));
+  const mb=n=>(n/1048576).toFixed(2)+' '+tr('watch_mb');
+  for(const [name,r] of Object.entries(cost)){
+   const parts=[name=='board'?tr('watch_board'):name];
+   if(r.starts)parts.push(tr('watch_starts',{n:r.starts}),tr('watch_about')+' '+r.kb+' '+tr('watch_kb'));
+   if(r.cpu!=null)parts.push('CPU '+r.cpu.toFixed(2)+' '+tr('watch_sec'));
+   if(r.peak!=null)parts.push(tr('watch_peak')+' '+mb(r.peak));
+   if(r.read!=null)parts.push('↓ '+mb(r.read)+' ↑ '+mb(r.written));
+   box.append(el('p','',parts.join(' · ')))
+  }
+ }catch{}
+}
+$('#asknow').onclick=async e=>{
+ const button=e.currentTarget;button.disabled=true;
+ try{await fetch('/api/limits',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await load()}
+ finally{button.disabled=false}
+};
 $('#lf').onclick=()=>{folded=!folded;if(HOST)HOST.postMessage(folded?'fold':'unfold');else localStorage.limits=folded?'0':'1';limit()};
-function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='costs')costs()}
+function tab(k){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.tab==k);for(const s of document.querySelectorAll('section[role=tabpanel]'))s.hidden=s.id!=k;history.replaceState(null,'','#!'+k);if(k=='limits')bill();if(k=='costs')costs()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 const theme=d=>{document.documentElement.dataset.theme=d?'dark':'light';$('#theme').textContent=tr(d?'light':'dark')};
 const given=['light','dark'].includes(ASKED.get('theme'))&&ASKED.get('theme');

@@ -1569,6 +1569,31 @@ else:
                 session.ask({"id": 1}, lambda reply: reply)
         self.assertIsNotNone(session.talk.poll())
 
+    def test_watch_limits(self):
+        asker = self.board.asker
+        asker.folder.mkdir(parents=True, exist_ok=True)
+        settings = asker.folder / "settings.json"
+        settings.write_text('{"WatchLimits":false}', encoding="utf-8")
+        self.assertFalse(asker.due(self.now))
+        asker.tell()
+        def status():
+            data = json.loads(asker.file.read_text(encoding="utf-8"))
+            return data["watching"], data["why"]
+        self.assertEqual(status(), (False, "off"))
+        self.programs(codex=self.CODEX, agy=self.AGY)
+        self.assertEqual(asker.details()["cost"]["codex"]["kb"], 276)
+        self.assertEqual(status(), (False, "off"))
+        settings.write_text('{}', encoding="utf-8")
+        asker.looked = 0
+        with unittest.mock.patch.object(board.asking, "metered", return_value=True) as check:
+            self.assertFalse(asker.due(self.now))
+            self.assertFalse(asker.due(self.now + 59))
+            check.assert_called_once_with()
+        asker.tell()
+        self.assertEqual(status(), (False, "metered"))
+        asker.cost["codex"]["kb"] = 10241
+        self.assertEqual(asker.when((0, ""), asker.asked[(0, "")]), asker.asked[(0, "")] + board.asking.REST * 4)
+
     def test_the_numbers_are_told_to_other_programs(self):
         self.account("anna@example.com")
         self.programs(claude={"main": self.claude("anna@example.com", 20, 30)}, codex={"result": {"rateLimits": {**self.CODEX["result"]["rateLimits"], "credits": {"balance": "134.1147520000"}}}}, agy=self.AGY)

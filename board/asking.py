@@ -206,6 +206,56 @@ class Session:
         self.talk.stdout.close()
 
 
+def metered():
+    if not WIN:
+        return False
+    import ctypes as c
+    from uuid import UUID
+
+    def method(obj, index, *types):
+        table = c.cast(obj, c.POINTER(c.POINTER(c.c_void_p))).contents
+        return c.WINFUNCTYPE(c.c_long, c.c_void_p, *types)(table[index])
+
+    # INetworkListManager default instance, queried for INetworkCostManager.
+    ole = c.windll.ole32
+    initialized = ole.CoInitializeEx(None, 0)
+    manager = c.c_void_p()
+    try:
+        cls = UUID("dcb00c01-570f-4a9b-8d69-199fdba5723b").bytes_le
+        iid = UUID("dcb00008-570f-4a9b-8d69-199fdba5723b").bytes_le
+        if ole.CoCreateInstance(cls, None, 1, iid, c.byref(manager)):
+            return False
+        cost = c.c_ulong()
+        get_cost = method(manager, 3, c.c_void_p, c.c_void_p)
+        return get_cost(manager, c.byref(cost), None) == 0 and bool(cost.value & 6)
+    except OSError:
+        return False
+    finally:
+        if manager:
+            method(manager, 2)(manager)
+        if initialized >= 0:
+            ole.CoUninitialize()
+
+
+def resources(handle):
+    if not WIN:
+        return {}
+    import ctypes as c
+    kernel = c.windll.kernel32
+    handle = c.c_void_p(int(handle))
+    times = (c.c_ulonglong * 4)()
+    io = (c.c_ulonglong * 6)()
+    memory = (c.c_size_t * 12)()
+    result = {}
+    if kernel.GetProcessTimes(handle, *(c.byref(times, i * 8) for i in range(4))):
+        result["cpu"] = (times[2] + times[3]) / 10000000
+    if kernel.GetProcessIoCounters(handle, c.byref(io)):
+        result.update(read=io[3], written=io[4])
+    if kernel.K32GetProcessMemoryInfo(handle, c.byref(memory), c.sizeof(memory)):
+        result["peak"] = memory[8 // c.sizeof(c.c_size_t)]
+    return result
+
+
 class Asker:
     """Keeps the last answer of every account."""
 
@@ -218,7 +268,74 @@ class Asker:
         self.main, self.looked = None, 0                # the account of a chat that does not name its own; when the accounts were looked for
         self.talking, self.session, self.over = threading.Lock(), None, False
         self.file, self.told = self.folder / "limits.json", 0
+        self.published = None
+        self.round, self.stats = threading.Lock(), threading.Lock()
+        self.checked, self.paid = float("-inf"), False
+        self.ledger = self.folder / "limits-cost.json"
+        self.day, self.cost = "", {}
+        try:
+            saved = json.loads(self.ledger.read_text(encoding="utf-8"))
+            self.day, self.cost = saved["day"], saved["cost"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if self.file.is_file():
+            self.restore()
         self.slowly = {}                                # when an account was asked in the slow way
+
+    def restore(self):
+        # Keep the measurement time when the board starts with checks disabled.
+        def stamp(value):
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() if value else None
+
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+            if self.enabled() and data.get("watching", True):
+                return
+            for saved in data["services"]:
+                kind = ("codex", "claude", "antigravity").index(saved["service"])
+                email = saved["account"] or ""
+                row = dict(service=saved["service"], account=email or None, email=email or None, group=saved["group"], at=stamp(saved["measured_utc"]),
+                           windows=[[HOURS if w["name"] == "5h" else WEEK, 100 - w["left_percent"], stamp(w["resets_utc"])] for w in saved["windows"]])
+                if "credits" in saved:
+                    row["credits"] = saved["credits"]
+                self.known.setdefault((kind, email), []).append(row)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            pass
+
+    def enabled(self):
+        try:
+            return json.loads((self.folder / "settings.json").read_text(encoding="utf-8-sig")).get("WatchLimits", True)
+        except (OSError, ValueError, AttributeError):
+            return True
+
+    def reason(self):
+        return "off" if not self.enabled() else "metered" if self.paid else None
+
+    def today(self):
+        day = time.strftime("%Y-%m-%d")
+        if day != self.day:
+            self.day, self.cost = day, {}
+        return self.cost
+
+    def heavy(self):
+        return sum(row["kb"] for row in self.today().values()) > 10240
+
+    def count(self, name, args, process):
+        kb = 320 if args == SLOW else {"codex": 276, "agy": 186, "claude": 28}[name]
+        with self.stats:
+            row = self.today().setdefault(name, {"starts": 0, "kb": 0})
+            row["starts"] += 1
+            row["kb"] += kb
+            for key, value in resources(process._handle if WIN else None).items():
+                row[key] = max(row.get(key, 0), value) if key == "peak" else row.get(key, 0) + value
+
+    def details(self):
+        with self.stats:
+            rows = {k: dict(v) for k, v in self.today().items()}
+            if WIN:
+                import ctypes
+                rows["board"] = resources(ctypes.windll.kernel32.GetCurrentProcess())
+            return {"cost": rows, "heavy": self.heavy(), "why": self.reason(), "asking": self.round.locked()}
 
     def rows(self):
         with self.lock:
@@ -256,13 +373,14 @@ class Asker:
         if asked is None or asked > now or self.moved(key):
             return now
         if key in self.absent:
-            return asked + AGAIN
+            return asked + AGAIN * (4 if self.heavy() else 1)
         at = asked + (EVERY[key[0]] if self.busy.get(key, 0) > asked else REST)
         if 0 < self.failed.get(key, 0) <= TRIES:
             at = min(at, asked + AGAIN)
         # A full limit has nothing to get back.
         ends = [w[2] + RENEWED for row in self.known.get(key, ()) for w in row["windows"] if w[2] and w[1] and w[2] + RENEWED > asked]
-        return min([at, *(max(end, asked + (EVERY[0] if key[0] == 0 else 60)) for end in ends)])
+        at = min([at, *(max(end, asked + (EVERY[0] if key[0] == 0 else 60)) for end in ends)])
+        return asked + (at - asked) * (4 if self.heavy() else 1)
 
     def due(self, now, works=()):
         """works: pairs of a service and an account with a working chat, the account is only of Claude."""
@@ -272,7 +390,13 @@ class Asker:
                 for key in self.asked:
                     if key[0] == ("codex", "claude", "antigravity").index(service) and key[1].lower() == email:
                         self.busy[key] = now
-            return not self.asked or not self.looked <= now < self.looked + AGAIN or any(self.when(key, now) <= now for key in self.asked)
+            ready = not self.asked or not self.looked <= now < self.looked + AGAIN or any(self.when(key, now) <= now for key in self.asked)
+
+        if ready and self.enabled() and not self.round.locked():
+            if not self.checked <= now < self.checked + 60:
+                self.paid, self.checked = metered(), now
+            return not self.paid
+        return False
 
     def stale(self, row, now):
         """Has it been spent since? While nobody works, the last number is still true."""
@@ -281,7 +405,15 @@ class Asker:
 
     def refresh(self, place, now=None, due=False):
         """Asks everybody at this computer, one after another; with due only those whose time has come."""
-        now = now or time.time()
+        if not self.round.acquire(False):
+            return False
+        try:
+            self.ask_all(place, now or time.time(), due)
+            return True
+        finally:
+            self.round.release()
+
+    def ask_all(self, place, now, due):
         emails, questions, files = set(), [((0, ""), lambda: self.codex(place)), ((2, ""), lambda: self.agy(place))], {(0, ""): self.codex_file()}
         self.main = None
         for file, folder in place.settings():
@@ -299,12 +431,24 @@ class Asker:
             questions = [q for q in questions if not due or self.when(q[0], now) <= now]
         accounts = sorted(keys)             # for the journal: an account is a number there
         for key, ask in sorted(questions, key=lambda q: q[0]):
+            if due and self.reason():
+                break
             service, rows = ("codex", "claude", "antigravity")[key[0]], None
             before = self.time_of(files[key]) if key in files else None
             self.absent.discard(key)
             try:
                 with journal.asked("limits", often=True, service=service, account=accounts.index(key)):
-                    rows = ask()
+                    with self.stats:
+                        before_count = sum(r["starts"] for r in self.today().values())
+                    try:
+                        rows = ask()
+                    finally:
+                        with self.stats:
+                            if sum(r["starts"] for r in self.today().values()) != before_count:
+                                self.folder.mkdir(parents=True, exist_ok=True)
+                                temp = self.ledger.with_suffix(".tmp")
+                                temp.write_text(json.dumps(dict(day=self.day, cost=self.cost)), encoding="utf-8")
+                                os.replace(temp, self.ledger)
             except SignedOut as error:
                 rows = []
                 if isinstance(error, Absent):
@@ -332,12 +476,13 @@ class Asker:
         rows = [{"service": r["service"], "account": r["email"] if r["service"] == "claude" else None, "group": r["group"], "measured_utc": utc(r["at"]),
                  "windows": [{"name": "5h" if m == HOURS else "week", "left_percent": round(100 - used, 1), "resets_utc": utc(at)} for m, used, at in r["windows"]],
                  **({"credits": r["credits"]} if r.get("credits") else {})} for r in self.rows()]
+        why = self.reason()
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
             new = self.file.with_suffix(".tmp")
-            new.write_text(json.dumps({"format": 1, "written_utc": utc(now), "services": rows}, ensure_ascii=False), encoding="utf-8")
+            new.write_text(json.dumps({"format": 1, "watching": not why, "why": why, "written_utc": utc(now), "services": rows}, ensure_ascii=False), encoding="utf-8")
             os.replace(new, self.file)
-            self.told = now
+            self.told, self.published = now, why
         except OSError:
             pass                            # somebody reads it just now: the next minute will do
 
@@ -354,6 +499,7 @@ class Asker:
         finally:
             self.session = None
             session.close()
+            self.count(name, args, session.talk)
 
     def close(self):
         """The board is leaving: the program that is just being asked goes too, and nothing is started any more."""
@@ -382,7 +528,10 @@ class Asker:
                 out, errors = process.communicate(timeout=WAIT)
             except BaseException:
                 stop(process)
+                process.wait()
                 raise
+            finally:
+                self.count(name, args, process)
         return out.decode("utf-8", "replace"), errors.decode("utf-8", "replace")
 
     def version(self, name):

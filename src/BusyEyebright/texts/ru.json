@@ -68,5 +68,6 @@
   "view.theme": "Тема и цвета",
   "work.about": "Очанка читает журналы Claude Code, Codex и Antigravity на этом компьютере и ничего в них не меняет. Пока она закрыта, за чатами никто не смотрит.",
   "work.title": "Работа",
+  "work.limits": "Следить за остатками",
   "work.with-windows": "Запускать вместе с Windows"
 }
