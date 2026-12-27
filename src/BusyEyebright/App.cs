@@ -92,8 +92,20 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         }
         deaf = Place.Follow(diary);
         diary.Ready();
-        if (stand?.Window == true) ShowBoard();
+        if (stand?.Window == true) Play(stand);
         Services.Start();
+    }
+
+    /// <summary>The board is open outside the screens, so that it does not disturb the person, and goes away when it is told to.</summary>
+    private void Play(Stand played)
+    {
+        window = MakeBoard();
+        (window.WindowStartupLocation, window.Left, window.Top, window.ShowActivated, window.ShowInTaskbar) = (WindowStartupLocation.Manual, -20000, 0, false, false);
+        window.Show();
+        if (played.HideAfterS <= 0) return;
+        var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(played.HideAfterS) };
+        later.Tick += (_, _) => { later.Stop(); window.Close(); };
+        later.Start();
     }
 
     /// <summary>Saves the settings after a choice and writes down what is chosen now.</summary>

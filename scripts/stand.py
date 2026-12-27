@@ -1,6 +1,7 @@
 """Makes a folder for --stand: a home with made-up chats, and programs that play claude, codex and agy. docs/journal.md
 
 python -X utf8 scripts/stand.py <a new folder> [--chats 40] [--kb 200] [--days 6]
+python -X utf8 scripts/stand.py <a ready folder> --play 12      # for so many minutes two of its chats work, a line in each every five seconds
 """
 import argparse
 import json
@@ -14,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYED = {name: {"ms": 300, "fails": False} for name in ("claude", "codex", "agy")}
-SETTINGS = {"Theme": "Light", "Adopted": True, "CheckUpdates": True}
+SETTINGS = {"Theme": "Light", "Adopted": True, "CheckUpdates": True, "BoardMaximized": False}
 
 
 def stamp(at):
@@ -34,11 +35,27 @@ def chat(file, key, last, size, title):
         while out.tell() < size:
             step += 1
             at = min(last - 1, at + 5)
-            row(type="assistant", requestId=f"r{key}{step}", message={"id": f"m{key}{step}", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Работаю. " * 100}],
+            row(type="assistant", requestId=f"r{key}{step}", message={"id": f"m{key}{step}", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Работаю. " * 1500}],
                                                                      "usage": {"input_tokens": 10, "output_tokens": 200, "cache_read_input_tokens": 30000, "cache_creation_input_tokens": 500}})
         at = last
         row(type="assistant", message={"id": f"m{key}", "model": "claude-opus-5-6", "content": [{"type": "text", "text": "Готово."}]})
     os.utime(file, (last, last))
+
+
+def play(home, minutes):
+    """Two chats work: an agent calls its tools and reads the answers."""
+    logs, end, step = sorted((home / ".claude" / "projects").glob("*/*.jsonl"))[:2], time.time() + minutes * 60, 0
+    while time.time() < end:
+        step += 1
+        for log in logs:
+            key, call = log.stem, f"{log.stem}-{step}"
+            row = {"timestamp": stamp(time.time()), "uuid": f"play-{call}", "sessionId": key, "entrypoint": "cli", "cwd": "D:\\projects\\garden"}
+            asks = {"type": "assistant", "requestId": f"r{call}", "message": {"id": f"m{call}", "model": "claude-opus-5-6", "usage": {"input_tokens": 10, "output_tokens": 200, "cache_read_input_tokens": 30000},
+                                                                             "content": [{"type": "tool_use", "id": f"t{call}", "name": "Bash", "input": {"command": "ls"}}]}}
+            told = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{call}", "content": "готово " * 200}]}}
+            with open(log, "a", encoding="utf-8", newline="\n") as out:
+                out.write(json.dumps({**row, **asks}, ensure_ascii=False) + "\n" + json.dumps({**row, "uuid": f"told-{call}", **told}, ensure_ascii=False) + "\n")
+        time.sleep(5)
 
 
 def main():
@@ -47,8 +64,11 @@ def main():
     parser.add_argument("--chats", type=int, default=40)
     parser.add_argument("--kb", type=int, default=200, help="of one log")
     parser.add_argument("--days", type=float, default=6, help="how old the oldest chat is")
+    parser.add_argument("--play", type=float, metavar="MINUTES", help="two chats of a ready folder work so long")
     a = parser.parse_args()
     folder = a.folder.absolute()
+    if a.play:
+        return play(folder / "home", a.play)
     if folder.exists() and any(folder.iterdir()):
         sys.exit("The folder must be new.")
     home, programs = folder / "home", folder / "programs"

@@ -223,7 +223,8 @@ class Ledger:
     """Requests in a database. The key of a request keeps it from being counted twice, however often its log is read."""
 
     def __init__(self, path, prices):
-        self.lock, self.prices = threading.RLock(), prices
+        self.lock, self.prices, self.sums = threading.RLock(), prices, {}      # sums: of_chats, by chats; the board asks for them every few seconds
+        self.said = None                            # what know() has written last
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.executescript("""
@@ -258,28 +259,43 @@ class Ledger:
             rows = self.db.execute("SELECT key,at,model,input,write,hour,read,output,fast FROM spent").fetchall()
             self.db.executemany("UPDATE spent SET dollars=? WHERE key=?", ((self.prices.cost(*r[1:]), r[0]) for r in rows))
             self.db.execute("INSERT OR REPLACE INTO meta VALUES('prices',?)", (self.prices.version,))
+            self.sums = {}
 
     def add(self, rows):
         """rows: (request, session, is it a helper, [at, model, input, write, hour, read, output, fast, account])."""
+        key = lambda name: int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big", signed=True)
         with self.lock, self.db:
             self.db.executemany("""INSERT INTO spent VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET at=excluded.at, input=excluded.input,
                 write=excluded.write, hour=excluded.hour, read=excluded.read, output=excluded.output, dollars=excluded.dollars WHERE excluded.output>output""",
-                                ((int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big", signed=True), *row, session, helper, self.prices.cost(*row[:8]))
+                                ((key(name), *row, session, helper, self.prices.cost(*row[:8]))
                                  for name, session, helper, row in rows))
+            if len(rows) > 500:
+                self.sums = {}
+            elif rows:          # a branched chat may have changed a request that belongs to the first one
+                for session, in self.db.execute(f"SELECT DISTINCT session FROM spent WHERE key IN ({','.join('?' * len(rows))})", [key(row[0]) for row in rows]).fetchall():
+                    self.sums.pop(session, None)
 
     def know(self, chats, accounts):
         """chats: (session, project, title, agent). The agents have a table of their own, so an older board can still open the file."""
+        said = [c[:4] for c in chats], dict(accounts)
+        if said == self.said:       # the board says it every few seconds
+            return
         with self.lock, self.db:
             self.db.executemany("""INSERT INTO chat VALUES(?,?,?) ON CONFLICT(session) DO UPDATE SET project=excluded.project, title=COALESCE(excluded.title,title)
                 WHERE project IS NOT excluded.project OR (excluded.title IS NOT NULL AND title IS NOT excluded.title)""", [c[:3] for c in chats])
             self.db.executemany("INSERT OR IGNORE INTO source VALUES(?,?)", [(c[0], c[3]) for c in chats if c[3] != "claude"])
             self.db.executemany("INSERT OR REPLACE INTO account VALUES(?,?)", accounts.items())
+        self.said = said
 
     def of_chats(self, sessions):
         """[dollars, tokens] of every chat, with its helpers."""
         with self.lock:
-            return {s: [d or 0, t] for s, d, t in self.db.execute(
-                f"SELECT session,SUM(dollars),SUM(input+write+hour+read+output) FROM spent WHERE session IN ({','.join('?' * len(sessions))}) GROUP BY session", list(sessions))}
+            new = [s for s in sessions if s not in self.sums]
+            if new:
+                self.sums.update(dict.fromkeys(new))
+                self.sums.update((s, [d or 0, t]) for s, d, t in self.db.execute(
+                    f"SELECT session,SUM(dollars),SUM(input+write+hour+read+output) FROM spent WHERE session IN ({','.join('?' * len(new))}) GROUP BY session", new))
+            return {s: self.sums[s] for s in sessions if self.sums[s]}
 
     def report(self, days, by="project", account=None, project=None, label=lambda folder: folder, now=None, agent=None):
         """Everything the page shows for a period. days: 1 is the last 24 hours, 0 is all the time."""
