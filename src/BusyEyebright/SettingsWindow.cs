@@ -39,7 +39,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
         var feedback = new FeedbackPage();
         var source = new UpdateSource(services.App, services.Checker)
         {
-            Download = services.Download, Install = services.Install,
+            Download = services.Download, Install = services.Install, Installing = Peeking.Movie(),
             Daily = () => app.Settings.CheckUpdates, DailyChosen = on => { app.Settings.CheckUpdates = on; app.Settings.Save(); },
             Close = () => { app.End(); return Task.CompletedTask; },
             Report = words =>
