@@ -1318,6 +1318,14 @@ elif name == "agy":
 else:
     mine = told["claude"][Path(folder).name if folder else "main"]
     foreign = "ANTHROPIC_API_KEY" in os.environ
+    for line in sys.stdin if "--input-format" in args else ():
+        ask = json.loads(line)
+        kind = ask["request"]["subtype"]
+        answer = {"account": {"email": mine["status"].get("email")}} if kind == "initialize" else {"rate_limits": None if foreign else mine.get("limits")}
+        known = kind == "initialize" or not mine.get("old") and ask["request"]["skip_behaviors"]
+        print(json.dumps({"type": "system"}), json.dumps({"type": "control_response", "response": {"request_id": ask["request_id"], **({"subtype": "success", "response": answer} if known else {"subtype": "error"})}}), sep="\\n", flush=True)
+    if "--input-format" in args:
+        sys.exit()
     print(json.dumps(mine["status"] if args[0] == "auth" else {"num_turns": 0, "total_cost_usd": 0, **mine["usage"], **({"result": "of the key"} if foreign else {})}))
 """, encoding="utf-8")
 
@@ -1348,8 +1356,8 @@ else:
         (folder / ".claude.json" if folder.name != ".claude" else self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": email, "emailAddress": email}}))
 
     @staticmethod
-    def claude(email, hours, week, **more):
-        return {"status": {"loggedIn": True, "email": email}, "usage": {"result": f"Plan\n\nCurrent session: {hours}% used · 4m of 5h · resets 5:40pm (Europe/Kyiv)\nCurrent week (all models): {week}% used\nCurrent week (Opus): 99% used", **more}}
+    def claude(email, hours, week, old=False, **more):
+        return {"old": old, "limits": {"five_hour": {"utilization": hours, "resets_at": "2026-12-27T03:00:00+00:00"}, "seven_day": {"utilization": week, "resets_at": None}, "seven_day_opus": {"utilization": 99}}, "status": {"loggedIn": True, "email": email}, "usage": {"result": f"Plan\n\nCurrent session: {hours}% used · 4m of 5h · resets 5:40pm (Europe/Kyiv)\nCurrent week (all models): {week}% used\nCurrent week (Opus): 99% used", **more}}
 
     def codex_log(self, ago, used):
         self.codex(1, (ago + 1, "user", "a"), (ago, "event", self.tokens(5, 0, 5, limits={"limit_id": "codex", "primary": {"used_percent": used, "window_minutes": 300, "resets_at": int(self.now) + 900}})))
@@ -1368,8 +1376,10 @@ else:
             self.assertEqual(self.programs(claude=answers, codex=self.CODEX, agy=self.AGY),
                              [("codex", None, None, 69, 94), ("claude", "anna", None, 100, 100), ("claude", "ivan", None, 17, 87), ("antigravity", None, "Gemini", 100, 16), ("antigravity", None, "Claude + GPT", 50)])
         first = (self.home / "calls.txt").read_text().splitlines()
-        self.assertEqual(sum("/usage" in line for line in first), 2)                 # the same account in two folders is asked once
-        self.assertTrue(all(x in next(line for line in first if "/usage" in line) for x in ("--safe-mode", "--no-session-persistence", "--max-budget-usd 0.0001")))
+        self.assertEqual(sum(line.startswith("claude") for line in first), 2)        # the same account in two folders is asked once, with one start
+        self.assertFalse(any("/usage" in line for line in first))                    # it would read all chats of the week
+        self.assertEqual(self.board.data["limits"][1]["windows"], [[300, 0, 1798340400], [10080, 0, None]])
+        self.assertTrue(all(x in next(line for line in first if "stream-json" in line) for x in ("--safe-mode", "--no-session-persistence", "--max-budget-usd 0.0001")))
         self.assertEqual(self.board.data["limits"][0]["windows"][1], [10080, 6, 1798846914])
 
         answers["main"]["status"]["email"] = "ivan@example.com"                       # somebody else answers from this folder
@@ -1394,11 +1404,21 @@ else:
 
     def test_a_program_that_spends_is_not_asked_again(self):
         self.account("anna@example.com")
-        self.assertEqual(self.programs(claude={"main": self.claude("anna@example.com", 20, 30, num_turns=1, total_cost_usd=.02)}, agy={**self.AGY, "num_turns": 1}), [])
-        calls = (self.home / "calls.txt").read_text()
-        self.assertEqual(len(calls.splitlines()), 2)
+        self.assertEqual(self.programs(claude={"main": self.claude("anna@example.com", 20, 30, old=True, num_turns=1, total_cost_usd=.02)}, agy={**self.AGY, "num_turns": 1}), [])
+        spent = lambda: [line for line in (self.home / "calls.txt").read_text().splitlines() if "stream-json" not in line]
+        self.assertEqual(len(spent()), 2)
+        self.board.asker.slowly.clear()
         self.ask()
-        self.assertEqual((self.home / "calls.txt").read_text(), calls)
+        self.assertEqual(len(spent()), 2)
+
+    def test_an_older_claude_is_asked_in_the_slow_way_and_seldom(self):
+        self.account("anna@example.com")
+        slow = lambda: (self.home / "calls.txt").read_text().count("/usage")
+        numbers = [("claude", "anna", None, 80, 70)]
+        self.assertEqual(self.programs(claude={"main": self.claude("anna@example.com", 20, 30, old=True)}), numbers)
+        self.assertEqual((self.ask(), slow()), (numbers, 1))
+        self.board.asker.slowly["anna@example.com"] -= 1801
+        self.assertEqual((self.ask(), slow()), (numbers, 2))
 
     def test_codex_is_told_once_by_the_newer_word(self):
         self.codex_log(5, 37.0)
