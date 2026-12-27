@@ -25,7 +25,7 @@ internal static class Rescue
     }
 
     internal static RescueWindow Make(Services services, bool hung, Action close) => new(Phrases.Name,
-        new UpdateSource(services.App, services.Checker) { Download = services.Download, Install = services.Install, Close = () => { close(); return Task.CompletedTask; } },
+        new UpdateSource(services.App, services.Checker) { Download = services.Download, Install = services.Install, Installing = Peeking.Movie(), Close = () => { close(); return Task.CompletedTask; } },
         services.Feedback, Speech.Text("feedback.journal"), hung)
     {
         Icon = IconPicture.ForWindow(EyePainter.Icon(Theme.Current!.Flower, () => EyePose.Calm)),
