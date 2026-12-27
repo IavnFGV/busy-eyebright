@@ -114,6 +114,37 @@ class Watching(Made):
         self.live("a", "waiting")
         self.assertEqual(self.watch("a")[0], "ask")
 
+    def test_the_night_of_the_board(self):
+        self.board.refresh()
+        self.assertIsNone(self.board.night.power)           # only the program itself may turn a computer off
+        self.assertRaises(texts.Refusal, self.board.look_after, {"what": "start"})
+        self.log("a", (90, "user", "делай"), (2, "tool", ("t", "Bash", {"command": "make", "description": "Собрать"})), (1, "result", ("t", {"backgroundTaskId": "b", "backgroundOutputPath": str(self.home / "out")})), (0.5, "agent", "Жду сборку."))
+        self.live("a", "busy")
+        self.board.refresh()
+        self.assertFalse(self.board.is_idle(self.card("a")["session"]))
+        self.board.look_after({"what": "start", "restart": True, "off": True})
+        self.assertEqual([(c["stage"], self.board.data["night"]["off"]) for c in self.board.data["night"]["chats"]], [("works", False)])
+        self.log("a", (0.1, "told", ("b", "completed")), (0.1, "agent", "Собрано."))
+        self.board.refresh()
+        self.assertTrue(self.board.is_idle(self.card("a")["session"]))
+        self.board.night.now.update(count=time.time(), chats={})
+        with unittest.mock.patch.object(self.board.night, "step"):
+            self.assertEqual([n["why"] for n in self.board.state()["troubles"]], ["night"])
+            self.board.told_of.add([self.board.state()["troubles"][0]["id"]], time.time())
+            self.assertNotIn("troubles", self.board.state())
+        self.board.look_after({"what": "stop"})
+        self.assertEqual((self.board.data["night"]["on"], self.board.data["night"]["why"]), (False, "person"))
+        self.assertRaises(ValueError, self.board.look_after, {"what": "sleep"})
+
+    def test_a_hung_chat_is_gone_before_it_goes_on(self):
+        order, live = [], [True, True, False]
+        with unittest.mock.patch.object(self.board, "stop", lambda session: order.append("stop")), unittest.mock.patch.object(self.board, "find", lambda session: (None, None, order.append("look") or live.pop(0), None)), \
+                unittest.mock.patch.object(board.time, "sleep"), unittest.mock.patch.object(self.board.sender, "reply", lambda given: order.append(given["text"]) or {"state": "came"}):
+            self.board.carry_on("abcdefgh-1", True)
+        self.assertEqual(order, ["stop", "look", "look", "look", texts.say("board.night_go")])
+        with unittest.mock.patch.object(self.board.sender, "reply", return_value={"state": "unknown"}):
+            self.assertRaises(texts.Refusal, self.board.carry_on, "abcdefgh-1", False)
+
     def test_codex(self):
         call = (28, "item", {"type": "function_call", "name": "shell", "arguments": '{"command":["bash","-lc","make all"]}', "call_id": "c1"})
         key = self.codex(1, (30, "user", "делай"), call)

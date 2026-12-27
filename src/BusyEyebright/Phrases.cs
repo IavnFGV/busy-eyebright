@@ -33,9 +33,10 @@ internal static class Phrases
             "waits" => Speech.Text("trouble.waits"),
             "git" => Speech.Text("trouble.git"),
             "board" => Speech.Text("trouble.board"),
+            "night" => Speech.Text("trouble.night"),
             _ => Speech.Text("trouble.stopped"),
         };
-        var more = first.Title == "" ? Speech.Text("trouble.board-more") : first.Project + ": " + first.Title;
+        var more = first.Why == "night" ? Speech.Text("trouble.night-more") : first.Title == "" ? Speech.Text("trouble.board-more") : first.Project + ": " + first.Title;
         return (words, troubles.Count > 1 ? more + "\n" + Speech.Text("trouble.others", troubles.Count - 1) : more);
     }
 

@@ -286,7 +286,13 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     /// <summary>One hint for everything that has gone wrong since the last look. Who has the board before the eyes reads it on the cards.</summary>
     private void Warn(IReadOnlyList<Trouble> troubles)
     {
-        if (closing || hint == null || !Settings.TellTroubles || window is { IsActive: true }) return;
+        if (closing || hint == null) return;
+        if (troubles.Any(trouble => trouble.Why == "night")) // The computer is about to be turned off: said in any case, with the button that stops it.
+        {
+            ShowBoard();
+            troubles = [.. troubles.Where(trouble => trouble.Why == "night")];
+        }
+        else if (!Settings.TellTroubles || window is { IsActive: true }) return;
         var (words, more) = Phrases.Warning(troubles);
         Say(words, more);
     }

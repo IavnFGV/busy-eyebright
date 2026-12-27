@@ -1037,8 +1037,11 @@ class Board:
         return next(((c.reply or {}).get("text") or "" for c in list(self.chats.values()) if c.session == session and not c.helper), "")
 
     def is_idle(self, session):
-        """Whether nothing would be broken off if the chat were stopped now."""
-        return True
+        """Whether nothing of the chat goes on: neither a helper nor a command in the background. Stopping it now, or turning the computer off, would break that off."""
+        if any(h["state"] == "works" for c in self.data.get("cards", []) if c.get("session") == session for h in c.get("helpers") or []):
+            return False
+        live, chat, now = self.lives.get(session), next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None), time.time()
+        return not (live and chat and any(not c.get("until") or c["until"] > now for c in helpers.commands(chat.run, live.get("at") or 0)))
 
     def carry_on(self, session, hung):
         """A chat that has stopped halfway goes on. A hung one is stopped first, and only when it is surely gone its log is continued."""
@@ -1761,6 +1764,9 @@ class Board:
         news, stale = self.told_of.news(data["cards"], now) if data["ready"] else [], self.stale(now)
         if stale and f"board|{int(stale)}" not in self.told_of.ids:
             news.insert(0, {"id": f"board|{int(stale)}", "why": "board", "at": stale, "project": "", "title": ""})
+        soon = self.night.told(now)
+        if soon.get("left") is not None and f"night|{int(soon['since'])}|{soon['off_at']}" not in (self.told_of.ids or {}):
+            news.insert(0, {"id": f"night|{int(soon['since'])}|{soon['off_at']}", "why": "night", "at": now, "project": "", "title": ""})
         return {"ready": data["ready"], "waits": waits, **({"troubles": news} if news else {}), **({"read": data["read"]} if "read" in data else {})}
 
     def config(self, name, email, live):

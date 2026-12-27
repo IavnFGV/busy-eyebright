@@ -120,6 +120,8 @@ class Night:
         if key in self.acting:
             return
         found = stage(card)
+        if found == "done" and not self.idle(key):
+            found = "works"         # the chat has said its last word, but what it has begun still goes on
         if chat.get("went") and found in ("stuck", "limit", "failed", "doubt", "gone") and now - chat["went"] < GRACE:
             found = "goes"          # the card still tells about the time before
         if found != chat["stage"]:
@@ -191,7 +193,7 @@ class Night:
             if not self.now:
                 return {"able": bool(self.power)}
             left = max(0, int(self.now["count"] + COUNT - now)) if self.on and "count" in self.now else None
-            return {"able": bool(self.power), "on": self.on, "since": self.now["since"], "over": self.now.get("over"), "why": self.now.get("why"), "off": self.now["off"], "restart": self.now["restart"], "left": left,
+            return {"able": bool(self.power), "on": self.on, "since": self.now["since"], "over": self.now.get("over"), "why": self.now.get("why"), "off": self.now["off"], "restart": self.now["restart"], "left": left, "off_at": int(self.now["count"] + COUNT) if left is not None else None,
                     "chats": [{"session": key, **{k: c.get(k) for k in ("title", "project", "agent", "place", "stage", "at", "next", "note", "report", "left", "error")}, "again": c["tries"] + c["limits"],
                                "broken": not self.on and c["stage"] in BROKEN} for key, c in self.now["chats"].items()]}
 
