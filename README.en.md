@@ -1,12 +1,12 @@
 <p align="center"><img src="docs/images/flower.png" alt="" height="200"></p>
-<h1 align="center">Eyebright</h1>
+<h1 align="center">Busy Eyebright</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
-Starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
+Busy Eyebright starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left for later. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">
-  <img src="docs/images/window-light-en.png" alt="The window of Eyebright: a board with made-up chats" width="792">
+  <img src="docs/images/window-light-en.png" alt="The window of Busy Eyebright: a board with made-up chats" width="792">
 </picture>
 
 ## How to use it
@@ -80,7 +80,7 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. The history stays when old logs are deleted.
 
 ### Limits
-Above the board every limit has its own plate: whose limit it is and two halves, 5 hours and the week. A half is filled as far as there is something left, with the time of the renewal beside. The notches show how much of the time is left: a half that is not filled up to them turns yellow, you spend faster than evenly. While all is well it is grey and does not draw you away from the chats. Red means less than 10% is left. The Limits button folds the plates away, and the tab of the same name shows them in detail. Eyebright asks Claude, Codex and Antigravity themselves: every 5 minutes while somebody works, otherwise every 10. It spends nothing of the limit. All Claude accounts from `~/.claude` and `~/.claude-accounts` on this computer are shown, each with a sign of two letters and the start of its e-mail. You can give one a short name, such as “Studio”, on the Limits tab. When the numbers are older than 15 minutes, the halves are paler, and the time is on the Limits tab and in the tooltip; those older than a day are not shown.
+Above the board every limit has its own plate: whose limit it is and two halves, 5 hours and the week. A half is filled as far as there is something left, with the time of the renewal beside. The notches show how much of the time is left: a half that is not filled up to them turns yellow, you spend faster than evenly. While all is well it is grey and does not draw you away from the chats. Red means less than 10% is left. The Limits button folds the plates away, and the tab of the same name shows them in detail. Eyebright asks Claude, Codex and Antigravity themselves: Claude and Codex every minute while their chats work, Antigravity every 5 minutes, and all of them every 10 when it is quiet. It spends nothing of the limit. All Claude accounts from `~/.claude` and `~/.claude-accounts` on this computer are shown, each with a sign of two letters and the start of its e-mail. You can give one a short name, such as “Studio”, on the Limits tab. When the numbers are older than 15 minutes, the halves are paler, and the time is on the Limits tab and in the tooltip; those older than a day are not shown.
 
 ### Marks
 Eyebright finds questions, limits and errors by itself. Chats add the meaning with the `board` skill: what to decide, what to check by hand, what is put off. The skill comes with the program.
@@ -108,6 +108,8 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 - Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`, and keeps the first two open so as not to start them every time ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. The page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md), [OpenAI](https://developers.openai.com/api/docs/pricing.md) and [Google](https://ai.google.dev/gemini-api/docs/pricing) once a day, and the feedback server of the author when you press "Send".
+- If the window cannot show the board, the "WebView2 page" button opens the [Microsoft page](https://developer.microsoft.com/microsoft-edge/webview2/) with WebView2 in the browser. Nothing goes there without your press.
+- Links on the board and in conversations are opened by you, with a click, and in the browser. Eyebright itself does not go there.
 
 ## Why Eyebright
 

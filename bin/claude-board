@@ -853,7 +853,7 @@ class Board:
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
-        self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, False
+        self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, 0          # filling: how many old logs are read by now
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.looks, self.over = folder / "board-seen.json", {}         # until when the person has seen the chats; chats in the background that are over
         self.lines = folder / "board-order.json"        # working chats from top to bottom
@@ -900,7 +900,11 @@ class Board:
                 known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "claude" and (c.last >= now - KEEP or c.main in held)}
                 for path in place.missing(known - set(claude)):         # the person has deleted the chat
                     del self.chats[path], self.where[path]
-                for path in [*claude, *self.codex(place, now), *self.antigravity(place, now)]:
+                paths = [*claude, *self.codex(place, now), *self.antigravity(place, now)]
+                whole = len(fresh) + len(paths)
+                for path in paths:
+                    if not self.data["ready"]:
+                        self.data = {"ready": False, "read": [len(fresh), whole]}       # the first reading is long: the window shows how far it is
                     chat = self.chats.get(path) or kind_of(path)(path)
                     if chat.agent_name == "antigravity":
                         chat.know(self.told[place.name].get(chat.session))
@@ -969,7 +973,6 @@ class Board:
                                  ("filled antigravity " + place.name, self.old_antigravity)):
                 if self.ledger.meta(done):
                     continue
-                self.filling = True
                 try:
                     for group in groups(place):
                         chats = {file: kind_of(file)(file, counters=True) for file in group}
@@ -977,11 +980,12 @@ class Board:
                             if chat.agent_name == "antigravity":
                                 chat.know(self.told[place.name].get(chat.session))
                             chat.update()
+                            self.filling += 1
                         self.count(chats)
                     self.ledger.meta(done, spending.today())
                 except OSError:
                     pass            # a Linux may stop at any moment, the next start goes on
-                self.filling = False
+        self.filling = 0
 
     def old_claude(self, place):
         groups = {}
@@ -1439,7 +1443,7 @@ class Board:
         # A new question in a chat that waits already is a new id: the eye must notice it.
         waits = [{"id": next((n["id"] for n in c["notes"] if n["col"] == "ask" and n["at"] == c["at"]), c["id"]), "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
                  for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old")]
-        return {"ready": data["ready"], "waits": waits}
+        return {"ready": data["ready"], "waits": waits, **({"read": data["read"]} if "read" in data else {})}
 
     def config(self, name, email, live):
         place = self.places.get(name)

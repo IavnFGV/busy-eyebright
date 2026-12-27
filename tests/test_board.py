@@ -943,6 +943,8 @@ class Case(unittest.TestCase):
 
     def test_waits(self):
         self.assertEqual(self.board.state(), {"ready": False, "waits": []})
+        self.board.data = {"ready": False, "read": [3, 40]}         # how far the first reading is
+        self.assertEqual(self.board.state(), {"ready": False, "waits": [], "read": [3, 40]})
         self.chat("old", (1501, "user", "ok"), (1500, "agent", "Continue?"))
         self.chat("broken", (21, "user", "ok"), (20, "error", "You've hit your 5-hour limit"))
         self.chat("new", (9, "user", "ok"), (8, "agent", "Continue?"))

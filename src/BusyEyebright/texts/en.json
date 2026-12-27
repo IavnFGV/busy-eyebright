@@ -1,7 +1,7 @@
 {
   "about.garden": "Busy Garden",
   "about.licence": "Python inside the program has the PSF licence, Microsoft WebView2 has a licence of Microsoft.",
-  "about.network": "Once a day the program asks GitHub for the list of its versions and reads the public price pages of Anthropic and OpenAI. It sends nothing about you or your chats. It also asks about versions when you open the Update page, and the daily check can be turned off there. It downloads a new version and sends a message to the developer only when you press the button, and you see everything in the message first. The logs of the chats stay on this computer.",
+  "about.network": "Once a day the program asks GitHub for the list of its versions and reads the public price pages of Anthropic, OpenAI and Google. It sends nothing about you or your chats. It also asks about versions when you open the Update page, and the daily check can be turned off there. It downloads a new version and sends a message to the developer only when you press the button, and you see everything in the message first. What is left of the limits the programs claude, codex and agy ask from their own services. If the window cannot show the board, the \"WebView2 page\" button opens a Microsoft page in the browser: developer.microsoft.com/microsoft-edge/webview2. Links on the board and in conversations open in the browser too, and only when you click them: the program itself does not go there. The logs of the chats stay on this computer.",
   "about.purpose": "Shows which agents are working, which have finished and which wait for you.",
   "about.source": "Source code",
   "about.story": "Eyebright is an old name that means what it says: a clear eye. The Russian name, ochanka, comes from an old word for eyes too. The Greek one, euphrasia, is probably related to Euphrosyne, one of the three Graces, and means joy. The program keeps an eye on things for you: which agent is working, which is stuck and which waits for an answer. Its hero is the small eye in the middle of the flower, with a lid above it: when all is quiet, it dozes.",
@@ -20,6 +20,7 @@
   "board.quiet": "Nobody is waiting",
   "board.read": "Got it",
   "board.reading": "Reading the logs of the chats",
+  "board.reading-done": "Logs read: {0} of {1}.",
   "board.reading-more": "Finding out who is waiting for whom. The first time takes up to a couple of minutes.",
   "board.releases": "Open the releases page",
   "board.starting": "Loading the board",
@@ -65,7 +66,7 @@
   "view.light": "Light",
   "view.motion": "Motion",
   "view.theme": "Theme and colors",
-  "work.about": "Busy Eyebright reads the logs of Claude Code and Codex on this computer and changes nothing in them. While it is closed, nobody watches the chats.",
+  "work.about": "Busy Eyebright reads the logs of Claude Code, Codex and Antigravity on this computer and changes nothing in them. While it is closed, nobody watches the chats.",
   "work.title": "Work",
   "work.with-windows": "Start with Windows"
 }

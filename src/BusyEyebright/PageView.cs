@@ -224,7 +224,7 @@ internal sealed partial class PageView : Border
 
     private async Task Make()
     {
-        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")), new() { AdditionalBrowserArguments = Plain ? "--disable-gpu" : "" });
+        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")), new() { AdditionalBrowserArguments = "--disable-renderer-backgrounding" + (Plain ? " --disable-gpu" : "") }); // The page draws its cards unseen, and with the lowest priority a busy computer would not let it.
         var environment = await shared;
         Child = view = new WebView2();
         Paint();
