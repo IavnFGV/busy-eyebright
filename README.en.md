@@ -16,7 +16,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - A double click on the flower near the clock opens the board, a single click opens the menu.
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
-- A card shows the project, the account, what the chat is doing or asking, and how long ago. Click it, and the conversation opens beside the board.
+- A card shows the project, the account, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the conversation opens beside the board.
 - **One chat is one card.** What the chat asks you to check, has postponed or has done is written inside it, and every note has its own "Done" button. The card of a finished chat stays for one more day, and with open notes until you close them.
 - **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
 - **In the "Working" column the cards keep their places.** A new chat comes to the bottom. You can move a card yourself: drag it, or right-click it.
@@ -38,6 +38,7 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - What the agent does is folded into a line, such as "Files read: 2". Click it, or turn on "Show every action".
 - A long conversation opens at its end; "Show earlier" goes back to the beginning.
 - The output of commands and the text of edits are not shown here, they are in the chat itself.
+- **Helpers of the chat** stand above the conversation: subagents of Claude and Codex, and also Codex and Antigravity that a Claude chat has called by a command. You see who does what, for how long and whether it has finished; "Look" opens the conversation of the helper. The card tells how many of them work now.
 - **Links in a conversation open by a click:** addresses in the browser, and pages, pictures, texts and PDFs from the folder of the chat in their own program. Eyebright does not open programs or files on other computers.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 

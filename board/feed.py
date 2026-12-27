@@ -102,6 +102,9 @@ def claude(d, home):
             if name == "AskUserQuestion":
                 yield "ask", asked(given)
                 continue
+            if name == "SubagentHandback":      # the report of a helper: it is the last thing it says
+                yield "say", str(given.get("message") or "").strip()
+                continue
             question = ran(str(given.get("command") or ""))
             if question:
                 yield "ask", question

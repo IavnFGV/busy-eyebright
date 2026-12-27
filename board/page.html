@@ -226,8 +226,16 @@ function card(c){const b=el('button','card'+(beside.cur&&same(c,beside.cur)||out
  if(c.col=='ask'&&c.q?.length){b.append(el('span','say',c.q.at(-1)));if(c.q.length>1)b.append(el('span','note',tr('more_questions',{n:c.q.length-1})))}
  else if(c.note)b.append(el('span',c.col=='stuck'?'say bad':'note',c.note));if(c.trouble)b.append(el('span','say bad',c.trouble));
  for(const k of ['hand','later']){const N=notes(c,k);if(N.length&&!(c.lost&&N.length==1&&N[0].title==c.title)){const s=el('span','nt '+k);s.append(el('b','',NAMED[k]+': '),N[0].title+(N.length>1?' '+tr('and_more',{n:N.length-1}):''));b.append(s)}}
- if(c.since)b.append(el('span','note',tr('another_chat')));
+ if(c.since)b.append(el('span','note',tr('another_chat')));aside(b,c);
  const f=el('span','foot');if(c.fresh&&!(beside.cur&&same(c,beside.cur)&&!document.hidden))f.append(el('span','pill',tr('fresh')));f.append(el('span','',c.col=='ask'&&ago(c.at)!=tr('just_now')?tr('waits',{ago:ago(c.at)}):ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.lost)f.append(el('span','',tr('chat_lost')));else if(c.job)f.append(el('span','',tr('in_background')));else if(c.user!=null&&!c.live&&c.col!='ok'&&!c.unseen)f.append(el('span','',tr('chat_closed')));b.append(f);const l=c.link?c:(c.notes||[]).find(n=>n.link&&n.col==c.col&&undone(n));if(!l)return b;const w=el('div','seen');w.append(b,look(l));return w}
+// What a chat is for, what it does now and who helps it: only what the card has not said yet.
+function aside(b,c){const add=(k,t)=>{const s=el('span','nt later');s.append(el('b','',k+': '),t);b.append(s)};if(c.goal)add(tr('goal'),c.goal);if(c.doing)add(tr('doing'),tr('now_'+c.doing[0],{what:c.doing[1]}));const n=(c.helpers||[]).filter(h=>h.state=='works').length;if(n)b.append(el('span','nt',tr('helpers_now',{n})))}
+const long=(a,b)=>{const m=Math.max(1,Math.round((b-a)/60)),h=Math.floor(m/60);return m<60?tr('minutes',{n:m}):h<48?tr('hours',{n:h})+(h<10&&m%60?' '+tr('minutes',{n:m%60}):''):tr('days',{n:Math.floor(h/24)})};
+const helper=h=>[AGENT[h.agent]||h.agent,h.kind&&h.kind!='general-purpose'?h.kind:''].filter(Boolean).join(' · '),worked=h=>tr('helper_'+h.state,{time:long(h.began,h.state=='works'?D.now:h.last)});
+function team(c,H,go){const N=el('div','notes team'),all=el('details','past'),done=c.helpers.filter(h=>h.state!='works');N.append(el('span','note',tr('helpers_head')));
+ for(const h of c.helpers){const r=el('div','nr '+(h.state=='works'?'':'ok')),w=el('span'),t=el('span','do'),x=el('button','quiet',tr('look'));w.append(el('b','',helper(h)+': '),h.task||'',el('span','note',worked(h)));x.dataset.h=h.id;x.setAttribute('aria-label',tr('look')+': '+(h.task||helper(h)));x.onclick=()=>go(h.id);t.append(x);r.append(w,t);(h.state!='works'&&done.length>3?all:N).append(r)}
+ if(done.length>3){all.open=!!H.querySelector('.team .past')?.open;all.prepend(el('summary','',tr('helpers_done',{n:done.length})));N.append(all)}return N}
+function helped(h,back){const b=el('div','in'),t=el('div','top'),x=el('button','quiet',tr('helper_back')),f=el('div','foot');x.onclick=back;t.append(el('h2','',helper(h)),x);f.append(el('span','state'+(h.state=='works'?' now':''),worked(h)),...[h.model,tr('helper_last',{ago:ago(h.last)})].filter(Boolean).map(v=>el('span','',v)));b.append(t,el('p','',h.task||''),f,el('p','note',tr('helper_note')));return b}
 // Working chats stand in the order the person knows; they are moved by dragging or from the menu.
 let dragged=null;
 async function put_at(c,before){try{const r=await fetch('/api/place?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:key(c),before:before&&key(before)})});if(!r.ok)throw 0;await load()}catch{toast(tr('not_moved'))}}
@@ -297,28 +305,32 @@ function answer(box,R,W,end){
  return api}
 addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault()});addEventListener('drop',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault()});
 function chat(box,win){
- let cur=null,piece=null,asking=false,from=0,left=0;        // from: what the agent said after it is new; left: when the window was hidden
+ let cur=null,aid=null,piece=null,asking=false,from=0,left=0;        // from: what the agent said after it is new; left: when the window was hidden
  const H=el('div','fh'),L=el('div','fl'),F=el('div','fb'),last=el('button','',tr('feed_last')),w=el('label'),i=el('input');
  L.tabIndex=0;L.setAttribute('aria-label',tr('feed_what'));last.hidden=true;i.type='checkbox';i.checked=every;w.append(i,el('span','',tr('feed_every')));F.append(w,last);const R=el('form','re'),W=el('div','outs'),fill=(...n)=>L.replaceChildren(...n,W);R.hidden=true;box.replaceChildren(H,L,R,F);
  const low=()=>L.scrollHeight-L.scrollTop-L.clientHeight<60,end=()=>{L.scrollTop=L.scrollHeight},post=answer(box,R,W,end);post.sent=()=>follow();
- async function piecemeal(how){const r=await fetch('/api/feed?'+new URLSearchParams({lang:LANG,session:cur.session,...how})),d=await r.json();if(!r.ok)throw Error(d.error);return d}
- async function follow(){if(!cur||!talks(cur)||asking||document.hidden)return;const c=cur;asking=true;try{const first=!piece,d=await piecemeal(first?{}:{after:piece.end});if(cur!=c&&!(cur&&same(cur,c)))return;
+ async function piecemeal(how){const r=await fetch('/api/feed?'+new URLSearchParams({lang:LANG,session:cur.session,...aid&&{helper:aid},...how})),d=await r.json();if(!r.ok)throw Error(d.error);return d}
+ async function follow(){if(!cur||!talks(cur)||asking||document.hidden)return;const c=cur,a=aid;asking=true;try{const first=!piece,d=await piecemeal(first?{}:{after:piece.end});if(aid!=a||cur!=c&&!(cur&&same(cur,c)))return;
    if(first||d.start!=piece.end){piece=d;put(d.items,true);if(!d.items.length)fill(el('p','note',tr('feed_empty')));end();line();const n=L.querySelector('.newline'),up=n?n.getBoundingClientRect().top-L.getBoundingClientRect().top-12:0;if(up<0){L.scrollTop+=up;last.hidden=low()}}
-   else{piece.end=d.end;if(d.items.length){const was=low();if(L.children.length==2&&L.firstChild.matches('.note'))fill();put(d.items);if(left&&d.items.some(fresh)){from=left;line()}if(was)end();else last.hidden=false}}left=0;if(first||cur.fresh||d.items.some(fresh))looked()}
-  catch(e){if(!piece&&cur&&same(cur,c))fill(el('p','bad',e instanceof TypeError?tr(LOST):e.message))}finally{asking=false;if(cur&&!same(cur,c))follow()}}
- const fresh=i=>(i.kind=='say'||i.kind=='ask')&&i.at>cur.seen;
+   else{piece.end=d.end;if(d.items.length){const was=low();if(L.children.length==2&&L.firstChild.matches('.note'))fill();put(d.items);if(left&&d.items.some(fresh)){from=left;line()}if(was)end();else last.hidden=false}}left=0;if(!aid&&(first||cur.fresh||d.items.some(fresh)))looked()}
+  catch(e){if(aid==a&&!piece&&cur&&same(cur,c))fill(el('p','bad',e instanceof TypeError?tr(LOST):e.message))}finally{asking=false;if(cur&&(aid!=a||!same(cur,c)))follow()}}
+ const fresh=i=>!aid&&(i.kind=='say'||i.kind=='ask')&&i.at>cur.seen;
  function line(){L.querySelector('.newline')?.remove();[...L.children].find(e=>e.at>from)?.before(el('div','newline',tr('fresh')))}
  async function looked(){const c=cur;if(c.seen==null)return;c.fresh=false;c.seen=Math.max(c.seen,Date.now()/1e3);for(const b of document.querySelectorAll('.card'))if(b.of&&same(b.of,c))b.querySelector('.pill')?.remove();try{await fetch('/api/seen?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:c.session})})}catch{}}
- async function older(b){const c=cur;b.disabled=true;try{let d,n=0;do{d=await piecemeal({before:piece.start});if(!cur||!same(cur,c)||!piece)return;piece.start=d.start;piece.older=d.older}while(!d.items.length&&d.older&&++n<9);
+ async function older(b){const c=cur,a=aid;b.disabled=true;try{let d,n=0;do{d=await piecemeal({before:piece.start});if(!cur||aid!=a||!same(cur,c)||!piece)return;piece.start=d.start;piece.older=d.older}while(!d.items.length&&d.older&&++n<9);
    const from=L.scrollHeight-L.scrollTop;b.remove();L.prepend(...nodes(d.items,null,c));line();button();L.scrollTop=L.scrollHeight-from}catch{b.disabled=false;toast(tr('feed_not_older'))}}
  function button(){if(!piece.older)return;const b=el('button','quiet more-b',tr('feed_older'));b.onclick=()=>older(b);L.prepend(b)}
- function put(items,anew){if(anew)fill();const last=W.previousElementSibling;W.before(...nodes(items,last?.classList.contains('did')?last:null,cur));post.seen(items);if(anew)button()}
+ function put(items,anew){if(anew)fill();const last=W.previousElementSibling;W.before(...nodes(items,last?.classList.contains('did')?last:null,cur));if(!aid)post.seen(items);if(anew)button()}
+ // The conversation of a helper stands in the place of that of its chat; it is only read.
+ const mate=()=>cur?.helpers?.find(h=>h.id==aid),top=()=>{if(aid&&mate())return helped(mate(),up);const b=head(cur,win,H);if(cur.helpers?.length){const t=team(cur,H,turn),n=b.querySelector('.notes,.about');n?n.before(t):b.append(t)}return b};
+ function turn(id){aid=id;piece=null;from=Infinity;left=0;last.hidden=true;H.replaceChildren(top());fill(el('p','note',tr('feed_reading')));if(id){post.clear();H.querySelector('button').focus({preventScroll:true})}else post.show(cur);H.scrollTop=0;follow()}
+ function up(){const was=aid;if(!was)return false;turn(null);const b=[...H.querySelectorAll('button')].find(b=>b.dataset.h==was);if(b?.closest('details'))b.closest('details').open=true;(b||L).focus();return true}
  L.onscroll=()=>{if(low())last.hidden=true};last.onclick=end;i.onchange=()=>{every=i.checked;for(const d of box.querySelectorAll('.did'))d.open=every};
  return {get cur(){return cur},follow,hidden(){left=Date.now()/1e3},tick(){if(piece||cur&&L.querySelector(':scope>.bad'))follow()},
-  show(c){const again=cur&&same(c,cur);cur=c;H.replaceChildren(head(c,win,H));if(again)return post.state(c);piece=null;from=c.seen??Infinity;left=0;last.hidden=true;i.checked=every;fill(...(talks(c)?[el('p','note',tr('feed_reading'))]:[]));post.show(c);follow()},
-  focus(){L.focus({preventScroll:true})},clear(){cur=piece=null;post.clear();H.replaceChildren();fill()},
+  up,show(c){const again=cur&&same(c,cur)&&!aid;aid=null;cur=c;H.replaceChildren(top());if(again)return post.state(c);piece=null;from=c.seen??Infinity;left=0;last.hidden=true;i.checked=every;fill(...(talks(c)?[el('p','note',tr('feed_reading'))]:[]));post.show(c);follow()},
+  focus(){L.focus({preventScroll:true})},clear(){cur=aid=piece=null;post.clear();H.replaceChildren();fill()},
   // After every reading of the board: the state above the feed is new too, but not under the hand of the person.
-  again(){const c=cur&&D.cards.find(c=>same(c,cur));if(!c)return;cur=c;post.state(c);if(H.querySelector('[data-sure]')||H.contains(document.activeElement)||H.querySelector('.ferr')?.hidden===false)return;const top=H.scrollTop;H.replaceChildren(head(c,win,H));H.scrollTop=top}}}
+  again(){const c=cur&&D.cards.find(c=>same(c,cur));if(!c)return;cur=c;if(aid&&!mate())return void up();if(aid){const on=H.contains(document.activeElement);H.replaceChildren(top());if(on)H.querySelector('button').focus({preventScroll:true});return}post.state(c);if(H.querySelector('[data-sure]')||H.contains(document.activeElement)||H.querySelector('.ferr')?.hidden===false)return;const y=H.scrollTop;H.replaceChildren(top());H.scrollTop=y}}}
 const beside=chat($('#feed'));
 function show(c){if(outs().includes(key(c)))return tell('show',key(c));$('#feed').hidden=false;document.body.classList.add('beside');const anew=!beside.cur||!same(beside.cur,c);beside.show(c);mark();if(anew)beside.focus()}
 function hide(){const b=beside.cur&&cardOf(beside.cur);beside.clear();$('#feed').hidden=true;document.body.classList.remove('beside');mark();(b?.checkVisibility()?b:$('#board')).focus({preventScroll:true})}
@@ -346,7 +358,7 @@ function menu(c,x,y){const M=$('#menu'),add=(t,f)=>{const b=el('button','',t);b.
  M.onkeydown=e=>{const L=[...M.children],i=L.indexOf(document.activeElement);if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();L[(i+(e.key=='ArrowDown'?1:L.length-1))%L.length].focus()}else if(e.key=='Escape'||e.key=='Tab'){e.preventDefault();e.stopPropagation();M.hidden=true;cardOf(c)?.focus()}}}
 addEventListener('pointerdown',e=>{if(!$('#menu').contains(e.target))$('#menu').hidden=true},true);addEventListener('blur',()=>$('#menu').hidden=true);
 const feeds=()=>[beside,...cols.map(x=>x.f).filter(Boolean)];
-setInterval(()=>{for(const f of feeds())f.tick()},2000);document.addEventListener('visibilitychange',()=>{for(const f of feeds())document.hidden?f.hidden():f.follow()});addEventListener('focus',mark);addEventListener('keydown',e=>{if(e.key=='Escape'&&beside.cur&&!document.querySelector('dialog[open]'))hide()});
+setInterval(()=>{for(const f of feeds())f.tick()},2000);document.addEventListener('visibilitychange',()=>{for(const f of feeds())document.hidden?f.hidden():f.follow()});addEventListener('focus',mark);addEventListener('keydown',e=>{if(e.key=='Escape'&&beside.cur&&!document.querySelector('dialog[open]'))beside.up()||hide()});
 // Links inside the words of a chat. An address goes to the browser, a file to the service: it knows the folder of the chat and refuses programs.
 const SHOWN=/\.(html?|md|txt|pdf|png|jpe?g|gif|webp|svg)$/i,LINK=/\[([^\]\n]{1,300})\]\(((?:[^()\n]|\([^()\n]*\)){1,500})\)|https?:\/\/[^\s<>"«»`]+|[^\s<>"«»`()[\]]+/g;
 function aim(t){t=t.trim().replace(/^<(.*)>$/,'$1');if(/^https?:\/\//i.test(t))try{return{web:new URL(t).href}}catch{return null}

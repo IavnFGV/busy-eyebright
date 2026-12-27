@@ -148,6 +148,11 @@ internal sealed class BoardDemo : IBoardRun
                 note!["at"] = now - (double)note["ago"]!;
                 note.AsObject().Remove("ago");
             }
+            foreach (var helper in card["helpers"]?.AsArray() ?? [])
+            {
+                var began = now - (double)helper!["ago"]!;
+                (helper["began"], helper["last"]) = (began, began + (double)helper["long"]!);
+            }
             cards.Add(card);
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));

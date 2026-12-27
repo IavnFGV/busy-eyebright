@@ -41,6 +41,7 @@ import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import feed  # noqa: E402
+import helpers  # noqa: E402
 import journal  # noqa: E402
 import sending  # noqa: E402
 import showing  # noqa: E402
@@ -54,7 +55,7 @@ KEEP = 7 * DAY          # older chats are not read
 SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
-FORMAT = 6              # of the cache
+FORMAT = 7              # of the cache
 WALK = 120              # all the folders of Codex are looked through no more often, a Linux answers slowly
 LONGEST = 1_000_000     # bytes of a request to the board
 RENEW = 75              # the exit code of a board whose program has changed
@@ -63,7 +64,7 @@ ASKS = re.compile(r"\b(жду (от )?(вас|тебя|ваш|тво)|жд[её]
                   r"|решение за (вами|тобой)|нужны (два|три|четыре) (ответа|решения))", re.I)
 SKILL_FILE = re.compile(r"skills[^\"\s]{0,60}?[\\/]+([\w-]+)[\\/]+SKILL\.md")
 CODEX_LINE = re.compile(rb'\{"timestamp":"([^"]+)",(?:"ordinal":\d+,)?"type":"(\w+)","payload":\{(?:"type":"(\w+)")?')
-CODEX_TALK = (b'"item":{"type":"UserMessage"', b'"item":{"type":"AgentMessage"')
+CODEX_TALK = (b'"item":{"type":"UserMessage"', b'"item":{"type":"AgentMessage"', b'"item":{"type":"FileChange"')
 NOT_A_REPLY = ("<", "This session is being continued", "Caveat:")
 
 
@@ -130,7 +131,7 @@ def session_of(path):
 
 class Chat:
     """One transcript, read further from where the last reading stopped."""
-    FIELDS = ("offset", "title", "first", "owner", "entry", "home", "folders", "branch", "model", "seg", "skills", "user", "reply", "error", "tool", "last")
+    FIELDS = ("offset", "title", "first", "owner", "entry", "home", "folders", "branch", "model", "seg", "skills", "user", "reply", "error", "tool", "last", "run")
 
     agent_name = "claude"
 
@@ -143,6 +144,7 @@ class Chat:
         self.error = None       # the text of an error that stopped the chat
         self.tool = None        # {name, q}: a call without a result yet
         self.last = 0
+        self.run = helpers.empty()          # what the chat is busy with and whom it has called
         self.seg, self.skills, self.folders = [], {}, {}
         self.spent = {}         # requests read just now: [at, model, input, cache for minutes, for an hour, cache read, output, fast, account]
         for key in self.FIELDS:
@@ -188,12 +190,16 @@ class Chat:
                     pass
 
     def wanted(self, line):
-        # The copies of requests are most of the file and say nothing new.
+        # The copies of requests are most of the file and say nothing new but their time.
+        if not self.counters and line.startswith(b'{"type":"api-request",'):
+            helpers.requested(self.run, line)
         if line.startswith((b'{"type":"api-request', b'{"type":"file-history')):
             return False
         return not self.counters or b'"usage"' in line or b'"session-owner"' in line or b'"ai-title"' in line
 
     def line(self, d):
+        if not self.counters:
+            helpers.heard(self.run, "claude", d)
         kind = d.get("type")
         if kind == "ai-title":
             self.title = d.get("aiTitle") or self.title
@@ -325,6 +331,8 @@ class Codex(Chat):
             self.seen(seconds(head[1].decode()))
             if self.counters:
                 return False
+            if not self.copying:
+                helpers.codex_head(self.run, inner, line, head[1])
             if inner in (b"function_call", b"custom_tool_call"):
                 return b"request_user_input" in line or b"SKILL.md" in line
             return bool(self.tool) and inner in (b"function_call_output", b"custom_tool_call_output")
@@ -348,6 +356,7 @@ class Codex(Chat):
     def line(self, d):
         kind, p, at = d["type"], d["payload"], seconds(d["timestamp"])
         if kind == "session_meta":
+            self.run["began"] = self.run["began"] or at
             return self.meta(p, at)
         if kind == "turn_context":
             self.model = p.get("model") or self.model
@@ -363,6 +372,8 @@ class Codex(Chat):
         if inner == "task_started" and self.copying:
             self.copying = not self.own(p, at)
         self.seen(at)
+        if not self.counters and not self.copying:
+            helpers.heard(self.run, "codex", d)
         if inner == "token_count":
             self.count(p, at)
         elif inner == "item_completed" and p["item"]["type"] == "UserMessage":
@@ -871,6 +882,7 @@ class Board:
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.told = {}          # what Antigravity says about its chats, by the places
         self.popen, self.run = subprocess.Popen, subprocess.run
+        self.helping = helpers.Helpers()
         self.reveal = getattr(os, "startfile", None)
         self.data = {"ready": False}
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
@@ -1084,6 +1096,7 @@ class Board:
         spent = self.ledger.of_chats({c.main for c in self.chats.values()})
         project = lru_cache(None)(self.project)
         config = lru_cache(None)(lambda place, email: self.config(place, email, None))        # the disk is asked once, not for every chat
+        helping = self.helping.look(self.chats, self.where, self.lives)
         for path, chat in self.chats.items():
             if chat.helper or chat.last < now - KEEP and not any(m["col"] != "ok" for m in marks.get(chat.session, [])):
                 continue
@@ -1104,6 +1117,7 @@ class Board:
                     "unseen": codex or not claude and held is None}
             if place:
                 info["reply"] = self.sender.how(place, chat, live if claude else None, held)
+            info.update(self.busy(chat, live, helping.get(key, [])))
             about[key] = info
             day = days.setdefault(info["project"], [])
             day += [s for s in chat.seg if s[1] > now - DAY]
@@ -1116,6 +1130,8 @@ class Board:
             if found:
                 ids = ids[:1] if found[0] in ("ask", "ok") else ids[1:]
             said = max(reply.get("at", 0), chat.last if found and found[0] == "ask" else 0)
+            info["goal"] = helpers.purpose(chat.run, info["title"], (found or (None, {}))[1].get("note"))
+            info["doing"] = helpers.doing(chat.run, info["title"], (found or (None, {}))[1].get("note")) if found and found[0] == "now" else None
             cards.append(self.card(info, found, ids, marks.pop(key, []), said, text, now))
         for key, info, words, text in self.newborn(now, {k for k, own in marks.items() if any(m["col"] != "ok" for m in own)}):
             about[key] = info
@@ -1142,6 +1158,13 @@ class Board:
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+
+    @staticmethod
+    def busy(chat, live, helping):
+        """Who and what works for the chat at this moment: it may be silent all that time."""
+        works = bool(live) if chat.agent_name == "claude" else chat.agent_name == "codex" and chat.turn
+        return {"helpers": helping, "commands": [{k: c[k] for k in ("what", "at", "back")} for c in helpers.commands(chat.run, (live or {}).get("at") or 0)] if works else [],
+                "asked": works and chat.run["asked"] or None}
 
     def in_line(self, cards):
         """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
@@ -1521,8 +1544,15 @@ class Board:
         live = place.live().get(session)
         return place, chat, live, self.config(place.name, self.names.get(chat.owner), live)
 
-    def feed(self, session, before=None, after=None):
-        """A piece of what is said and done in a chat."""
+    def feed(self, session, before=None, after=None, helper=None):
+        """A piece of what is said and done in a chat, or by one of its helpers."""
+        if helper:
+            path = self.helping.found.get(session, {}).get(helper)
+            chat = self.chats.get(path)
+            try:
+                return feed.read(path, chat.agent_name, chat.home, before, after)
+            except (OSError, AttributeError, TypeError):
+                raise texts.Refusal("board.no_helper") from None
         path = next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
         if not path:
             place, live = self.over.get(session) or self.find(session)[::2]         # a chat without a log, or a refusal
@@ -1676,7 +1706,7 @@ def handler(board, port):
                 self.send(200, texts.translate(board.state(), lang))
             elif path == "/api/feed":
                 try:
-                    self.send(200, board.feed(query.get("session", ""), *(int(query[k]) if query.get(k) else None for k in ("before", "after"))))
+                    self.send(200, board.feed(query.get("session", ""), *(int(query[k]) if query.get(k) else None for k in ("before", "after")), query.get("helper")))
                 except ValueError as error:
                     known = isinstance(error, texts.Refusal)
                     self.send(400, {"error": error.say(lang) if known else "wrong request", "code": error.key if known else None})
@@ -1784,7 +1814,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, helpers.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
 
 
 def data_args(folder):
