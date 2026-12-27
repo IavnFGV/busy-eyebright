@@ -27,7 +27,7 @@ public sealed class DiaryTests : IDisposable
         diary.Changed("state", ("theme", "Dark"));
         diary.Changed("state", ("theme", "Dark"));
         diary.Changed("state", ("theme", "Light"));
-        try { throw new IOException(@"C:\Users\somebody\secret.txt"); }
+        try { throw new IOException(@"D:\papers\secret.txt"); }
         catch (IOException error) { diary.Failed("page", error); }
         diary.Ready();
         diary.Exit("person");
