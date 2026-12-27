@@ -233,7 +233,7 @@ internal sealed class BoardDemo : IBoardRun
             var been = chats.GroupBy(card => ((string)card!["agent"]!, Mail(card["account"]))).ToArray();
             return (JsonNode)new JsonObject
             {
-                ["key"] = folders.Key, ["name"] = folders.Key, ["at"] = chats.Length > 0 ? now - (double)chats[0]!["ago"]! : 0, ["works"] = chats.Any(card => (string)card!["col"]! == "now"),
+                ["key"] = folders.Key, ["name"] = folders.Key, ["hidden"] = false, ["at"] = chats.Length > 0 ? now - (double)chats[0]!["ago"]! : 0, ["works"] = chats.Any(card => (string)card!["col"]! == "now"),
                 ["folders"] = new JsonArray([.. folders.Select(folder => (JsonNode)new JsonObject
                 {
                     ["place"] = "Windows", ["folder"] = (string)folder!["folder"]!, ["gone"] = false, ["drop"] = (bool)folder["linked"]!,
