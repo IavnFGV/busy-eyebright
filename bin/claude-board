@@ -79,10 +79,16 @@ def text_of(message):
     return "\n".join(x.get("text", "") for x in content or [] if isinstance(x, dict) and x.get("type") == "text").strip()
 
 
+# Bold, italic and struck out words, but not the stars of masks and paths: *.py, src/**. The page does the same in board/markdown.js.
+MARKED = re.compile(r"(?<![\w*~/\\.])(\*\*\*|\*\*|~~|\*(?![.*]))(?=[^\s,;)*/\\])((?:(?!\1|\n\n).){1,1500}?)(?<=[^\s/\\])\1(?![*/\\]|\.\w|(?<=[^*]\*)\w)", re.S)
+
+
 def plain(text):
     text = re.sub(r"```.*?(```|$)", "\n", text, flags=re.S)
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    return re.sub(r"[*`]|^\s*(#{1,6}|>)\s+", "", text, flags=re.M)
+    text = re.sub(r"!?\[([^\]]{0,300})\]\([^)]{0,500}\)", r"\1", text)
+    for _ in range(2):      # one inside another
+        text = MARKED.sub(r"\2", text)
+    return re.sub(r"`|^\s*(#{1,6}|>|\*(?=\s+[^\s*]))\s+", "", text, flags=re.M)
 
 
 def questions(text):
@@ -105,7 +111,8 @@ def questions(text):
 
 
 def short(text, size=160):
-    text = " ".join(plain(text).split())
+    text = plain(text)
+    text = " ".join((re.sub(r"^\s*\|.*$", "", text, flags=re.M).strip() or text).split())       # a table is not for one line
     return text if len(text) <= size else text[:size - 1].rstrip() + "…"
 
 
@@ -1728,6 +1735,8 @@ def handler(board, port):
                 self.send(200, page(), "text/html; charset=utf-8")
             elif path == "/Onest.ttf":
                 self.send(200, (KIT / "board" / "Onest.ttf").read_bytes(), "font/ttf")
+            elif path == "/markdown.js":
+                self.send(200, (KIT / "board" / "markdown.js").read_bytes(), "text/javascript; charset=utf-8")
             else:
                 self.send(404, {"error": "not found"})
 

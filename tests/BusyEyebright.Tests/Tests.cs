@@ -198,6 +198,7 @@ public sealed class Tests
         var page = await client.GetStringAsync(await demo.Address);
         Assert.Contains("const TEXTS={\"ru\"", page);
         Assert.DoesNotContain("%TEXTS%", page);
+        Assert.Contains("function words(", await client.GetStringAsync(new Uri((await demo.Address)!, "/markdown.js")));
     }
 
     /// <summary>Every window, the menu and the hint in both languages and themes, and then the life of the same windows.</summary>

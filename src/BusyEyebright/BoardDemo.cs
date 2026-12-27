@@ -91,6 +91,7 @@ internal sealed class BoardDemo : IBoardRun
         {
             "/" => ("text/html; charset=utf-8", Page() ?? Encoding.UTF8.GetBytes(Stub)),
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
+            "/markdown.js" => ("text/javascript; charset=utf-8", File("markdown.js")),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),
             "/api/feed" => (json, Bytes(Feed(address))),
