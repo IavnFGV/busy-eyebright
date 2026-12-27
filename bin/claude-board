@@ -593,6 +593,25 @@ def stay_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(1)       # ES_SYSTEM_REQUIRED, the screen may go dark
 
 
+KNOWN = {}      # what was read from small files that the board needs at every look, with their stamps
+
+
+def once(file, read, *beside):
+    """What read(file) gives; the disk is read again only when the file, or one of those beside it, has changed. A failure is not remembered.
+    What it gives is shared: nobody changes it."""
+    now, key = [starting.stamp(f) for f in (file, *beside)], (str(file), read.__name__)
+    if key not in KNOWN or KNOWN[key][0] != now or now[0] is None:
+        KNOWN.pop(key, None)
+        KNOWN[key] = now, read(file)
+    return KNOWN[key][1]
+
+
+def account_of(file):
+    """Who is signed in, by the settings of an account: hundreds of kilobytes, and Claude keeps everything else there too."""
+    owner = json.loads(file.read_text(encoding="utf-8")).get("oauthAccount") or {}
+    return {key: owner.get(key) for key in ("accountUuid", "emailAddress")}
+
+
 class Place:
     """One home folder with chats: this computer, or a Linux inside Windows."""
 
@@ -615,19 +634,20 @@ class Place:
     def owner(self, file):
         """The e-mail of the account by its settings."""
         try:
-            email = json.loads(file.read_text(encoding="utf-8"))["oauthAccount"]["emailAddress"]
+            email = once(file, account_of)["emailAddress"]
             return email if isinstance(email, str) and email.strip() else None
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
     def accounts(self):
         found = {}
         for file, _ in self.settings():
             try:
-                owner = json.loads(file.read_text(encoding="utf-8")).get("oauthAccount") or {}
-                found[owner["accountUuid"]] = owner["emailAddress"]
-            except (OSError, ValueError, KeyError):
+                owner = once(file, account_of)
+            except (OSError, ValueError, TypeError, AttributeError):
                 continue
+            if owner["accountUuid"] and owner["emailAddress"]:
+                found[owner["accountUuid"]] = owner["emailAddress"]
         return found
 
     def config(self, folder):
@@ -778,8 +798,10 @@ class Place:
     def antigravity(self):
         """What Antigravity knows about its chats, by their numbers. Columns it does not have are left out: nobody has promised them."""
         file = self.home / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
-        if not file.is_file():
-            return {}
+        return once(file, self.antigravity_chats, file.with_name(file.name + "-wal")) if file.is_file() else {}
+
+    @staticmethod
+    def antigravity_chats(file):
         path, found = file.as_posix(), {}
         try:
             db = sqlite3.connect(f"file://{'' if path.startswith('/') else '/'}{urllib.parse.quote(path)}?mode=ro", uri=True, timeout=1)
@@ -914,7 +936,7 @@ class Board:
                 self.names.update(place.accounts())
                 self.lives.update(place.live())
                 source = self.marks if index == 0 else mark.store(place.home)
-                for key, item in mark.read(source).items():
+                for key, item in once(source, mark.read).items():
                     self.items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
                     self.sources[key] = source
                 held |= {i["session"] for i in self.items.values() if i.get("session") and i["col"] != "ok"}

@@ -116,19 +116,23 @@ internal sealed partial class PageView : Border
         Place();
         Watch();
         Follow();
-        if (core == null) return;
+        if (core is not { } page) return;
         try
         {
             if (on)
             {
-                core.Resume();
-                await core.ExecuteScriptAsync("typeof load=='function'&&void load()"); // It tells when the new cards are there.
+                page.Resume();
+                if (core != page || !awake) return; // Resume lets other events in: the window may have closed, or the browser has gone.
+                await page.ExecuteScriptAsync("typeof load=='function'&&void load()"); // It tells when the new cards are there.
                 return;
             }
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-            if (!awake && core is { } still) await still.TrySuspendAsync(); // The window may have been closed meanwhile.
+            if (!awake && core == page) await page.TrySuspendAsync(); // The window may have been closed meanwhile.
         }
-        catch (Exception error) when (error is COMException or InvalidOperationException) { }
+        catch (Exception error) when (error is COMException or InvalidOperationException)
+        {
+            Did?.Invoke("page_wake", error.GetType().Name, 0);
+        }
     }
 
     internal void Stop()

@@ -711,6 +711,31 @@ class Case(unittest.TestCase):
             self.assertIn("old", self.cards())
             self.assertEqual(read.call_count, first + 3)
 
+    def test_small_files_are_read_again_only_after_a_change(self):
+        settings, real, read = self.home / ".claude.json", Path.read_text, []
+
+        def counted(path, *args, **options):
+            read.append(path.name)
+            return real(path, *args, **options)
+
+        def sign_in(email):
+            settings.write_text(json.dumps({"oauthAccount": {"accountUuid": "u-" + email, "emailAddress": email}, "rest": "x" * 1000}), encoding="utf-8")
+        sign_in("anna@example.com")
+        mark.write(self.home / "board.jsonl", {"id": "m1", "col": "later", "title": "Полить", "at": self.now, "project": "garden"})
+        self.board.refresh()
+        with unittest.mock.patch.object(Path, "read_text", counted):
+            for _ in range(3):
+                self.board.refresh()
+            self.assertEqual([n for n in read if n in (".claude.json", "board.jsonl")], [])
+            sign_in("another@example.com")
+            self.board.refresh()
+        self.assertEqual(read.count(".claude.json"), 1)
+        self.assertIn("another@example.com", self.board.names.values())
+        mark.write(self.home / "board.jsonl", {"id": "m2", "col": "later", "title": "Подвязать", "at": self.now, "project": "garden"})
+        self.assertIn("Подвязать", self.cards())
+        settings.unlink()
+        self.assertIsNone(next(iter(self.board.places.values())).owner(settings))
+
     def test_an_old_log_is_counted_once(self):
         self.chat("old", (8 * 1440, "user", "делай"))
         self.spend("old.jsonl", (8 * 1440, "r1", "claude-opus-5-6", 1_000_000, 0, 0, 0))
