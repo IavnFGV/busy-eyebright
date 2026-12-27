@@ -57,7 +57,7 @@ internal static class Pictures
             await Paged("board");
             await board.Page.Run("document.querySelector('#new').click()");
             for (var i = 0; i < 100 && await board.Page.Run("document.querySelector('#tp').options.length>1&&!!places") != "true"; i++) await Task.Delay(100);
-            await board.Page.Run($"document.querySelector('#tp').selectedIndex=1;chosen();document.querySelector('#tq').value='{(Speech.Russian ? "Добавь в список покупок отделы магазина" : "Group the shopping list by the sections of the shop")}'");
+            await board.Page.Run($"document.querySelector('#tp').selectedIndex=1;dirs();chosen();document.querySelector('#tq').value='{(Speech.Russian ? "Добавь в список покупок отделы магазина" : "Group the shopping list by the sections of the shop")}'");
             if (await board.Page.Run("document.querySelector('#go').disabled||!document.querySelector('#ta [aria-pressed=true]')") != "false") throw new InvalidOperationException("The window of a new task has nothing to choose from.");
             await Paged("board-task");
             await board.Page.Run("document.querySelector('#tq').value='';document.querySelector('#task').close()");

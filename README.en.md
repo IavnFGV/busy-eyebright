@@ -21,7 +21,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - **What is done and read is folded** into the line "More done: 40" under the "Done" column; click it to unfold. What you have not read stays in sight.
 - **Outdated notes close by themselves:** "Update Iris to 0.9.0" replaces the same note about 0.8.0, and a request to update Eyebright itself goes away once that version is installed. Everything else is closed only by you.
 - **The "New" sign** stays on a card until you have read the last words of the agent. Open the conversation, and the sign goes out, while a line shows where to read from. The sign does not move the cards.
-- **Eyebright itself notices that something is wrong with a chat:** the model has not answered for a long time, a command runs unusually long, a helper has gone silent, the chat has long been waiting for you, or it has finished and left its changes out of git. The reason and the time stand on the card, and one message appears near the clock; it can be turned off in the settings. Eyebright does not stop the chats.
+- **Eyebright itself notices that something is wrong with a chat:** the model has not answered for a long time, a command runs unusually long, a helper has gone silent, the chat has long been waiting for you, or it has finished and left its changes out of git. The reason and the time stand on the card, and one message appears near the clock; it can be turned off in the settings. It does not stop the chats, unless you have turned on the [night watch](#night-watch). [By which rules](docs/watching.md) (in Russian).
 - **In the "Working" column the cards keep their places.** A new chat comes to the bottom. You can move a card yourself: drag it, or right-click it.
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
@@ -83,6 +83,14 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 - **A project has moved or lies in several folders:** in the same window "Change the path" tells the new place, and "Add a folder" one more working folder, outside `projects` too. The chats and the spending of the old folder stay in the project. Eyebright moves and deletes nothing on the disk.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
 - Codex and Antigravity chats open in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card. In a new folder the program first asks whether to trust it.
+
+### Night watch
+The button "Night watch" above the board is there while somebody works. Eyebright writes down how each chat ends, and in the morning "Summary of the night" stands in its place: who is done and with what report, who waits for an answer, who has stopped.
+
+- **Chats that have stopped can be continued.** After a hang or a break at most twice a chat, after a limit when it renews. A chat with a command or a helper still running and a chat in a terminal window of yours are left alone.
+- **The computer can be turned off when everything is done.** 5 minutes before that the board opens with the button "Keep it on". With a question, an error, a doubt or an unfinished command in the background the computer stays on. Programs with unsaved work are not closed by force.
+- Eyebright never answers the questions of chats for you. Chats begun later are watched too.
+- The window may be closed, but do not exit Eyebright itself: the watch would break off. Then the chats that are not done have the button "Continue" in the summary.
 
 ### Spending
 The Spending tab shows what the same requests would cost at API prices: a chart, projects, agents, accounts, the most expensive chats. It is not a bill: with a subscription it shows where the limit goes. The history stays when old logs are deleted.

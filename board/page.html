@@ -261,7 +261,7 @@ function planned(c){const b=el('div','card'),h=el('span','top'),busy=running.has
 async function call(path,body){const r=await fetch('/api/'+path+'?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Object.assign(Error(d.error),{code:d.code,told:true});return d}
 const why=e=>e.told?e.message:tr(LOST);
 // The night: whom the board looks after, how each of them goes, and what has come of it in the morning.
-function nightly(){const N=D.night||{},busy=D.cards.filter(c=>c.works).length,on=N.on,b=$('#nb');b.hidden=!on&&!busy&&!N.over;b.textContent=on?tr('night_on',{n:N.chats.length}):N.over&&D.now-N.over<86400?tr('night_summary'):tr('night');
+function nightly(){const N=D.night||{},busy=D.cards.filter(c=>c.works).length,on=N.on,b=$('#nb'),fresh=N.over&&D.now-N.over<86400;b.hidden=!on&&!busy&&!fresh;b.textContent=on?tr('night_on',{n:N.chats.length}):fresh?tr('night_summary'):tr('night');
  const soon=N.left!=null;$('#ncount').hidden=!soon;if(soon)$('#ncount').firstChild.textContent=tr('night_soon',{n:Math.max(1,Math.ceil(N.left/60))});if($('#night').open)night()}
 function night(){const N=D.night||{},on=N.on,busy=D.cards.filter(c=>c.works).length;$('#nh').textContent=tr(on||!N.over?'night':'night_summary');
  $('#nnote').textContent=on?tr(N.off?'night_goes_off':'night_goes'):N.over?tr('night_from',{from:clock(N.since,'today_at','day_at'),to:clock(N.over,'today_at','day_at')})+' '+({done:tr('night_over_done'),off:tr('night_over_off'),person:tr('night_over_person'),closed:tr('night_over_closed'),long:tr('night_over_long')}[N.why]||''):tr('night_note',{n:busy});
