@@ -219,7 +219,12 @@ internal sealed class BoardWindow : Window
             { Stage: BoardStage.Works, Reading: true } => (Speech.Text("board.reading"), Speech.Text("board.reading-more")),
             _ => (Speech.Text("board.starting"), Speech.Text("board.starting-more")),
         };
-        (title.Text, about.Text, detail.Text) = (say, more, now.Stage == BoardStage.NotMoved ? app.Problem : "");
+        (title.Text, about.Text, detail.Text) = (say, more, now switch
+        {
+            { Stage: BoardStage.NotMoved } => app.Problem,
+            { Stage: BoardStage.Works, Reading: true, Read: var (done, all) } => Speech.Text("board.reading-done", done, all),
+            _ => "",
+        });
         detail.Visibility = detail.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         Offer(pressed ?? now.Stage);
         (main.IsEnabled, other.IsEnabled) = (!waits, !waits);

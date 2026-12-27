@@ -6,7 +6,8 @@ using System.Text.Json;
 namespace BusyEyebright;
 
 /// <param name="Reading">The board answers, but has not read the logs of the chats yet.</param>
-internal sealed record BoardState(BoardStage Stage, Uri? Address = null, bool Reading = true, IReadOnlyList<string>? Waiting = null)
+/// <param name="Read">How many logs are read by now, and of how many.</param>
+internal sealed record BoardState(BoardStage Stage, Uri? Address = null, bool Reading = true, IReadOnlyList<string>? Waiting = null, (int Done, int All)? Read = null)
 {
     /// <summary>Ids of the chats that wait for the user, the longest first.</summary>
     internal IReadOnlyList<string> Waits => Waiting ?? [];
@@ -92,7 +93,7 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
             if (await Ask(address) is { } said)
             {
                 silences = 0;
-                Tell(new(BoardStage.Works, address, !said.Ready, said.Ready ? said.Waits : state.Waits));
+                Tell(new(BoardStage.Works, address, !said.Ready, said.Ready ? said.Waits : state.Waits, said.Read));
             }
             else if (!run.Ended.IsCompleted && ++silences >= SilencesToEnd) return; // It hangs.
             // The user looks at the window until the logs are read, so the answer must not come late.
@@ -102,7 +103,7 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
         }
     }
 
-    private async Task<(bool Ready, string[] Waits)?> Ask(Uri address)
+    private async Task<(bool Ready, string[] Waits, (int, int)? Read)?> Ask(Uri address)
     {
         var began = Environment.TickCount64;
         try
@@ -119,15 +120,16 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
     }
 
     /// <summary>Null when it is not an answer of a board.</summary>
-    internal static (bool Ready, string[] Waits)? Read(string text)
+    internal static (bool Ready, string[] Waits, (int, int)? Read)? Read(string text)
     {
         try
         {
             using var said = JsonDocument.Parse(text);
             var root = said.RootElement;
-            return (root.GetProperty("ready").GetBoolean(), [.. root.GetProperty("waits").EnumerateArray().Select(chat => chat.GetProperty("id").GetString()!).Where(id => id != null).Distinct()]);
+            return (root.GetProperty("ready").GetBoolean(), [.. root.GetProperty("waits").EnumerateArray().Select(chat => chat.GetProperty("id").GetString()!).Where(id => id != null).Distinct()],
+                root.TryGetProperty("read", out var read) ? (read[0].GetInt32(), read[1].GetInt32()) : null);
         }
-        catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException) { return null; }
+        catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or FormatException) { return null; }
     }
 
     private void Tell(BoardState now)

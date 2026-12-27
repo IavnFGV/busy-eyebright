@@ -56,6 +56,13 @@ public sealed class BoardTests : IDisposable
         Assert.Fail("Has not come: " + what);
     }
 
+    [Fact]
+    public void FirstReadingTellsHowFarItIs()
+    {
+        Assert.Equal((3, 40), Board.Read("""{"ready": false, "waits": [], "read": [3, 40]}""")?.Read);
+        Assert.Null(Board.Read("""{"ready": true, "waits": []}""")!.Value.Read);
+    }
+
     private static bool Alive(int id)
     {
         try { return !Process.GetProcessById(id).HasExited; }
