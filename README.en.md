@@ -23,6 +23,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
 - Reply [right from the board](#inside-a-chat) or in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
+- **The buttons above a conversation keep their places** whatever the chat is doing. What is not possible now is dimmed, and its tip says why.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
 
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
