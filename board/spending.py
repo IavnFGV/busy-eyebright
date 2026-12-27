@@ -297,15 +297,19 @@ class Ledger:
                     f"SELECT session,SUM(dollars),SUM(input+write+hour+read+output) FROM spent WHERE session IN ({','.join('?' * len(new))}) GROUP BY session", new))
             return {s: self.sums[s] for s in sessions if self.sums[s]}
 
-    def report(self, days, by="project", account=None, project=None, label=lambda folder: folder, now=None, agent=None):
-        """Everything the page shows for a period. days: 1 is the last 24 hours, 0 is all the time."""
+    def report(self, days, by="project", account=None, project=None, label=lambda folder: folder, now=None, agent=None, same=None):
+        """Everything the page shows for a period. days: 1 is the last 24 hours, 0 is all the time; same: second names of projects."""
         now = now or time.time()
         midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
         with self.lock:
             first = self.db.execute("SELECT MIN(at) FROM spent").fetchone()[0] or now
             since = now - 86400 if days == 1 else (midnight - timedelta(days=days - 1)).timestamp() if days else first
             unit = "hour" if days == 1 else "day" if now - max(since, first if not days else 0) < 125 * 86400 else "month"
-            columns = {"project": "COALESCE(chat.project,'')", "account": "COALESCE(account.email,'')", "model": "spent.model", "agent": "COALESCE(source.agent,'claude')"}
+            quoted = lambda name: "'" + name.replace("'", "''") + "'"
+            named = "COALESCE(chat.project,'')"
+            if same:
+                named = f"CASE {named} {' '.join(f'WHEN {quoted(a)} THEN {quoted(b)}' for a, b in same.items())} ELSE {named} END"
+            columns = {"project": named, "account": "COALESCE(account.email,'')", "model": "spent.model", "agent": "COALESCE(source.agent,'claude')"}
             tables = " FROM spent LEFT JOIN chat USING(session) LEFT JOIN source USING(session) LEFT JOIN account ON account.id=spent.account"
             source = tables + " WHERE at>=? AND at<?"
             chosen = []
@@ -326,7 +330,7 @@ class Ledger:
             for part, column in columns.items():
                 result[part] = [[key, name[part](key), d or 0, t] for key, d, t in ask(f"{column},SUM(dollars),{tokens}", f" GROUP BY {column} ORDER BY 2 DESC,3 DESC")]
             result["chat"] = [[s, title or say("board.untitled"), d or 0, t, label(folder or "")] for s, title, folder, d, t in
-                              ask(f"spent.session,chat.title,chat.project,SUM(dollars),{tokens}", " GROUP BY spent.session ORDER BY 4 DESC LIMIT 15")]
+                              ask(f"spent.session,chat.title,{named},SUM(dollars),{tokens}", " GROUP BY spent.session ORDER BY 4 DESC LIMIT 15")]
             result["unpriced"] = [m for m, in ask("DISTINCT spent.model", " AND dollars IS NULL")]
             # The colour belongs to the name: its place among all the time, whatever is chosen now.
             order = [k for k, in self.db.execute(f"SELECT {columns[by]}{tables} GROUP BY 1 ORDER BY SUM(dollars) DESC")]
@@ -347,6 +351,6 @@ class Ledger:
             result["points"], result["series"] = points, [series[c] for c in sorted(series)]
             result["accounts"] = [[e, name["account"](e)] for e, in self.db.execute("SELECT DISTINCT COALESCE(account.email,'') FROM spent LEFT JOIN account ON account.id=spent.account ORDER BY 1")]
             result["agents"] = [[a, a.capitalize()] for a, in self.db.execute(f"SELECT DISTINCT {columns['agent']}{tables} ORDER BY 1")]
-            result["projects"] = sorted(([p, label(p)] for p, in self.db.execute("SELECT DISTINCT COALESCE(chat.project,'') FROM spent LEFT JOIN chat USING(session)")), key=lambda x: x[1].lower())
+            result["projects"] = sorted(([p, label(p)] for p, in self.db.execute(f"SELECT DISTINCT {named} FROM spent LEFT JOIN chat USING(session)")), key=lambda x: x[1].lower())
             result["prices"] = self.prices.table([m for m, in self.db.execute("SELECT DISTINCT model FROM spent ORDER BY model")])
             return result

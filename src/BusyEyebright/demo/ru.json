@@ -1,5 +1,6 @@
 {
   "projects": ["Погода", "Рецепты", "Маршруты", "Библиотека", "Огород"],
+  "planned": [{ "project": "Огород", "agent": "claude", "account": "anna", "text": "Напомнить о поливе за день до жары" }],
   "cards": [
     { "id": "demo-1", "col": "ask", "project": "Погода", "title": "Прогноз на неделю", "q": ["Какой город показать первым?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84, "fresh": true },
     { "id": "demo-2", "col": "ask", "project": "Маршруты", "title": "Карта для велосипеда", "q": ["Карта светлая или тёмная?", "Показывать подъёмы?"], "link": "C:\\demo\\map\\bike.html", "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },

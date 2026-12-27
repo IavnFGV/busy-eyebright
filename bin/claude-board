@@ -40,8 +40,11 @@ sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
 import asking  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
+import planning  # noqa: E402
 import feed  # noqa: E402
 import journal  # noqa: E402
+import keeping  # noqa: E402
+import linking  # noqa: E402
 import sending  # noqa: E402
 import showing  # noqa: E402
 import spending  # noqa: E402
@@ -905,6 +908,8 @@ class Board:
         self.data = {"ready": False}
         self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
+        self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
+        self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, 0          # filling: how many old logs are read by now
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
@@ -1008,18 +1013,18 @@ class Board:
             del self.chats[path], self.where[path]
         return found
 
-    def count(self, chats):
+    def count(self, chats, place=None):
         """Put the requests that were just read into the database."""
         mains = {c.session: c for c in chats.values() if c.main == c.session and (c.agent_name != "claude" or not c.helper)}
         above = {c.session: c.main for c in chats.values() if c.agent_name != "claude" and c.main != c.session}
         rows, known = [], []
-        for chat in chats.values():
+        for path, chat in chats.items():
             session = chat.main
             for _ in range(9):          # a helper of a helper belongs to the chat of the person
                 session = above.get(session, session)
             main = mains.get(session)
             if main is chat:
-                known.append((session, chat.place(), self.codex_names.get(session) or chat.title or chat.first, chat.agent_name))
+                known.append((session, self.links.counted(place or self.where.get(path), chat.home, chat.place()), self.codex_names.get(session) or chat.title or chat.first, chat.agent_name))
             for name, row in chat.spent.items():
                 rows.append((name, session, chat.helper, [*row[:-1], row[-1] or (main or chat).owner]))
             chat.spent = {}
@@ -1045,7 +1050,7 @@ class Board:
                                 chat.know(self.told[place.name].get(chat.session))
                             chat.update()
                             self.filling += 1
-                        self.count(chats)
+                        self.count(chats, place.name)
                     self.ledger.meta(done, spending.today())
                 except OSError:
                     pass            # a Linux may stop at any moment, the next start goes on
@@ -1094,7 +1099,7 @@ class Board:
         days, by = int(query.get("days", 7)), query.get("by", "project")
         if not 0 <= days <= 3660 or by not in ("project", "account", "model", "agent"):
             raise ValueError("wrong request")
-        return {**self.ledger.report(days, by, query.get("account"), query.get("project"), self.project, agent=query.get("agent")), "filling": self.filling}
+        return {**self.ledger.report(days, by, query.get("account"), query.get("project"), self.project, agent=query.get("agent"), same=self.links.names), "filling": self.filling}
 
     def keep(self):
         if time.time() - self.saved < SAVE:
@@ -1138,7 +1143,7 @@ class Board:
             if (chat.entry or "").startswith("sdk") and not live or not chat.last:
                 continue        # started by a program, not by a person
             email = self.names.get(chat.owner)
-            info = {"session": key, "agent": chat.agent_name, "project": project(chat.place()), "account": email and email.split("@")[0], "email": email,
+            info = {"session": key, "agent": chat.agent_name, "project": project(self.links.whose(self.where[path], chat.home, chat.place())), "account": email and email.split("@")[0], "email": email,
                     "title": self.codex_names.get(key) or chat.title or (live or {}).get("name") or chat.first or texts.say("board.untitled"), "model": chat.model, "place": self.where[path], "cwd": chat.home,
                     "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
                     "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": (self.config(self.where[path], email, live) if live else config(self.where[path], email)) if claude else None,
@@ -1182,7 +1187,7 @@ class Board:
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "planned": self.planned(), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def in_line(self, cards):
         """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
@@ -1211,7 +1216,10 @@ class Board:
                 self.data = {**self.data, "cards": self.in_line(cards)}
 
     def project_of(self, item):
-        return self.project(item["project"]) if item.get("project") is not None else item.get("shown") or texts.say("board.shared")
+        if item.get("project") is None:
+            return item.get("shown") or texts.say("board.shared")
+        here = item.get("cwd") if mark.folder(item.get("cwd")) == item["project"] else None        # the chat may have named another project itself
+        return self.project(self.links.whose(item.get("place"), here, item["project"]))
 
     def card(self, info, found, ids, marks, said, text, now):
         """The one card of a chat, with all its marks inside; None when there is nothing to show.
@@ -1281,7 +1289,7 @@ class Board:
             folder = begun["account"] if begun else live["folder"]
             email = begun["email"] if begun else next((place.owner(s) for s, f in place.settings() if f == folder), None)
             cwd, at, text = (begun or live)["cwd"], (begun or live)["at"], (begun or {}).get("text")
-            info = {"session": key, "agent": "claude", "project": self.project(mark.folder(cwd)), "account": email and email.split("@")[0], "email": email,
+            info = {"session": key, "agent": "claude", "project": self.project(self.links.whose(name, cwd, mark.folder(cwd))), "account": email and email.split("@")[0], "email": email,
                     "title": text and short(text, 70) or (live or {}).get("name") or texts.say("board.new_chat"), "model": None, "place": name, "cwd": cwd, "branch": None, "skills": [], "live": True,
                     "user": at, "spent": None, "job": (live or begun)["job"], "app": "cli", "config": place.config(folder)}
             if live:
@@ -1312,7 +1320,7 @@ class Board:
                     continue
                 over[key] = place, live
                 email = next((place.owner(s) for s, f in place.settings() if f == live["folder"]), None)
-                info = {"session": key, "agent": "claude", "project": self.project(mark.folder(live["cwd"])), "account": email and email.split("@")[0], "email": email,
+                info = {"session": key, "agent": "claude", "project": self.project(self.links.whose(place.name, live["cwd"], mark.folder(live["cwd"]))), "account": email and email.split("@")[0], "email": email,
                         "title": live["name"] or short(told["task"], 70) or texts.say("board.untitled"), "model": None, "place": place.name, "cwd": live["cwd"], "branch": None, "skills": [],
                         "live": False, "user": live["at"], "spent": None, "job": None, "app": "cli", "config": place.config(live["folder"]), "bare": True,
                         "reply": {"how": "no", "why": texts.say("board.no_log")}}
@@ -1331,7 +1339,10 @@ class Board:
         for place in list(self.places.values()):
             seen, accounts = {}, {}
             for path, chat in list(self.chats.items()):
-                folder = starting.root(chat.home) if self.where.get(path) == place.name and not chat.helper else None
+                if self.where.get(path) != place.name or chat.helper:
+                    continue
+                link = self.links.find(place.name, chat.home)[1]
+                folder = link["folder"] if link else starting.root(chat.home)
                 if folder:
                     seen[folder] = max(seen.get(folder, 0), chat.last)
             for file, config in place.settings():
@@ -1340,14 +1351,54 @@ class Board:
                     accounts[email] = config
                 for folder in filter(None, map(starting.root, starting.trusted(file))):
                     seen.setdefault(folder, 0)
-            projects, same = [], set()
+            for folder in [link["folder"] for links in self.links.all.values() for link in links if link["place"] == place.name]:
+                seen.setdefault(folder, 0)
+            planned = {task["folder"] for task in self.plans.all if task["place"] == place.name}       # they came from here, and stay when the chats of the project are old
+            for folder in planned:
+                seen.setdefault(folder, 0)
+            projects, gone, same = [], [], set()
             for folder in sorted(seen, key=lambda f: (-seen[f], f.lower())):
                 key, real = folder if place.proc else os.path.normcase(folder), place.real(folder)
-                if key not in same and os.path.isdir(real):
-                    same.add(key)
-                    projects.append({"folder": folder, "project": self.project(mark.folder(folder)), "git": os.path.exists(os.path.join(real, ".git"))})
+                link = self.links.at(place.name, folder)[1]
+                if key in same or link and link.get("old"):
+                    continue
+                same.add(key)
+                owner = self.links.whose(place.name, folder, mark.folder(folder))
+                about = {"folder": folder, "project": self.project(owner), "key": owner, **({"linked": True} if link else {})}
+                if os.path.isdir(real):
+                    projects.append({**about, "git": os.path.exists(os.path.join(real, ".git"))})
+                elif link or seen[folder] or folder in planned:
+                    gone.append({**about, "git": False, "gone": True})
+            # A project that has moved is still named, so that the person can tell where it is now. One that lies somewhere else too has moved already.
+            projects += [p for p in gone if p.get("linked") or all(p["key"] != other["key"] for other in projects)]
             found.append({"place": place.name, "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
         return found
+
+    def link(self, given):
+        """Link a folder to a project, move the project to another one or take a folder away. Only the board remembers it: the disk stays as it is."""
+        what, path = given["what"], given.get("path")
+        with self.links.lock:
+            projects = next((c["projects"] for c in self.choices() if c["place"] == given["place"]), [])
+            old = next((p for p in projects if p["folder"] == given["folder"]), None)
+            if not old:
+                raise texts.Refusal("board.unknown_folder")
+            if what == "drop":
+                if not old.get("linked") or sum(p["key"] == old["key"] for p in projects) < 2:
+                    raise ValueError("wrong request")
+                self.links.drop(old["key"], given["place"], old["folder"])
+                told = {}
+            elif what in ("add", "move") and isinstance(path, str):
+                place, folder = linking.settle(path, list(self.places.values()))
+                self.links.add(old["key"], place.name, folder, (given["place"], old["folder"]) if what == "move" else None, self.project)
+                if what == "move":
+                    self.plans.move((given["place"], old["folder"]), (place.name, folder))
+                told = {"place": place.name, "folder": folder}
+            else:
+                raise ValueError("wrong request")
+        with self.lock:
+            if self.data["ready"]:
+                self.data = self.build(time.time())
+        return told
 
     def others(self, place):
         """Agents that begin in a window. Looking for a program in a Linux takes seconds, there its folder is enough."""
@@ -1403,6 +1454,8 @@ class Board:
             project = next((p for p in here["projects"] if p["folder"] == given["folder"]), None) if here else None
             if not project:
                 raise texts.Refusal("board.unknown_folder")
+            if project.get("gone"):
+                raise texts.Refusal("board.folder_gone", folder=project["folder"])
             if given["agent"] != "claude":
                 if given["agent"] not in here["agents"]:
                     raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
@@ -1454,6 +1507,68 @@ class Board:
             if given.get("open"):
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
+
+    def planned(self):
+        return [{**task, "project": self.project(self.links.whose(task["place"], task["folder"], mark.folder(task["folder"]))), "email": task.get("account"),
+                 "account": task.get("account") and task["account"].split("@")[0], "title": short(task["text"])} for task in self.plans.all]
+
+    def show_plans(self):
+        with self.lock:
+            if self.data["ready"]:
+                self.data = {**self.data, "planned": self.planned()}
+
+    def leave_window(self, key):
+        """A task must not change while Claude asks about its folder: it would begin with the old words. A question nobody waits for any more is forgotten."""
+        asked = self.agreeing.get(key)
+        if asked and asked["window"].poll() is None and time.time() < asked["until"]:
+            raise texts.Refusal("board.is_starting")
+        self.agreeing.pop(key, None)
+
+    def plan(self, given):
+        """Keep a task with all that its start needs. Nothing is started."""
+        key, what = given["id"], planning.checked(given)
+        if not isinstance(key, str) or not re.fullmatch(r"[\w-]{8,64}", key):
+            raise ValueError("wrong request")
+        if key in self.made:
+            raise texts.Refusal("board.no_card")
+        here = next((c for c in self.choices() if c["place"] == what["place"]), None)
+        project = next((p for p in here["projects"] if p["folder"] == what["folder"]), None) if here else None
+        if not project:
+            raise texts.Refusal("board.unknown_folder")
+        if what["agent"] == "claude" and what["account"] not in here["accounts"]:
+            raise texts.Refusal("board.unknown_account")
+        self.leave_window(key)
+        self.plans.save(key, what, bool(given.get("new")))
+        self.show_plans()
+
+    def unplan(self, given):
+        self.leave_window(given["id"])
+        self.plans.drop(given["id"])
+        self.show_plans()
+
+    def run_planned(self, given):
+        """Start a kept task as start() does. It leaves the board only when its chat has begun; otherwise it stays and tells why."""
+        key = given["id"]
+        try:
+            task = self.plans.begin(key)
+        except texts.Refusal:
+            if key in self.made:        # the second press came after the first one had done all
+                return self.made[key]
+            raise
+        done, error = False, None
+        try:
+            told = self.start({**task, "key": key, "open": given.get("open"), "window": given.get("window")})
+            done = not told.get("waits") and not given.get("window")
+            return told
+        except texts.Refusal as refusal:
+            error = {"code": refusal.key, "given": {k: str(v)[:300] for k, v in refusal.given.items()}}
+            raise
+        except (OSError, subprocess.SubprocessError) as trouble:
+            error = {"code": "board.not_started", "given": {"error": str(trouble)[:300]}}
+            raise
+        finally:
+            self.plans.end(key, done, error)
+            self.show_plans()
 
     def agreed(self, key, asked):
         """Claude asks in its window whether to trust the folder. The page comes again with the same key until the person has answered."""
@@ -1607,6 +1722,7 @@ class Board:
         given = given if isinstance(given, dict) else {}
         session = str(given.get("session") or given.get("id"))
         path, chat = next(((p, c) for p, c in list(self.chats.items()) if c.session == session), (None, None))
+        given = {**next((task for task in self.plans.all if task["id"] == session), {}), **given}
         name, agent = self.where.get(path) if chat else given.get("place"), chat.agent_name if chat else given.get("agent")
         return {"agent": agent if agent in ("claude", *starting.OTHERS) else None, "linux": name not in (None, "Windows"), "files": len(given.get("files") or ())}
 
@@ -1789,7 +1905,7 @@ def handler(board, port):
             if not self.allowed():
                 return
             path, _, lang = self.asked()
-            told, does = {}, {"/api/start": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
+            told, does = {}, {"/api/start": "chat_start", "/api/run": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
             try:
                 if size > LONGEST:
                     raise texts.Refusal("board.too_long")
@@ -1810,9 +1926,15 @@ def handler(board, port):
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
                     board.call(given["email"], given["name"])
+                elif path == "/api/folders":
+                    told = board.link(given)
+                elif path == "/api/plan":
+                    board.plan(given)
+                elif path == "/api/unplan":
+                    board.unplan(given)
                 elif does:
                     with journal.asked(does, **board.facts(given)) as fact:
-                        told = {"/api/start": board.start, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
+                        told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
                                 "/api/stop": lambda given: board.stop(str(given["session"]))}[path](given) or {}
                         fact.update(state=told.get("state"), often=bool(told.get("waits")))      # the page asks again and again until the person has answered Claude
                 elif path == "/api/quit":
@@ -1835,7 +1957,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, linking.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):
