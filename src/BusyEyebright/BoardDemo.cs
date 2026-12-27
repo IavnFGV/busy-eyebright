@@ -151,7 +151,7 @@ internal sealed class BoardDemo : IBoardRun
                 ("app", "cli"), ("model", codex ? "gpt-demo" : "claude-demo"), ("skills", new JsonArray()), ("cwd", @"C:\demo"), ("email", card["account"] == null ? null : (string)card["account"]! + "@example.com"),
             }) card[key] = value;
             var fresh = (bool?)card["fresh"] == true;
-            (card["fresh"], card["works"], card["seen"]) = (fresh, (string)card["col"]! == "now", fresh ? now - Unseen : now);
+            (card["fresh"], card["works"], card["ended"], card["seen"]) = (fresh, (string)card["col"]! == "now", (string)card["col"]! is "ok" or "hand" or "later", fresh ? now - Unseen : now);
             card["notes"] ??= new JsonArray();
             foreach (var note in card["notes"]!.AsArray())
             {
@@ -168,7 +168,7 @@ internal sealed class BoardDemo : IBoardRun
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
-        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["left"] = Left(now), ["unwanted"] = new JsonArray(), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
     }
 
     /// <summary>A task that waits for its start.</summary>
@@ -180,6 +180,17 @@ internal sealed class BoardDemo : IBoardRun
             ("id", $"demo-plan-{i}"), ("at", now - 7200), ("place", "Windows"), ("folder", @"C:\demo\" + (string)made["project"]!), ("title", (string)made["text"]!), ("copy", false), ("email", account == null ? null : account + "@example.com"),
         }) task[key] = value;
         return (JsonNode)task;
+    })]);
+
+    /// <summary>What agents have left to do.</summary>
+    private JsonArray Left(double now) => new([.. Read()["left"]!.AsArray().Select((made, i) =>
+    {
+        var piece = made!.DeepClone().AsObject();
+        foreach (var (key, value) in new (string, JsonNode?)[]
+        {
+            ("id", $"demo-left-{i}"), ("at", now - 3600 * (i + 1)), ("wait", (bool?)made["wait"] == true), ("planned", (bool?)made["planned"] == true ? now : null), ("chat", false),
+        }) piece[key] = value;
+        return (JsonNode)piece;
     })]);
 
     /// <summary>What is said and done in a made-up chat. All of it comes at once, and there is never anything new.</summary>

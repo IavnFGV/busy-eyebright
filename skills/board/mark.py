@@ -3,7 +3,7 @@
 
 mark.py ask   --title T --q "Question?" [--q ...] [--why W] [--advice A] [--link FILE-OR-ADDRESS]
 mark.py hand  --title T [--note N]      the person has to check or do it
-mark.py later --title T [--note N]      nobody works on it now
+mark.py later --title T [--note N] [--wait]      it is left to do; --wait: the person asked not to begin yet
 mark.py done  --title T [--note N]
 mark.py close ID [--note N]             answered or finished, in any chat
 mark.py list  [--project P] [--all]
@@ -19,8 +19,8 @@ from pathlib import Path
 
 COLUMN = {"ask": "ask", "hand": "hand", "later": "later", "done": "ok"}
 SHOWN = re.compile(r"\.(html?|md|txt|pdf|png|jpe?g|gif|webp|svg)$", re.I)       # files the board opens by a click
-NAMES = {"ask": "Ждёт ответа", "hand": "Проверить", "later": "Отложено", "ok": "Готово"}
-CLOSED = {"replaced": "заменена новой", "updated": "уже обновлено"}       # what has closed a mark by itself
+NAMES = {"ask": "Ждёт ответа", "hand": "Проверить", "later": "Осталось", "ok": "Готово"}
+CLOSED = {"replaced": "заменена новой", "updated": "уже обновлено", "unwanted": "не нужно"}       # what has closed a mark by itself
 BUILD = r"(?:build|сборк\w*)[\s.№#-]*(\d+)"
 VERSION = re.compile(rf"(?<![\w.-])(?:v?(\d+\.\d+\.\d+)(?:[\s,(-]*{BUILD}\)?)?|{BUILD})(?!\w|[.+-]\w)", re.I)
 # "Check on Python 3.12.1": the version is of something else, and another one is another check.
@@ -132,6 +132,7 @@ def main(argv=None):
     parser.add_argument("--advice")
     parser.add_argument("--note")
     parser.add_argument("--link", help="a page or a file to look at: https://... or a path")
+    parser.add_argument("--wait", action="store_true", help="for later: the person asked not to begin it yet")
     parser.add_argument("--project", help="folder name, by default from the current folder")
     parser.add_argument("--all", action="store_true")
     a = parser.parse_args(argv)
@@ -140,7 +141,9 @@ def main(argv=None):
     if a.what == "list":
         for i, x in items.items():
             if (a.all or x.get("col") != "ok") and (not project or x.get("project") == project):
-                print(f"{i}  {NAMES.get(x.get('col'), '?')}  {x.get('project') or '-'}: {x.get('title')}" + (f" ({CLOSED[x['closed']]})" if x.get("closed") in CLOSED else "") + "".join(f"\n      {q}" for q in x.get("q") or []))
+                told = [CLOSED.get(x.get("closed")) and CLOSED[x["closed"]] + (f": {x['reason']}" if x.get("reason") else "")] if x["col"] == "ok" else \
+                    [x.get("wait") and "человек просил подождать", x.get("planned") and "запланировано", x.get("bug") and f"не работает: {x['bug']}"]
+                print(f"{i}  {NAMES.get(x.get('col'), '?')}  {x.get('project') or '-'}: {x.get('title')}" + "".join(f" ({t})" for t in told if t) + "".join(f"\n      {q}" for q in x.get("q") or []))
         return 0
     if a.what == "close":
         if a.id not in items:
@@ -152,7 +155,7 @@ def main(argv=None):
         parser.error("--title is needed" if not a.title else "--q is needed")
     new = "".join(random.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(5))
     event = {"id": new, "col": COLUMN[a.what], "at": time.time(), "project": project, "cwd": os.getcwd(), "title": a.title, "q": a.q,
-             "why": a.why, "advice": a.advice, "note": a.note, "session": os.environ.get("CLAUDE_CODE_SESSION_ID")}
+             "why": a.why, "advice": a.advice, "note": a.note, "session": os.environ.get("CLAUDE_CODE_SESSION_ID"), "wait": True if a.wait and a.what == "later" else None}
     if a.link and re.match(r"https?://[^\s/]", a.link):
         event["link"] = a.link
     elif a.link:

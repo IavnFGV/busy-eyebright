@@ -45,6 +45,7 @@ import feed  # noqa: E402
 import helpers  # noqa: E402
 import journal  # noqa: E402
 import keeping  # noqa: E402
+import leaving  # noqa: E402
 import linking  # noqa: E402
 import night  # noqa: E402
 import sending  # noqa: E402
@@ -913,7 +914,7 @@ class Board:
         self.marks = folder / "board.jsonl"
         self.asker = asking.Asker(folder)
         self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
-        self.sources = {}
+        self.sources, self.undo, self.recent = {}, [], []       # recent: what was written while the marks were being read
         self.places, self.opened = {}, {}
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.told = {}          # what Antigravity says about its chats, by the places
@@ -960,8 +961,7 @@ class Board:
         self.clock.tick(now)
         places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
         self.lives = {}
-        self.items = {}
-        self.sources = {}
+        items, sources = {}, {}         # they take their place when all is read: a press meanwhile must find its mark
         self.places = {place.name: place for place in places}
         fresh, held = set(), set()          # held: chats with open marks, their logs are read however old
         for index, place in enumerate(places):
@@ -970,9 +970,9 @@ class Board:
                 self.lives.update(place.live())
                 source = self.marks if index == 0 else mark.store(place.home)
                 for key, item in once(source, mark.read).items():
-                    self.items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
-                    self.sources[key] = source
-                held |= {i["session"] for i in self.items.values() if i.get("session") and i["col"] != "ok"}
+                    items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
+                    sources[key] = source
+                held |= {i["session"] for i in items.values() if i.get("session") and i["col"] != "ok"}
                 claude = place.transcripts(now - KEEP, held)
                 known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "claude" and (c.last >= now - KEEP or c.main in held)}
                 for path in place.missing(known - set(claude)):         # the person has deleted the chat
@@ -991,6 +991,11 @@ class Board:
             except OSError as error:
                 journal.tell("place", journal.kind(error), often=True, linux=bool(place.proc), at=journal.place(error))
                 continue        # a Linux may stop at any moment
+        with self.lock:
+            self.recent = [(at, event) for at, event in self.recent if at >= now]
+            for _, event in self.recent:
+                items[event["id"]] = self.laid(items.get(event["id"], {}), event)
+            self.items, self.sources = items, sources
         self.close_updated(now)
         # A log changed lately may hold only old words. It is remembered all the same, or it would be read from its beginning every time.
         for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP and c.main not in held]:
@@ -1263,7 +1268,8 @@ class Board:
             card["watch"] = watching.settled(card, now, self.left)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        left = leaving.listed(self.items, cards, self.project_of, now)
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def watch(self, chat, info, place, now):
         """What is wrong with a chat that counts as busy, None when it works."""
@@ -1346,12 +1352,13 @@ class Board:
         notes = [{k: m[k] for k in ("id", "col", "title", "note", "why", "advice", "link", "q", "at", "closed") if m.get(k)} for m in sorted(marks, key=lambda m: -m["at"])
                  if not (m["col"] == "ask" and info["user"] > m["at"] or m["col"] == "ok" and m["at"] < now - DAY)]      # answered in the chat, or done long ago
         has = {n["col"] for n in notes} | {column}
+        ended = column == "ok"
         shown = "ask" if "ask" in has else column if column in ("now", "stuck") else next((c for c in ("hand", "later", "ok") if c in has), None)
         if not shown:
             return None
         asks = [n for n in notes if n["col"] == "ask"]
         seen = max(self.looked["from"], self.looked["chats"].get(info["session"], 0), info["user"])
-        card = {"id": ids[0], **info, **words, "col": shown, "notes": notes, "works": column == "now", "seen": seen, "fresh": said > seen,
+        card = {"id": ids[0], **info, **words, "col": shown, "notes": notes, "works": column == "now", "ended": ended, "own": moved["id"] if moved else None, "seen": seen, "fresh": said > seen,
                 "at": max([n["at"] for n in notes if n["col"] == shown] + ([words["at"]] if column == shown else []))}
         if asks:
             card["q"] = [q for n in reversed(asks) for q in n.get("q") or [n["title"]]] + ((words.get("q") or []) if column == "ask" else [])
@@ -1558,6 +1565,8 @@ class Board:
         key, text = given["key"], given.get("text", "")
         if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")
+        if not isinstance(given.get("marks") or [], list) or not all(isinstance(i, str) for i in given.get("marks") or []):
+            raise ValueError("wrong request")
         if given.get("release") and text.strip():       # said in the chat itself: every agent understands it, and the person sees what was allowed
             text = text.rstrip() + "\n\n" + texts.say("board.release", given.get("lang") or "ru")
         with self.starting:         # the second press waits here and gets the chat of the first one
@@ -1573,6 +1582,7 @@ class Board:
                 if given["agent"] not in here["agents"]:
                     raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
                 self.start_in_window(self.places[here["place"]], given["agent"], text.strip().replace("\0", ""), project["folder"])
+                self.give(given, None, project["project"])
                 self.made[key] = {}         # its card comes with the first line of its log
                 return {}
             if given["account"] not in here["accounts"]:
@@ -1617,6 +1627,7 @@ class Board:
                     self.begun[session] = {"job": job, "at": time.time(), "text": text.strip(), "cwd": cwd, "place": place.name, "account": account, "email": given["account"]}
                 if self.data["ready"]:
                     self.data = self.build(time.time())
+            self.give(given, session, project["project"])
             if given.get("open"):
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
@@ -1884,6 +1895,39 @@ class Board:
         if done.returncode:
             raise texts.Refusal("board.not_stopped", error=short((done.stderr or done.stdout).decode("utf-8", "replace")))
 
+    def settle(self, given):
+        """The person decides about what is left: plan it, close it, tell what is wrong with it. The last press can be taken back."""
+        if given["what"] == "back":
+            made, self.undo = self.undo, []
+            if not made:
+                raise texts.Refusal("board.no_card")
+        else:
+            made, self.undo = leaving.events(given["what"], given["ids"], self.items, given.get("text") or "")
+        self.record(made)
+
+    @staticmethod
+    def laid(item, event):
+        """As mark.read() does it: why a mark has closed is only about its last move."""
+        return {**{k: v for k, v in item.items() if k != "closed" or "col" not in event}, **event}
+
+    def record(self, events):
+        for event in events:
+            mark.write(self.sources.get(event["id"], self.marks), event)
+            with self.lock:
+                self.recent.append((time.time(), event))
+                self.items = {**self.items, event["id"]: self.laid(self.items.get(event["id"], {}), event)}
+        with self.lock:
+            if self.data["ready"]:
+                self.data = self.build(time.time())
+
+    def give(self, given, session, project):
+        """A chat has begun with these marks in its task. They come back to the list if it ends and leaves them open."""
+        ids = [i for i in given.get("marks") or [] if i in self.items and leaving.open_(self.items[i])]
+        try:
+            self.record([{"id": i, "planned": None, "wait": None, "given": {"session": session, "agent": given["agent"], "project": project, "at": time.time()}} for i in ids])
+        except OSError as error:        # the chat works all the same
+            journal.tell("marks", journal.kind(error))
+
     def move(self, key, column):
         """Move one mark, or a chat with the marks that hold it in its column. What is postponed stays so until the person is done with it too."""
         with self.lock:
@@ -1901,11 +1945,7 @@ class Board:
                 events += [{"id": n["id"], "col": column, "at": at} for n in card["notes"][:1] if column == "ask"]
             elif not card["works"]:     # a working chat says itself how it goes
                 events.append({"id": key, "col": column, "at": at, **{k: card[k] for k in ("title", "q", "note", "why", "session", "place") if card.get(k)}, "shown": card["project"]})
-        for event in events:
-            mark.write(self.sources.get(event["id"], self.marks), event)
-            self.items = {**self.items, event["id"]: {**self.items.get(event["id"], {}), **event}}
-        with self.lock:
-            self.data = self.build(time.time())
+        self.record(events)
         return True
 
 
@@ -2062,6 +2102,8 @@ def handler(board, port):
                     board.look_after(given)
                 elif path == "/api/plan":
                     board.plan(given)
+                elif path == "/api/left":
+                    board.settle(given)
                 elif path == "/api/unplan":
                     board.unplan(given)
                 elif does:
@@ -2090,7 +2132,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, linking.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leaving.__file__, linking.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):
