@@ -108,6 +108,19 @@ def short(text, size=160):
     return text if len(text) <= size else text[:size - 1].rstrip() + "…"
 
 
+def listed(folder):
+    try:
+        with os.scandir(folder) as found:
+            return list(found)
+    except OSError:
+        return []
+
+
+@lru_cache(8192)
+def helps(path):
+    return "subagents" in Path(path).parts
+
+
 @lru_cache(8192)        # asked for every chat every few seconds
 def session_of(path):
     """The chat of a transcript: helpers write to files in the folder of their chat."""
@@ -142,7 +155,7 @@ class Chat:
 
     @property
     def helper(self):
-        return "subagents" in Path(self.path).parts
+        return helps(self.path)
 
     @property
     def main(self):
@@ -692,21 +705,26 @@ class Place:
         return any((folder / "projects").glob(f"*/{session}.jsonl"))
 
     def transcripts(self, since, held=()):
-        seen = {}
+        seen, folders = {}, set()           # folders: next to a log, for the helpers of its chat
         for _, folder in self.settings():
-            for file in (folder / "projects").glob("*/*.jsonl"):
-                try:
-                    at = file.stat().st_mtime
-                except OSError:
-                    continue
-                if at >= since or file.stem in held:
-                    seen.setdefault(file.stem, (at, str(file)))
+            for project in listed(folder / "projects"):
+                for file in listed(project.path) if project.is_dir() else ():
+                    stem, end = os.path.splitext(file.name)
+                    if end != ".jsonl":
+                        folders.add(file.path)
+                        continue
+                    try:
+                        at = os.stat(file.path).st_mtime            # the folder itself may remember an older time
+                    except OSError:
+                        continue
+                    if at >= since or stem in held:
+                        seen.setdefault(stem, (at, file.path))
         found = []
         for _, path in sorted(seen.values(), reverse=True):
             found.append(path)
-            helpers = Path(path[:-len(".jsonl")]) / "subagents"
-            if helpers.is_dir():
-                found += [str(f) for f in helpers.rglob("*.jsonl") if f.stat().st_mtime >= since]
+            chat = path[:-len(".jsonl")]
+            if chat in folders:
+                found += [str(f) for f in Path(chat, "subagents").rglob("*.jsonl") if f.stat().st_mtime >= since]
         return found
 
     def codex_logs(self, since, known, full):
