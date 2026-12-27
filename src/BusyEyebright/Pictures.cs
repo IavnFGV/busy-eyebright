@@ -110,7 +110,10 @@ internal static class Pictures
             settings.AskReset(true);
             await Shoot(settings, "reset");
             settings.AskReset(false);
+            await Helped(false);
+            await Helped(true);
         });
+        foreach (var choice in new[] { ThemeChoice.Light, ThemeChoice.Dark }) Installing(app.Theme, choice, folder);
         app.Services.Checker.UseDemoRelease();
         app.Services.Find();
         (settings.Width, settings.Height) = (settings.MinWidth, settings.MinHeight);
@@ -139,6 +142,16 @@ internal static class Pictures
                     Speech.Choose(language); // The last: the choices are drawn again after it.
                     await shoot();
                 }
+        }
+
+        async Task Helped(bool hung)
+        {
+            var rescue = Rescue.Make(app.Services, hung, () => { });
+            (rescue.WindowStartupLocation, rescue.Left, rescue.Top) = (WindowStartupLocation.Manual, Outside, 0);
+            (rescue.ShowActivated, rescue.ShowInTaskbar, rescue.AppearOnShow) = (false, false, false);
+            rescue.Show();
+            await Shoot(rescue, hung ? "hung" : "crash");
+            rescue.Close();
         }
 
         async Task Sections(string what)
@@ -189,6 +202,24 @@ internal static class Pictures
             }
             Save(whole, root.RenderSize, Path.Combine(folder, $"{what}-{Name()}.png"));
         }
+    }
+
+    /// <summary>Frames of the installation in a row, for docs/motion.md: how it grows, and two of the waiting after it.</summary>
+    private static void Installing(Theme theme, ThemeChoice choice, string folder)
+    {
+        const double side = 144, gap = 16;
+        theme.Choose(choice);
+        var movie = Peeking.Movie();
+        Action<DrawingContext, Rect>[] frames = [.. new[] { 0, .2, .34, .5, .62, .8, 1 }.Select(share => new Action<DrawingContext, Rect>((canvas, box) => movie.Draw(canvas, box, share))),
+            (canvas, box) => movie.Ready!(canvas, box, .2)];
+        var visual = new DrawingVisual();
+        var size = new Size(gap + frames.Length * (side + gap), side + 2 * gap);
+        using (var canvas = visual.RenderOpen())
+        {
+            canvas.DrawRectangle((Brush)Application.Current.Resources["Raised"], null, new Rect(size));
+            for (var i = 0; i < frames.Length; i++) frames[i](canvas, new Rect(gap + i * (side + gap), gap, side, side));
+        }
+        Save(visual, size, Path.Combine(folder, $"install-{(theme.Dark ? "dark" : "light")}.png"));
     }
 
     internal static async Task Settle()

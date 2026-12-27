@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Очанка: установка обновления</title>
+<meta name="claude:search" content="Макет маленького окна, которое видно, пока ставится обновление программы Очанка. Три варианта анимации цветка с глазком рядом: следит за работой, просыпается, подглядывает. Ход установки двигается ползунком, можно сменить тему и выключить анимацию.">
+<!-- Макет, не часть программы. Цветок, цвета и шрифт берёт из подмодуля busy-garden. -->
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf);font-weight:100 900}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/24px Onest,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:28px 20px 56px}
+h1{font:600 34px/38px Onest,sans-serif;margin:0 0 8px}h2{font:600 20px/26px Onest,sans-serif;margin:0}p{margin:0;max-width:68ch}
+.muted{color:var(--muted)}
+.tools{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:20px 0 26px;position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:2}
+button,select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:44px;padding:6px 16px;cursor:pointer}
+button{background:var(--accent);color:var(--on);border-color:var(--accent)}
+input[type=range]{flex:1 1 220px;accent-color:var(--accent);height:44px}label{display:flex;gap:8px;align-items:center;min-height:44px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.all{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}
+section{display:grid;gap:12px;align-content:start}
+.card{justify-self:center;width:242px;padding:24px 24px 20px;background:var(--raised);border:1px solid var(--line);border-radius:14px;text-align:center;box-shadow:0 10px 34px #0002;font-size:15px;line-height:22px}
+.card svg{display:block;margin:0 auto 12px}.card b{display:block;font:400 13px/20px Onest,sans-serif;color:var(--muted);font-variant-numeric:tabular-nums}
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;font-size:13px;line-height:18px;text-align:center;color:var(--muted)}.strip svg{width:100%;height:auto}
+@media(max-width:800px){.all{grid-template-columns:minmax(0,1fr);gap:44px}}
+</style></head><body><main>
+<h1>Пока ставится обновление</h1>
+<p>Маленькое окошко на месте программы. Рисунок идёт за процентами установщика. Когда всё поставлено, а программа ещё открывается, цветок осматривается и моргает.</p>
+<div class="tools"><button id="play">Показать установку</button><input type="range" id="at" min="0" max="100" value="45" aria-label="Сколько установлено"><output id="now"></output>
+<label>Тема <select id="theme"><option value="light">светлая</option><option value="dark">тёмная</option></select></label><label><input type="checkbox" id="still"> Без анимации</label></div>
+<div class="all" id="all"></div>
+</main>
+<script src="../busy-garden/data/data.js"></script><script src="../busy-garden/data/rays.js"></script>
+<script>{
+const D = window.DATA, F = D.flowers.eyebright, $ = id => document.getElementById(id), smooth = t => (t = Math.min(1, Math.max(0, t))) * t * (3 - 2 * t), part = (s, a, b) => smooth((s - a) / (b - a));
+const C = [0, -.125], whole = eyePicture(F, 144).lines.map(l => {
+  const off = p => Math.hypot(p[0] - C[0], p[1] - C[1]), points = off(l.points[0]) > off(l.points.at(-1)) ? l.points.toReversed() : l.points, [x, y] = points[1];
+  const turn = (Math.atan2(x - C[0], C[1] - y) / (2 * Math.PI) + 1) % 1; // 0 is up, then clockwise.
+  return { points, width: l.width, turn, from: Math.max(0, off(points[0]) / 1.1 - .3) / .7, to: Math.max(.05, off(points.at(-1)) / 1.1 - .3) / .7, petal: turn < .12 || turn > .88 ? 4 : turn < .4 ? 1 : turn > .6 ? 3 : 2 };
+});
+// The beginning of a vein, from the eye outwards.
+const cut = (l, p) => {
+  if (p <= 0) return null;
+  if (p >= 1) return l;
+  const [a, b, c] = l.points, mix = (u, v, t) => u.map((k, i) => k + (v[i] - k) * t);
+  return { ...l, points: p < .5 ? [a, mix(a, b, p * 2)] : [a, b, mix(b, c, p * 2 - 1)] };
+};
+// All pieces of a vein are drawn one after another: the farther from the eye, the later.
+const grow = (share, begin, long) => whole.map(l => { const t = begin(l), a = t + long * l.from, b = Math.max(a + .01, t + long * l.to); return cut(l, (share - a) / (b - a)); }).filter(Boolean);
+const blink = (s, a, b) => 1 - part(s, a, (a + b) / 2) + part(s, (a + b) / 2, b);
+const WAYS = [
+  { name: 'Следит за работой', about: 'Сначала есть только глазок. Лепестки рисуются по кругу, жилка за жилкой, а зрачок смотрит, где сейчас идёт работа. Готово – моргнул и смотрит на вас.', draw(s) {
+    const a = (s - .1) / .76, at = Math.min(1, Math.max(0, a)) * 2 * Math.PI, on = part(s, .04, .1) * (1 - part(s, .88, .94));
+    return { lines: grow(s, l => .06 + l.turn * .74, .12), pose: { open: (.62 + .38 * part(s, 0, .08)) * blink(s, .94, 1), x: Math.sin(at) * on, y: -Math.cos(at) * on } };
+  } },
+  { name: 'Просыпается', about: 'Сначала видно закрытое веко. Лепестки медленно вырастают из середины все вместе, веко вздрагивает. В самом конце глазок открывается.', draw(s) {
+    const twitch = .12 * (part(s, .42, .46) - part(s, .46, .52)) + .2 * (part(s, .66, .7) - part(s, .7, .77));
+    return { lines: grow(s, () => .04, .78), pose: { open: twitch + (1 - twitch) * part(s, .84, 1), x: 0, y: .5 * (1 - part(s, .84, 1)) } };
+  } },
+  { name: 'Подглядывает', about: 'Глаз закрыт, лепестки раскрываются по одному. Глазку не терпится: он приоткрывается, смотрит влево, потом вправо, готово ли, и снова жмурится. Открывается, когда правда готово.', draw(s) {
+    const peek = (a, b) => part(s, a, a + .04) - part(s, b - .04, b), l = peek(.26, .42), r = peek(.54, .7), end = part(s, .88, 1);
+    return { lines: grow(s, l => .04 + l.petal % 4 * .2, .2), pose: { open: Math.max(.5 * (l + r), end), x: r - l, y: 0 } };
+  } }];
+$('all').innerHTML = WAYS.map((w, i) => `<section><div class="card"><div id="f${i}"></div>Ставим обновление<b class="n"></b></div><h2>${i + 1}. ${w.name}</h2><p class="muted">${w.about}</p><div class="strip" id="s${i}"></div></section>`).join('');
+let dark = matchMedia('(prefers-color-scheme:dark)').matches, colors, wait = null, run = 0;
+const svg = (way, share, size, moment) => {
+  const { lines, pose } = moment != null ? { lines: whole, pose: eyeLife(F.eye.glance, moment) } : way.draw(share);
+  return eyeSvg({ ...eyePicture(F, 144, pose), lines }, size, colors);
+};
+const draw = (share, moment) => {
+  const still = $('still').checked;
+  WAYS.forEach((w, i) => $('f' + i).innerHTML = svg(w, still ? 1 : share, 144, still ? null : moment));
+  document.querySelectorAll('.n').forEach(n => n.textContent = moment != null ? 'Открываю программу' : Math.round(share * 100) + ' %');
+  $('at').value = share * 100; $('now').textContent = Math.round(share * 100) + ' %';
+};
+const paint = () => {
+  const t = dark ? 'dark' : 'light', p = D.colors.pairs.find(p => p.id === F.pair), own = D.colors.themes[t], set = (k, v) => document.body.style.setProperty('--' + k, v);
+  document.documentElement.style.colorScheme = t; $('theme').value = t;
+  for (const [k, v] of Object.entries({ bg: own.surface.slice(0, 7), raised: own.raised, ink: own.ink, muted: own.muted, line: own.line, accent: p[t].accent, on: p[t].onAccent })) set(k, v);
+  colors = { first: p[t].accent, second: p[t].others, hero: F.heroColor[t], ink: own.ink, pupil: F.eye.ink };
+  WAYS.forEach((w, i) => $('s' + i).innerHTML = [0, .2, .4, .6, .8, 1].map(s => `<div>${svg(w, s, 60)}${s * 100 | 0} %</div>`).join(''));
+  draw($('at').value / 100);
+};
+$('play').onclick = () => {
+  const me = ++run, start = performance.now(), step = now => {
+    if (me !== run) return;
+    const t = (now - start) / 1000; // Eight seconds of work, then two rounds of waiting, as in the window: four seconds each.
+    if (t < 8) draw(t / 8); else if (t < 16) draw(1, (t - 8) % 4 / 4); else return draw(1);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+};
+$('at').oninput = e => { run++; draw(e.target.value / 100); };
+$('theme').onchange = e => { dark = e.target.value === 'dark'; paint(); };
+$('still').onchange = () => draw($('at').value / 100);
+paint();
+if (!matchMedia('(prefers-reduced-motion:reduce)').matches) $('play').click();
+}</script></body></html>

@@ -26,7 +26,7 @@
   "board.starting-more": "Who is waiting for whom? No idea yet. But you are surely waiting for me.",
   "board.waits": "Waiting for you: {0}",
   "board.without-old": "Start without them",
-  "feedback.journal": "The journal has only the times when the board started and stopped, and errors. It has no names of chats, projects or folders.",
+  "feedback.journal": "The journal has only the times when the board started and stopped, errors and what Windows has written about failures of this program. It has no names of chats, projects or folders.",
   "hint.first": "Busy Eyebright lives here",
   "hint.first-more": "The eye is open: somebody waits for you. It dozes: all is quiet. A double click opens the board.",
   "hint.moved": "The earlier data have moved",
