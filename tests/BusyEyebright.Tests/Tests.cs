@@ -231,8 +231,22 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 2 + 4 * (12 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (13 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
+
+    [Theory]
+    [InlineData("\"pick:\"", "")]
+    [InlineData("\"pick:D:\\\\сад\"", @"D:\сад")]
+    [InlineData("\"drawn\"", null)]
+    [InlineData("{\"pick\":1}", null)]
+    public void ThePageAsksForAFolder(string json, string? path) => Assert.Equal(path, PageView.Wanted(json));
+
+    [Theory]
+    [InlineData(@"\\other\share")]
+    [InlineData("/home/anna")]
+    [InlineData("..")]
+    [InlineData("D:x")]
+    public void TheWindowOfFoldersDoesNotLookElsewhere(string path) => Assert.Equal("", PageView.Near(path));
 
     private static async Task Live(App app, BoardWindow board, SettingsWindow settings, BoardDemo demo)
     {
@@ -354,6 +368,38 @@ public sealed class Tests
         for (var i = 0; i < 100 && await board.Page.Run("[...document.querySelectorAll('#lnow b')].some(b=>b.textContent=='0 %')") != "true"; i++) await Task.Delay(50);
         Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 0% left\",\"Studio has nothing left\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
         await board.Page.Run("$('#tq').value='';$('#task').close()");
+
+        // A folder is chosen in the window of Windows, opened where the person already is. A change of mind leaves all as it was.
+        List<string> near = [];
+        var chosen = "";
+        board.Page.Pick = (owner, from) => { Assert.Same(board, owner); near.Add(from); return chosen == "?" ? throw new InvalidOperationException() : chosen; };
+        var here = Path.GetTempPath().TrimEnd('\\');
+        async Task<string> Picks(string button, string field, string written, string answer)
+        {
+            chosen = answer;
+            var before = near.Count;
+            await board.Page.Run($"$('{field}').value={JsonSerializer.Serialize(written)};$('{button}').click()");
+            await Until(() => near.Count > before);
+            for (var i = 0; i < 100 && await board.Page.Run($"$('{button}').disabled") != "false"; i++) await Task.Delay(50);
+            Assert.Equal("false", await board.Page.Run($"$('{button}').disabled"));
+            return JsonSerializer.Deserialize<string>(await board.Page.Run($"$('{field}').value"))!;
+        }
+        await board.Page.Run("$('#pfree').click()");
+        Assert.Equal("\"pf-pick\"", await board.Page.Run("document.activeElement.id"));
+        Assert.Equal("", await Picks("#pf-pick", "#pf-path", "", ""));
+        Assert.Equal(@"D:\Мой сад: ""2""", await Picks("#pf-pick", "#pf-path", here + @"\no such\folder", @"D:\Мой сад: ""2"""));
+        Assert.Equal(["", here], near);
+        Assert.Equal("[false,true]", await board.Page.Run("[$('#pf-pick').classList.contains('primary'),document.activeElement==$('#panel .primary')]"));
+        Assert.Equal(@"D:\old", await Picks("#pf-pick", "#pf-path", @"D:\old", "?")); // The window has not opened: the page tells it.
+        Assert.Equal("true", await board.Page.Run("$('#toast').innerText.includes(tr('folder_no_window'))"));
+        await board.Page.Run("$('#panel').close();$('#pnew').click()");
+        Assert.Equal(@"D:\projects\garden", await Picks("#pf-pick", "#pf-path", "", @"D:\projects\garden"));
+        Assert.Equal("\"garden\"", await board.Page.Run("$('#pf-name').value"));
+        await board.Page.Run("$('#panel').close();$('#new').click()");
+        for (var i = 0; i < 100 && await board.Page.Run("$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
+        await board.Page.Run("$('#tp').selectedIndex=1;chosen();dirs();$('#tfa').click()");
+        Assert.Equal(@"D:\garden", await Picks("#tfc", "#tfp", "", @"D:\garden"));
+        await board.Page.Run("$('#tfx').click();$('#task').close()");
 
         // A chat goes to a window of its own and back. Nothing but the few known words is heard.
         foreach (var wrong in new[] { "detach:../../etc", "detach:demo-1')//", "detach:", "open:demo-1", "DETACH:demo-1" }) await board.Page.Run($"HOST.postMessage(\"{wrong}\")");
