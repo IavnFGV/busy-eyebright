@@ -1426,10 +1426,12 @@ class Board:
     def ask(self):
         """The slow questions beside the board. Only this computer is asked, not a Linux inside it."""
         now, place = time.time(), next(iter(self.places.values()), None)
-        if place and self.asker.due(now):
-            with self.lock:
-                cards = self.data.get("cards", [])
-            self.asker.refresh(place, busy=any(c.get("works") for c in cards))
+        with self.lock:
+            works = {c["agent"] for c in self.data.get("cards", []) if c.get("works")}
+        if place and self.asker.due(now, works):
+            self.asker.refresh(place, works, due=True)
+        elif now - self.asker.told >= 60:
+            self.asker.tell()
 
     def state(self):
         with self.lock:
@@ -2047,6 +2049,7 @@ def main():
     except KeyboardInterrupt:
         pass
     server.server_close()
+    board.asker.close()
     if renew:
         sys.exit(RENEW)
 
