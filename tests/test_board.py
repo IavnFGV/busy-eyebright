@@ -1,5 +1,7 @@
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import re
@@ -390,7 +392,7 @@ class Case(unittest.TestCase):
         self.board.refresh()
         here = self.board.choices()[1]
         self.assertEqual((here["place"], here["projects"], list(here["accounts"])),
-                         ("Ubuntu", [{"folder": "/home/a/projects/Tea", "project": "Tea", "git": True}], ["bob@example.com"]))
+                         ("Ubuntu", [{"folder": "/home/a/projects/Tea", "project": "Tea", "key": "Tea", "git": True}], ["bob@example.com"]))
         calls, noise = [], "bash: cannot set terminal process group (1): Inappropriate ioctl for device\nbash: no job control in this shell\n"
         given = {"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/Tea", "agent": "claude", "account": "bob@example.com", "text": "$(rm -rf ~) \"чай\""}
         for code, err, key in ((127, "claude: not found", "no_claude"), (1, noise + "Workspace not trusted.", "not_trusted")):
@@ -436,6 +438,237 @@ class Case(unittest.TestCase):
         self.board.refresh()
         here = self.board.choices()[0]
         self.assertEqual(([p["project"] for p in here["projects"]], list(here["accounts"])), (["fresh"], ["anna@example.com"]))
+
+    # Folders of projects.
+
+    def places(self):
+        return next(iter(self.board.places))
+
+    def folder(self, *parts):
+        made = self.home.joinpath(*parts)
+        made.mkdir(parents=True, exist_ok=True)
+        return str(made)
+
+    def refusal(self, call, *given):
+        with self.assertRaises(texts.Refusal) as said:
+            call(*given)
+        self.assertNotIn("{", said.exception.say("en"))
+        return said.exception.key
+
+    def projects(self):
+        return {Path(p["folder"]).name: (p["key"], bool(p.get("gone")), bool(p.get("linked"))) for p in self.board.choices()[0]["projects"]}
+
+    def test_a_project_has_several_folders(self):
+        _, given = self.project()
+        place, site = self.places(), self.folder("work", "site")
+        told = self.board.link({"what": "add", "place": place, "folder": given["folder"], "path": f' "{site}" '})
+        self.assertEqual(Path(told["folder"]), Path(site))
+        self.assertEqual(self.projects(), {"garden": ("garden", False, False), "site": ("garden", False, True)})
+        self.board.start({**given, "folder": told["folder"]})
+        self.assertEqual(Path(self.calls[0][1]["cwd"]), Path(site))
+        self.assertEqual({c["project"] for c in self.board.data["cards"]}, {"garden"})
+        self.chat("inside", (3, "user", "делай"), (2, "agent", "Готово."), cwd=str(Path(site) / "src"))
+        self.assertEqual(self.cards()["inside"]["project"], "garden")
+        self.again()
+        self.assertEqual(self.projects(), {"garden": ("garden", False, False), "site": ("garden", False, True)})
+        self.board.link({"what": "drop", "place": place, "folder": told["folder"]})
+        self.assertEqual(self.projects(), {"garden": ("garden", False, False)})
+        self.assertTrue(Path(site).is_dir())
+        self.assertRaises(ValueError, self.board.link, {"what": "drop", "place": place, "folder": given["folder"]})     # the only one
+
+    def test_a_project_moves_with_its_chats_and_spending(self):
+        _, given = self.project()
+        self.spend("seen-garden.jsonl", (9, "r1", "claude-opus-5-6", 1_000_000, 0, 0, 0))
+        fresh = self.folder("projects", "orchard")
+        self.chat("later", (5, "user", "делай"), (4, "agent", "Готово."), cwd=fresh)
+        self.spend("later.jsonl", (4, "r2", "claude-opus-5-6", 1_000_000, 0, 0, 0))
+        self.board.refresh()
+        self.assertEqual({p[0] for p in self.board.report({"days": "7"})["projects"]}, {"garden", "orchard"})
+        rows = lambda: self.board.ledger.db.execute("SELECT * FROM spent ORDER BY key").fetchall() + self.board.ledger.db.execute("SELECT session,project FROM chat ORDER BY 1").fetchall()
+        before = rows()
+        os.rename(given["folder"], self.home / "moved")         # the person moves it, the board never does
+        self.assertEqual(self.projects()["garden"], ("garden", True, False))
+        self.assertEqual(self.refusal(self.board.start, given), "board.folder_gone")
+        self.board.link({"what": "move", "place": self.places(), "folder": given["folder"], "path": fresh})
+        self.board.refresh()
+        self.assertEqual(rows(), before)
+        self.assertEqual(self.projects(), {"orchard": ("garden", False, True)})
+        self.assertEqual({c["project"] for c in self.board.data["cards"]}, {"garden"})
+        for by in ("project", "model"):
+            told = self.board.report({"days": "7", "by": by, "project": "garden"})
+            self.assertEqual((told["projects"], [x[:3] for x in told["project"]], {c[4] for c in told["chat"]}), ([["garden", "garden"]], [["garden", "garden", 8.0]], {"garden"}))
+        self.assertEqual(self.calls, [])
+        # Again, and outside of `projects`: the chats of both old folders stay.
+        self.board.links.at(self.places(), fresh)[1]["at"] -= 2 * board.linking.MISTAKE
+        self.board.link({"what": "move", "place": self.places(), "folder": fresh, "path": str(self.home / "moved")})
+        self.assertEqual(self.projects(), {"moved": ("garden", False, True)})
+        self.assertEqual({c["project"] for c in self.board.data["cards"]}, {"garden"})
+        shutil.rmtree(self.home / "moved")
+        self.assertEqual(self.projects(), {"moved": ("garden", True, True)})
+
+    def test_a_wrong_folder_is_taken_back(self):
+        _, given = self.project()
+        tea = self.folder("projects", "tea")
+        self.chat("t", (5, "user", "делай"), (4, "agent", "Готово."), cwd=tea)
+        self.board.refresh()
+        place = self.places()
+        told = self.board.link({"what": "move", "place": place, "folder": given["folder"], "path": tea})
+        self.assertEqual(self.projects(), {"tea": ("garden", False, True)})
+        self.board.link({"what": "move", "place": place, "folder": told["folder"], "path": given["folder"]})
+        self.assertEqual(self.projects(), {"garden": ("garden", False, True), "tea": ("tea", False, False)})
+        self.assertEqual(self.cards()["t"]["project"], "tea")
+
+    def test_only_a_folder_that_is_here_is_linked(self):
+        _, given = self.project()
+        place, tea, site = self.places(), self.folder("projects", "tea"), self.folder("work", "site")
+        self.chat("t", (5, "user", "делай"), (4, "agent", "Готово."), cwd=tea)
+        self.board.refresh()
+        link = lambda path, **more: self.board.link({"what": "add", "place": place, "folder": given["folder"], "path": path, **more})
+        (self.home / "file.txt").touch()
+        for path in ("", "work/site", str(self.home / "none"), str(self.home / "file.txt"), "\\\\server\\share", "//server/share", "\\\\?\\C:\\Windows", site + "\n& calc", site + "\0"):
+            self.assertEqual(self.refusal(link, path), "board.folder_wrong", path)
+        for path in (str(self.home), Path(self.home).anchor):
+            self.assertEqual(self.refusal(link, path), "board.folder_wide", path)
+        self.assertEqual(self.refusal(lambda: link(site, folder=str(self.home))), "board.unknown_folder")
+        self.assertEqual(self.refusal(lambda: link(site, place="Moon")), "board.unknown_folder")
+        self.assertRaises(ValueError, link, 5)
+        self.assertRaises(ValueError, link, site, what="erase")
+        self.assertFalse((self.home / "board-folders.json").exists())
+        link(site, folder=next(p["folder"] for p in self.board.choices()[0]["projects"] if p["key"] == "tea"))
+        self.assertEqual(self.refusal(link, site), "board.folder_taken")
+        self.assertEqual(self.refusal(link, tea), "board.folder_taken")         # it has folders of its own
+
+    def test_links_of_a_linux_and_a_damaged_file(self):
+        home = self.home / "home" / "a"
+        (home / "projects" / "Tea").mkdir(parents=True)
+        (home / "work" / "tea").mkdir(parents=True)
+        linux = board.Place("Ubuntu", home, "/proc")
+        settle = lambda path: board.linking.settle(path, [linux])[1]
+        self.assertEqual([settle(p) for p in ("/home/a/work/tea/", "\\\\wsl.localhost\\Ubuntu\\home\\a\\work\\tea", "//wsl$/ubuntu/home/a/work/tea")], ["/home/a/work/tea"] * 3)
+        self.assertEqual([self.refusal(settle, p) for p in ("/home/a", "/", "\\\\wsl$\\Debian\\home\\a\\work\\tea", "/home/a/work\\tea", "C:\\Windows")],
+                         ["board.folder_wide"] * 2 + ["board.folder_wrong"] * 3)
+        for text in ("{broken", "[]"):
+            (self.home / "links.json").write_text(text)
+            self.assertEqual(board.linking.Links(self.home / "links.json").all, {})
+            self.assertEqual((self.home / "links.damaged").read_text(), text)
+        links = board.linking.Links(self.home / "links.json")
+        links.add("Tea", "Ubuntu", "/home/a/work/tea")
+        links.add("garden", "Windows", "D:\\")
+        self.assertEqual(links.whose("Ubuntu", "/home/a/work/tea/src", ""), "Tea")
+        self.assertEqual(links.whose("Windows", "/home/a/work/tea/src", "x"), "x")
+        self.assertEqual([links.whose("Windows", p, n) for p, n in (("d:/Projects/other/src", "other"), ("D:\\Downloads", ""))], ["other", "garden"])
+
+    # Tasks that wait for their start.
+
+    def planned(self, given, **more):
+        self.board.plan({**{k: v for k, v in given.items() if k != "key"}, "id": "plan-0001", "new": True, "copy": False, **more})
+        return self.board.data["planned"]
+
+    def again(self):
+        """The program starts anew."""
+        run, popen = self.board.run, self.board.popen
+        self.board.ledger.close()
+        self.board = board.Board(self.board.fixed, self.home / "cache.json", self.home)
+        self.board.program, self.board.run, self.board.popen = lambda name: None, run, popen
+        self.board.refresh()
+
+    def test_a_planned_task_waits_and_starts_once(self):
+        full, given = self.project()
+        text = '--всё "сразу" & del\nвторая строка'
+        task, = self.planned(given, text=text, copy=True)
+        self.assertEqual((task["project"], task["account"], task["email"], task["text"], task["copy"], self.calls), ("garden", "anna", "anna@example.com", text, True, []))
+        self.assertEqual(len(self.planned(given, text=text, copy=True)), 1)         # pressed twice
+        self.again()
+        self.assertEqual(self.board.data["planned"], [task])
+        quick, told = self.board.run, []
+        self.board.run = lambda *a, **o: (time.sleep(0.05), quick(*a, **o))[1]
+        threads = [threading.Thread(target=lambda: told.append(self.board.run_planned({"id": "plan-0001"}))) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((told, len(self.calls)), ([{"job": "0a1b2c3d", "session": full}] * 4, 2))
+        self.assertEqual((self.calls[0][1]["input"].decode(), Path(self.calls[0][1]["cwd"])), (text, Path(given["folder"])))
+        self.assertEqual(json.loads(self.calls[0][0][-1])["worktree"], {"bgIsolation": "worktree"})
+        self.assertEqual(self.board.data["planned"], [])
+        self.assertEqual([c.get("session") for c in self.board.data["cards"]].count(full), 1)
+        self.assertEqual(self.refusal(lambda: self.planned(given)), "board.no_card")       # it has begun already
+        self.again()
+        self.assertEqual(self.board.data["planned"], [])
+        self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.no_card")
+
+    def test_a_planned_task_is_changed_and_deleted(self):
+        _, given = self.project()
+        self.planned(given)
+        self.planned(given, id="plan-0002", text="Второе")
+        self.board.plan({**given, "id": "plan-0001", "text": "Полей огурцы", "copy": False})
+        self.assertEqual([t["text"] for t in self.board.data["planned"]], ["Полей огурцы", "Второе"])
+        self.board.unplan({"id": "plan-0001"})
+        self.assertEqual([t["id"] for t in self.board.data["planned"]], ["plan-0002"])
+        for call in (lambda: self.board.unplan({"id": "plan-0001"}), lambda: self.planned(given, new=False), lambda: self.board.run_planned({"id": "plan-0001"})):
+            self.assertEqual(self.refusal(call), "board.no_card")
+        for change, key in (({"text": " \n"}, "plan_empty"), ({"text": "я" * (starting.LONGEST + 1)}, "too_long"), ({"agent": "codex", "text": "я" * (starting.LINE + 1)}, "too_long"),
+                            ({"folder": str(self.home)}, "unknown_folder"), ({"place": "Moon"}, "unknown_folder"), ({"account": "eve@example.com"}, "unknown_account")):
+            self.assertEqual(self.refusal(lambda: self.planned(given, id="plan-0003", **change)), "board." + key)
+        for change in ({"agent": "calc"}, {"id": "x"}, {"id": 5}, {"text": None}, {"account": None}):
+            self.assertRaises(ValueError, self.planned, given, **{"id": "plan-0003", **change})
+        self.assertEqual((len(self.board.data["planned"]), self.calls), (1, []))
+
+    @unittest.mock.patch.object(board, "WIN", False)
+    def test_a_planned_task_that_fails_stays_with_the_reason(self):
+        _, given = self.project()
+        self.planned(given)
+        self.answer = (1, "", "boom")
+        self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.not_started")
+        self.again()
+        task, = self.board.data["planned"]
+        self.assertEqual((task["text"], task["error"]), (given["text"], {"code": "board.not_started", "given": {"error": "boom"}}))
+
+        def slow(*_, **__):
+            raise subprocess.TimeoutExpired("claude", 120)
+        quick, self.board.run = self.board.run, slow
+        self.assertRaises(subprocess.TimeoutExpired, self.board.run_planned, {"id": "plan-0001"})
+        self.assertIn("120", self.board.data["planned"][0]["error"]["given"]["error"])
+        self.board.run = quick
+        os.rename(given["folder"], self.home / "moved")
+        self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.folder_gone")
+        self.board.link({"what": "move", "place": given["place"], "folder": given["folder"], "path": str(self.home / "moved")})      # the task goes with its project
+        self.assertEqual((Path(self.board.data["planned"][0]["folder"]), self.board.data["planned"][0]["project"]), (self.home / "moved", "garden"))
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual(self.board.run_planned({"id": "plan-0001"})["job"], "0a1b2c3d")
+        self.assertEqual(self.board.data["planned"], [])
+
+    @unittest.mock.patch.object(board, "WIN", True)
+    def test_a_planned_task_waits_for_the_trust(self):
+        _, given = self.project()
+        window = types.SimpleNamespace(code=None, poll=lambda: window.code, terminate=lambda: setattr(window, "code", 0))
+        self.board.popen = lambda args, **o: window
+        self.planned(given)
+        self.answer = (1, "", "Workspace not trusted. Run `claude` in x once")
+        press = lambda: self.board.run_planned({"id": "plan-0001"})
+        self.assertEqual([press(), press()], [{"waits": True}] * 2)
+        self.assertEqual([self.refusal(call) for call in (lambda: self.planned(given), lambda: self.board.unplan({"id": "plan-0001"}))], ["board.is_starting"] * 2)
+        window.code = 1
+        self.assertEqual(self.refusal(press), "board.not_agreed")
+        self.assertEqual(self.board.data["planned"][0]["error"]["code"], "board.not_agreed")
+        window.code = None
+        self.assertEqual(press(), {"waits": True})
+        self.assertNotIn("error", self.board.data["planned"][0])
+        os.utime(next(iter(self.board.places.values())).settings()[0][0], (2, 2))
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual((press()["job"], self.board.data["planned"]), ("0a1b2c3d", []))
+
+    def test_planned_tasks_are_not_lost_by_the_disk(self):
+        _, given = self.project()
+        self.planned(given)
+        with unittest.mock.patch.object(board.keeping.os, "replace", side_effect=PermissionError(13, "busy")):
+            self.assertEqual(self.refusal(lambda: self.planned(given, id="plan-0002")), "board.not_saved")
+        self.assertEqual(len(self.board.data["planned"]), 1)
+        file = self.home / "board-planned.json"
+        file.write_text(file.read_text(encoding="utf-8")[:-5], encoding="utf-8")
+        self.again()
+        self.assertEqual(self.board.data["planned"], [])
+        self.assertIn("Полей помидоры", (self.home / "board-planned.damaged").read_text(encoding="utf-8"))
 
     # What is inside a chat.
 
@@ -711,6 +944,31 @@ class Case(unittest.TestCase):
             self.assertIn("old", self.cards())
             self.assertEqual(read.call_count, first + 3)
 
+    def test_small_files_are_read_again_only_after_a_change(self):
+        settings, real, read = self.home / ".claude.json", Path.read_text, []
+
+        def counted(path, *args, **options):
+            read.append(path.name)
+            return real(path, *args, **options)
+
+        def sign_in(email):
+            settings.write_text(json.dumps({"oauthAccount": {"accountUuid": "u-" + email, "emailAddress": email}, "rest": "x" * 1000}), encoding="utf-8")
+        sign_in("anna@example.com")
+        mark.write(self.home / "board.jsonl", {"id": "m1", "col": "later", "title": "Полить", "at": self.now, "project": "garden"})
+        self.board.refresh()
+        with unittest.mock.patch.object(Path, "read_text", counted):
+            for _ in range(3):
+                self.board.refresh()
+            self.assertEqual([n for n in read if n in (".claude.json", "board.jsonl")], [])
+            sign_in("another@example.com")
+            self.board.refresh()
+        self.assertEqual(read.count(".claude.json"), 1)
+        self.assertIn("another@example.com", self.board.names.values())
+        mark.write(self.home / "board.jsonl", {"id": "m2", "col": "later", "title": "Подвязать", "at": self.now, "project": "garden"})
+        self.assertIn("Подвязать", self.cards())
+        settings.unlink()
+        self.assertIsNone(next(iter(self.board.places.values())).owner(settings))
+
     def test_an_old_log_is_counted_once(self):
         self.chat("old", (8 * 1440, "user", "делай"))
         self.spend("old.jsonl", (8 * 1440, "r1", "claude-opus-5-6", 1_000_000, 0, 0, 0))
@@ -901,6 +1159,70 @@ class Case(unittest.TestCase):
         self.assertTrue(self.cards()["a"]["fresh"])
         self.board.looks.write_text("[", encoding="utf-8")          # a spoiled file is the first start again
         self.assertEqual(self.restarted().looked["chats"], {})
+
+    def written(self, what, title, project="garden", **more):
+        """A mark made by the command. Gives its id."""
+        before = set(mark.read(mark.store()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            mark.main([what, "--title", title, "--project", project, *(x for k, v in more.items() for x in ("--" + k, v))])
+        return (set(mark.read(mark.store())) - before).pop()
+
+    def test_a_newer_mark_takes_the_place_of_the_old_one(self):
+        old = self.written("hand", "Обновить Ирис до 0.8.0", note="ссылка")
+        new = self.written("hand", "обновить  Ирис до v0.9.0-build.0012.")
+        items = mark.read(mark.store())
+        self.assertEqual((items[old]["col"], items[old]["closed"], items[old]["by"], items[old]["note"], items[old]["title"]), ("ok", "replaced", new, "ссылка", "Обновить Ирис до 0.8.0"))
+        self.assertEqual(items[new]["col"], "hand")
+        self.assertEqual(len(mark.store().read_text(encoding="utf-8").splitlines()), 3)          # nothing is taken out of the file
+        mark.write(mark.store(), {"id": old, "col": "hand", "at": self.now})                      # the person has returned it
+        self.assertNotIn("closed", mark.read(mark.store())[old])
+        for before, after in (("Проверить сборку 0006", "Проверить сборку 0010"), ("Проверить 1.7.0-build.0014", "Проверить 1.7.0 (build 15)"), ("Update Iris to 1.9.0", "Update Iris to 1.10.0")):
+            old, new = self.written("later", before), self.written("later", after)
+            self.assertEqual([mark.read(mark.store())[i]["col"] for i in (old, new)], ["ok", "later"], after)
+        old, new = self.written("ask", "Выпуск 1.5.0", q="Выпустить 1.5.0?"), self.written("ask", "Выпуск 1.6.0", q="Выпустить 1.6.0?")
+        self.assertEqual([mark.read(mark.store())[i]["col"] for i in (old, new)], ["ok", "ask"])
+
+    def test_a_mark_that_only_looks_alike_stays(self):
+        for before, after in (
+                ("Обновить Ирис до 0.8.0", "Обновить Физалис до 0.9.0"), ("Проверить печать в 1.5.0", "Проверить меню в 1.6.0"), ("Проверить 1.5.0", "Проверить 1.6.0 на ноутбуке"),
+                ("Обновить до 1.6.0", "Обновить до 1.5.0"), ("Обновить до 1.6.0", "Обновить до 1.6.0"), ("Обновить до сборки 0006", "Обновить до 1.5.0"), ("Обновить до 1.6.0-build.0014", "Обновить до 1.6.0"),
+                ("Обновить с 1.4.0 до 1.5.0", "Обновить с 1.5.0 до 1.6.0"), ("Проверить на Python 3.11.2", "Проверить на Python 3.12.1"), ("Проверить на Python версии 3.11.2", "Проверить на Python версии 3.12.1"),
+                ("Макет 1.2", "Макет 1.3"), ("Вопрос 1", "Вопрос 2"), ("Отчёт 26.12.2026", "Отчёт 27.12.2026"), ("Отчёт 26.12.26", "Отчёт 27.12.26"), ("Обновить до 1.6.0-rc1", "Обновить до 1.7.0"),
+                ("Адрес 10.0.0.1", "Адрес 10.0.0.2"), ("1.5.0", "1.6.0"), ("Посмотреть печать", "Посмотреть печать")):
+            mark.store().unlink(missing_ok=True)
+            old = self.written("hand", before)
+            self.written("hand", after)
+            self.assertEqual(mark.read(mark.store())[old]["col"], "hand", (before, after))
+        mark.store().unlink()
+        kept = [self.written("hand", "Обновить до 1.5.0", "iris"), self.written("later", "Обновить до 1.5.0"), self.written("hand", "Обновить до 1.5.0", ""), self.written("ask", "Обновить до 1.5.0", q="Сейчас?")]
+        mark.write(mark.store(), {"id": "s:a:1", "col": "hand", "at": self.now, "project": "garden", "title": "Обновить до 1.5.0"})
+        self.written("hand", "Обновить до 1.6.0")
+        self.written("hand", "Обновить до 1.6.0", "")
+        self.written("ask", "Обновить до 1.6.0", q="Кнопкой?")
+        self.written("done", "Обновить до 1.7.0")
+        self.assertEqual({mark.read(mark.store())[i]["col"] for i in kept}, {"hand", "later", "ask"})
+        self.assertEqual(mark.read(mark.store())["s:a:1"]["col"], "hand")
+
+    def test_a_request_to_update_this_program_closes_itself(self):
+        done = {"u1": "Обновить Очанку до 1.7.0", "u2": "обновить «Очанку» до сборки 0006 кнопкой", "u3": "Update Busy Eyebright to v1.7.0-build.0015.", "u4": "Обновить программу Очанка до версии 1.6.0"}
+        stay = {"n1": "Обновить Очанку до 1.7.1", "n2": "Обновить Очанку до 1.7.0-build.0016", "n3": "Обновить Ирис до 1.6.0", "n4": "Обновить до 1.6.0", "n5": "Обновить Очанку до 1.6.0 и проверить отзыв",
+                "n6": "Обновить Очанку до 1.6.0 на ноутбуке", "n7": "Проверить Очанку 1.6.0", "n8": "Обновить Очанку", "n9": "Обновить Очанку до 1.6"}
+        for key, title in {**done, **stay}.items():
+            self.mark(key, "hand", session=None, title=title)
+        self.mark("u5", "later", session=None, title="Обновить до 1.5.0", project="busy-eyebright", note="Выпуск уже на GitHub")
+        self.mark("n10", "hand", session=None, title="Обновить Очанку до 1.6.0", note="Видно ли старой версии новую")
+        self.mark("n11", "ask", session=None, title="Обновить Очанку до 1.6.0", q=["Сейчас?"])
+        self.board.refresh()                        # the version is not known: nothing is judged
+        self.assertEqual([i for i in mark.read(self.board.marks).values() if i["col"] == "ok"], [])
+        self.board.installed = mark.subject("program v1.7.0-build.0015")[1]
+        self.assertEqual(self.board.installed, ((1, 7, 0), 15))
+        self.board.refresh()
+        self.assertEqual({k for k, i in mark.read(self.board.marks).items() if i["col"] == "ok" and i["closed"] == "updated"}, {*done, "u5"})
+        self.assertEqual({k for k, i in mark.read(self.board.marks).items() if i["col"] != "ok"}, {*stay, "n10", "n11"})
+        self.assertEqual({c["id"]: c.get("closed") for c in self.board.data["cards"] if c["col"] == "ok"}, dict.fromkeys([*done, "u5"], "updated"))
+        size = self.board.marks.stat().st_size
+        self.board.refresh()
+        self.assertEqual(self.board.marks.stat().st_size, size)
 
     def test_strange_marks_do_not_stop_the_board(self):
         with open(self.board.marks, "a", encoding="utf-8") as out:
@@ -1121,11 +1443,14 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/")[0], 200)
         self.assertEqual(ask("/?app=1&lang=en&theme=dark")[0], 200)
         self.assertNotIn("%TEXTS%", ask("/")[1].decode())
+        self.assertIn(b"function words(", ask("/markdown.js")[1])
         self.assertEqual(json.loads(ask("/api/board")[1])["cards"][0]["col"], "ask")
         self.assertEqual(ask("/api/state", Origin="https://evil.example")[0], 403)
         self.assertEqual(json.loads(ask("/api/state")[1]), self.board.state())
         self.assertEqual(ask("/api/board", Host="evil.example")[0], 403)
         self.assertEqual(ask("/api/move", body, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual([ask("/api/" + k, {"id": "plan-0001"}, Origin="https://evil.example", Content_Type="application/json")[0] for k in ("plan", "unplan", "run", "folders")], [403] * 4)
+        self.assertEqual([ask("/api/" + k, {"id": "plan-0001"}, Content_Type="application/json")[0] for k in ("plan", "unplan", "run", "folders")], [400] * 4)
         self.assertEqual(ask("/api/move", body, Content_Type="text/plain")[0], 400)
         self.assertEqual(ask("/api/seen", {"session": "a"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
         self.assertEqual([ask("/api/seen", {"session": k}, Content_Type="application/json")[0] for k in ("a", "nobody")], [200, 400])
@@ -1478,6 +1803,31 @@ else:
                 session.ask({"id": 1}, lambda reply: reply)
         self.assertIsNotNone(session.talk.poll())
 
+    def test_watch_limits(self):
+        asker = self.board.asker
+        asker.folder.mkdir(parents=True, exist_ok=True)
+        settings = asker.folder / "settings.json"
+        settings.write_text('{"WatchLimits":false}', encoding="utf-8")
+        self.assertFalse(asker.due(self.now))
+        asker.tell()
+        def status():
+            data = json.loads(asker.file.read_text(encoding="utf-8"))
+            return data["watching"], data["why"]
+        self.assertEqual(status(), (False, "off"))
+        self.programs(codex=self.CODEX, agy=self.AGY)
+        self.assertEqual(asker.details()["cost"]["codex"]["kb"], 276)
+        self.assertEqual(status(), (False, "off"))
+        settings.write_text('{}', encoding="utf-8")
+        asker.looked = 0
+        with unittest.mock.patch.object(board.asking, "metered", return_value=True) as check:
+            self.assertFalse(asker.due(self.now))
+            self.assertFalse(asker.due(self.now + 59))
+            check.assert_called_once_with()
+        asker.tell()
+        self.assertEqual(status(), (False, "metered"))
+        asker.cost["codex"]["kb"] = 10241
+        self.assertEqual(asker.when((0, ""), asker.asked[(0, "")]), asker.asked[(0, "")] + board.asking.REST * 4)
+
     def test_the_numbers_are_told_to_other_programs(self):
         self.account("anna@example.com")
         self.programs(claude={"main": self.claude("anna@example.com", 20, 30)}, codex={"result": {"rateLimits": {**self.CODEX["result"]["rateLimits"], "credits": {"balance": "134.1147520000"}}}}, agy=self.AGY)
@@ -1679,6 +2029,87 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         # The coloured part is what is left, the mark is the part of the time that is left. No mark without the end of the period, nothing coloured after it.
         self.assertEqual(bars, [["half bad", ["5%", "5%"]], ["half", ["80%"]], ["half", ["80%"]], ["half fast", ["60%", "75%"]]])
         self.assertEqual([x.split("\n")[-1] for x in titles], ["Not spent faster than evenly.", "80% left.", "80% left.", "Spent faster than evenly."])
+
+    def markdown(self, *said, then="shown"):
+        """What the page makes of these words: its own functions with elements that only remember. Code between tags, and letters as they are."""
+        page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = """const el=(t,c,x)=>({t,className:c||'',style:{},kids:x==null?[]:[x],append(...a){this.kids.push(...a)},setAttribute(){}}),LANG='en',tr=0,toast=0;
+const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textAlign:''}${n.value!=null?' '+n.value:''}${n.t=='input'?n.checked?' x':' -':''}${n.href?' '+n.href:''}|${n.kids.map(flat).join('')}}`;
+""" + (ROOT / "board" / "markdown.js").read_text(encoding="utf-8") + page[page.index("const SHOWN="):page.index("const from=c=>")] + page[page.index("function linked("):page.index("function count(")] \
+            + "\nconst shown=t=>words(el('div'),t,{}).kids.map(flat).join('');" + f"console.log(JSON.stringify({json.dumps(said)}.map({then})))"
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        return json.loads(done.stdout.decode())
+
+    def shows(self, said):
+        for (words, right), shown in zip(said.items(), self.markdown(*said)):
+            with self.subTest(words):
+                self.assertEqual(shown, right)
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_tables_in_answers(self):
+        table = lambda head, *rows: "{div|{table|{thead|{tr|" + head + "}}{tbody|" + "".join("{tr|" + r + "}" for r in rows) + "}}}"
+        self.shows({
+            "Итог:\n| Имя | Цена |  |\n|:---|---:|:-:|\n| **a** `b` | 5 | [x](https://example.com/) |\nВсё.":
+                "{p|Итог:}" + table("{th|Имя}{th right|Цена}{th center|}", "{td|{b|a} {code|b}}{td right|5}{td center|{a https://example.com/|x}}") + "{p|Всё.}",
+            "a | b\n--- | ---\n1 | 2": table("{th|a}{th|b}", "{td|1}{td|2}"),
+            "|a|b|\n|-|-|\n|x \\| y|`p | q`|\n|`p \\| q`||\n|1|\n|1|2|3|": table("{th|a}{th|b}", "{td|x | y}{td|{code|p | q}}", "{td|{code|p | q}}{td|}", "{td|1}{td|}", "{td|1}{td|2 | 3}"),
+            "|a|b|\n|-|-|\n|`|`|": table("{th|a}{th|b}", "{td|`}{td|`}"),
+            "- пункт\n\n  |a|\n  |-|\n  |1|": "{ul|{li|{p|пункт}" + table("{th|a}", "{td|1}") + "}}",
+            # Cut in the middle, or not a table at all.
+            "|a|b|\n|-|-|\n|1|**2…": table("{th|a}{th|b}", "{td|1}{td|**2…}"),
+            "|a|b|\n|-|-…": "{p||a|b|\n|-|-…}",
+            "|a|b|": "{p||a|b|}",
+            "cat a | sort | uniq\n---": "{p|cat a | sort | uniq}{hr|}",
+        })
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_the_rest_of_markdown_in_answers(self):
+        self.shows({
+            "- a\n  - b\n    1. c\n- d": "{ul|{li|{p|a}{ul|{li|{p|b}{ol|{li 1|{p|c}}}}}}{li|{p|d}}}",
+            "1. a\n   ```\n   x\n     y\n   ```\n\n2. b\n5. c": "{ol|{li 1|{p|a}{pre|x\n  y}}{li 2|{p|b}}{li 5|{p|c}}}",
+            "3. a\n3. b\n3. c": "{ol|{li 3|{p|a}}{li 4|{p|b}}{li 5|{p|c}}}",
+            "10. a\n  - b\n    - c": "{ol|{li 10|{p|a}{ul|{li|{p|b}{ul|{li|{p|c}}}}}}}",
+            "- [ ] a\n- [x] b": "{ul|{li|{input -|}{p|a}}{li|{input x|}{p|b}}}",
+            "# A\n## B ##\n#### C\n#no": "{h3|A}{h4|B}{h5|C}{p|#no}",
+            "> a\n> - b\n\n---\nc": "{blockquote|{p|a}{ul|{li|{p|b}}}}{hr|}{p|c}",
+            "*a* _b_ ~~c~~ ***d*** **e `**` *f* g**": "{p|{em|a} {em|b} {s|c} {b|{em|d}} {b|e {code|**} {em|f} g}}",
+            "**a\nb**, **слово**м": "{p|{b|a\nb}, {b|слово}м}",
+            "```py\na | b\n# c\n": "{pre|a | b\n# c\n}",                                   # without its end
+            "````\n```\n````\nx": "{pre|```}{p|x}",
+            "2026. Год\nстрока": "{p|2026. Год\nстрока}",
+            "![кот](https://example.com/cat.png)": "{p|{a https://example.com/cat.png|кот}}",       # nothing is loaded by itself
+            "[a](javascript:alert(1)) <img src=x onerror=alert(1)>": "{p|[a](javascript:alert(1)) <img src=x onerror=alert(1)>}",
+            "| <b>x</b> |\n|-|": "{div|{table|{thead|{tr|{th|<b>x</b>}}}{tbody|}}}",
+        })
+        source = (ROOT / "board" / "markdown.js").read_text(encoding="utf-8")
+        self.assertNotRegex(source, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|[А-Яа-яЁё]|el\('(img|iframe|script)")
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_ordinary_text_is_not_markdown(self):
+        plain = ["*.py и *.js", "*.py,*.js", "*.py и src/*", "src/** и lib/**", "**/*.js, **/*.ts", "**/a и b/**", "5 * 3 * 2, 2**3**4, a*b*c", "* * * * *", "*/5 * * * * run", "SELECT *, count(*) from (*)", "char *p, *q; int *a,*b",
+                 "__init__ и __main__", "_private_name, a_b_c, _x", "dir/_a_/b", r"D:\_x_ и C:\a\*", "ls | grep a | wc", "~/a и ~/b", "a ~ b ~~ c", "*args, **kwargs", "** a **", "1.5 и 2) нет", "+ добавлено", "f(**a, **b)"]
+        self.assertEqual(self.markdown(*plain), ["{p|" + t + "}" for t in plain])
+        self.assertEqual([board.plain(t) for t in plain if not t.startswith(("* ", "~/"))], [t for t in plain if not t.startswith(("* ", "~/"))])
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_a_line_of_a_card_has_no_marks(self):
+        self.assertEqual(self.markdown("**Взять** `a_b`, *это* или [то](https://example.com/)?", "- [ ] ~~a~~ **b `*.py`**", "*.py | src/**", then="t=>bare(t)"),
+                         ["Взять a_b, это или то?", "a b *.py", "*.py | src/**"])
+        self.assertEqual(board.short("**Готово.** *Да*, `*.py` и ~~нет~~ ***всё***\n\n| a | b |\n|---|---|\n| 1 | 2 |\n* пункт"), "Готово. Да, *.py и нет всё пункт")
+        self.assertEqual(board.short("| a |"), "| a |")
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_long_and_broken_answers_are_shown_quickly(self):
+        """A message has at most 20 000 letters; none of them may hang the page."""
+        bits = ["*", "**a ", "*a ", "_a ", "~~a", "`", "`a", "``a ", "[", "[a](", "![", "|", "|a", "- ", "> ", "1. ", "#", "# ", "-", "\t", " ", "a|b\n-|-\n", "|a|`\n", "- a\n\n", "```\n", "**`a", "*`a` ", "\\", "https://a.b/", "- a\n" + " " * 60, "# a" + " " * 200]
+        some = [(b * 20_000)[:20_000] for b in bits] + ["\n".join(" " * n + "- a" for n in range(190)), "|a|b|\n|-|-|\n" + "|**1**|`2`|\n" * 1500]
+        shown = self.markdown(*some, then="t=>{const b=performance.now();shown(t);bare(t);return performance.now()-b}")
+        self.assertLess(max(shown), 5000, dict(zip(bits, shown)))
+        for t in some:
+            began = time.time()
+            board.short(t)
+            self.assertLess(time.time() - began, 5, t[:9])
 
     def test_codex_spending(self):
         million = 1_000_000
@@ -1979,12 +2410,14 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
         for start, ends in (("reply_", "busy wait closed limit"), ("sent_", "sending came queued unknown"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
-                            ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other")):
+                            ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other"),
+                            ("now_", "read edit write delete run find web helper skill other"), ("helper_", "works done cut"),
+                            ("watch_", "command request helper silent no_log begins waits git"), ("todo_", "command request helper silent no_log begins waits git")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
-        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py"))
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/planning.py") if (ROOT / f).is_file())
         server = set(re.findall(r"""(?:say|Refusal|attempt|no)\(["'](\w+\.\w+)["']""", code))
-        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_"}, set())
+        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_", "now_", "helper_", "watch_", "todo_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
         self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
 

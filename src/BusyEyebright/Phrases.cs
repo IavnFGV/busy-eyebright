@@ -18,5 +18,27 @@ internal static class Phrases
         _ => Speech.Text("board.quiet"),
     };
 
+    /// <summary>What has gone wrong, and with which chat.</summary>
+    internal static (string Words, string More) Warning(IReadOnlyList<Trouble> troubles)
+    {
+        var first = troubles[0];
+        var words = first.Why switch
+        {
+            "command" => Speech.Text("trouble.command"),
+            "request" => Speech.Text("trouble.request"),
+            "helper" => Speech.Text("trouble.helper"),
+            "silent" => Speech.Text("trouble.silent"),
+            "no_log" => Speech.Text("trouble.no-log"),
+            "begins" => Speech.Text("trouble.begins"),
+            "waits" => Speech.Text("trouble.waits"),
+            "git" => Speech.Text("trouble.git"),
+            "board" => Speech.Text("trouble.board"),
+            "night" => Speech.Text("trouble.night"),
+            _ => Speech.Text("trouble.stopped"),
+        };
+        var more = first.Why == "night" ? Speech.Text("trouble.night-more") : first.Title == "" ? Speech.Text("trouble.board-more") : first.Project + ": " + first.Title;
+        return (words, troubles.Count > 1 ? more + "\n" + Speech.Text("trouble.others", troubles.Count - 1) : more);
+    }
+
     internal static string Tip(BoardState state) => Speech.Text("tray.tip", Name, State(state));
 }

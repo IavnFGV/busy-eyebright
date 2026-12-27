@@ -118,7 +118,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     /// <summary>What is chosen, every field by its name: another one in the file must not get into a report by itself.</summary>
     private void Chosen() => diary.Changed("state",
         ("with_windows", WithWindows), ("check_updates", Settings.CheckUpdates), ("theme", Theme.Choice.ToString()), ("pair", Theme.Pair.Id), ("language", Speech.Choice.ToString()),
-        ("shown_in", Speech.Russian ? "ru" : "en"), ("animation", Settings.Animation), ("board_maximized", Settings.BoardMaximized), ("board_place", Settings.BoardPlace != null),
+        ("shown_in", Speech.Russian ? "ru" : "en"), ("animation", Settings.Animation), ("tell_troubles", Settings.TellTroubles), ("board_maximized", Settings.BoardMaximized), ("board_place", Settings.BoardPlace != null),
         ("chat_place", Settings.ChatPlace != null), ("limits_folded", Settings.LimitsFolded), ("adopted", Settings.Adopted), ("settings", Settings.Source));
 
     private void Prepare()
@@ -193,13 +193,15 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
             (what, took) => diary.Often("board", what, what is "board_fell" or "board_missing" ? what : null, took),
             (problem, took) => diary.Often("board_answer", "board_answer", problem, took));
         board.Changed += () => Dispatcher.BeginInvoke(() => Tell(null));
+        board.Troubled += troubles => Dispatcher.BeginInvoke(() => Warn(troubles));
         Tell(null);
         board.Start();
     }
 
     private ChildBoard Child()
     {
-        var start = files.Command("--child", "--port", "0");
+        // Only an installed program tells its version: by it the board closes requests to update.
+        var start = files.Command(["--child", "--port", "0", .. !Apart && Services is { App.Version: { Released: true } version } ? ["--installed", version.Tag] : Array.Empty<string>()]);
         return new(stand?.Dress(start) ?? start, LogFile, diary.Board);
     }
 
@@ -280,6 +282,20 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     }
 
     private void Say(string words, string more) => hint!.Say(words, more, tray!.Bounds(), longer: true);
+
+    /// <summary>One hint for everything that has gone wrong since the last look. Who has the board before the eyes reads it on the cards.</summary>
+    private void Warn(IReadOnlyList<Trouble> troubles)
+    {
+        if (closing || hint == null) return;
+        if (troubles.Any(trouble => trouble.Why == "night")) // The computer is about to be turned off: said in any case, with the button that stops it.
+        {
+            ShowBoard();
+            troubles = [.. troubles.Where(trouble => trouble.Why == "night")];
+        }
+        else if (!Settings.TellTroubles || window is { IsActive: true }) return;
+        var (words, more) = Phrases.Warning(troubles);
+        Say(words, more);
+    }
 
     /// <summary>The menu and the hint have their language from the beginning, so another one brings new ones.</summary>
     private void Tell()

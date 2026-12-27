@@ -1,17 +1,29 @@
 {
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
+  "planned": [{"project": "Garden", "agent": "claude", "account": "anna", "text": "Remind about watering a day before the heat"}],
   "cards": [
     { "id": "demo-1", "col": "ask", "project": "Weather", "title": "Forecast for a week", "q": ["Which city comes first?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84, "fresh": true },
     { "id": "demo-2", "col": "ask", "project": "Routes", "title": "A map for the bicycle", "q": ["A light map or a dark one?", "Show the climbs?"], "link": "C:\\demo\\map\\bike.html", "ago": 2700, "account": "studio", "agent": "claude", "cost": 3.2 },
     { "id": "demo-3", "col": "stuck", "project": "Library", "title": "Search by author", "note": "The limit is used up, it renews in an hour", "ago": 5400, "account": "studio", "agent": "claude", "cost": 6.71 },
-    { "id": "demo-4", "col": "now", "project": "Recipes", "title": "Shopping list", "note": "Adding up the same products from three recipes", "ago": 40, "account": "anna", "agent": "claude", "cost": 0.92, "notes": [{"id": "nt4aa", "col": "hand", "title": "Look at the list on a phone", "ago": 600}, {"id": "nt4bb", "col": "later", "title": "Sorting by the sections of the shop", "ago": 700}, {"id": "nt4cc", "col": "ok", "title": "A dictionary of the same products", "ago": 800}] },
-    { "id": "demo-5", "col": "now", "project": "Garden", "title": "Planting calendar", "note": "Checking the dates for tomatoes", "ago": 15, "account": null, "agent": "codex", "cost": 0.4 },
+    { "id": "demo-4", "col": "now", "project": "Recipes", "title": "Shopping list", "note": "Adding up the same products from three recipes", "ago": 40, "account": "anna", "agent": "claude", "cost": 0.92, "goal": "To forget nothing in the shop", "doing": ["run", "the check of the word list"], "helpers": [{"id": "h4aa", "agent": "claude", "kind": "Explore", "task": "Find where the names of products differ", "model": "claude-demo", "state": "works", "ago": 240, "long": 230}, {"id": "h4bb", "agent": "codex", "task": "Check the sums of grams and pieces", "model": "gpt-demo", "state": "done", "ago": 900, "long": 420}], "notes": [{"id": "nt4aa", "col": "hand", "title": "Look at the list on a phone", "ago": 600}, {"id": "nt4bb", "col": "later", "title": "Sorting by the sections of the shop", "ago": 700}, {"id": "nt4cc", "col": "ok", "title": "A dictionary of the same products", "ago": 800}] },
+    { "id": "demo-5", "col": "now", "project": "Garden", "title": "Planting calendar", "note": "Checking the dates for tomatoes", "ago": 15, "account": null, "agent": "codex", "cost": 0.4, "watch": {"level": "doubt", "why": "command", "what": "the build of the calendar", "ago": 1500} },
     { "id": "demo-6", "col": "hand", "project": "Recipes", "title": "Printing recipes", "note": "The page for printing is ready", "ago": 9000, "account": "anna", "agent": "claude", "cost": 2.15, "notes": [{"id": "nt6aa", "col": "hand", "title": "Look at the printed page", "note": "The agent cannot see the printer", "ago": 9000}, {"id": "nt6bb", "col": "ok", "title": "Large letters for the kitchen", "ago": 9100}], "fresh": true },
     { "id": "demo-7", "col": "later", "project": "Garden", "title": "Watering the garden", "note": "The schedule is ready", "ago": 40000, "account": null, "agent": "codex", "cost": 0.77, "notes": [{"id": "nt7aa", "col": "later", "title": "Watering reminder", "note": "Come back to it in spring", "ago": 40000}] },
     { "id": "demo-8", "col": "ok", "project": "Weather", "title": "Icons of rain and snow", "note": "Drawn and in their places", "ago": 14000, "account": "anna", "agent": "claude", "cost": 1.1, "notes": [{"id": "nt8aa", "col": "ok", "title": "Icon of rain", "ago": 14000}, {"id": "nt8bb", "col": "ok", "title": "Icon of snow", "ago": 14100}], "fresh": true },
     { "id": "demo-9", "col": "ok", "project": "Library", "title": "Book covers", "note": "They load twice as fast", "ago": 21000, "account": "studio", "agent": "claude", "cost": 4.05 }
   ],
   "feeds": {
+    "demo-4&helper=h4aa": [
+      ["me", "Find products that have different names in the recipes."],
+      ["find", "tomato"],
+      ["read", "recipes/friday.md"],
+      ["say", "Six pairs found, checking the other recipes."]
+    ],
+    "demo-4&helper=h4bb": [
+      ["me", "Check whether grams and pieces are added up right."],
+      ["run", "python -m unittest shopping"],
+      ["say", "The sums are right, no mistakes."]
+    ],
     "demo-6": [
       ["me", "Make a page of a recipe for printing."],
       ["edit", "recipes/print.css"],
@@ -34,7 +46,7 @@
       ["write", "shopping/names.json"],
       ["edit", "shopping/list.py"],
       ["run", "python -m unittest"],
-      ["say", "**The tests pass.** Adding up the same products from three recipes."]
+      ["say", "**The tests pass.** Adding up the same products from three recipes.\n\n| Product | Recipes | To buy |\n|:---|:---:|---:|\n| Tomatoes | 3 | **900 g** |\n| Sour cream | 2 | 400 g |\n| Dill | 1 | 1 bunch |\n\nWhat is left:\n\n- [x] add up the same products\n- [ ] sort the list by the sections of the shop"]
     ],
     "demo-1": [
       ["me", "Make a forecast for the week for the main page."],

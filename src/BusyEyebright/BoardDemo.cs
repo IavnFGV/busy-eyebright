@@ -91,10 +91,20 @@ internal sealed class BoardDemo : IBoardRun
         {
             "/" => ("text/html; charset=utf-8", Page() ?? Encoding.UTF8.GetBytes(Stub)),
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
+            "/markdown.js" => ("text/javascript; charset=utf-8", File("markdown.js")),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),
             "/api/feed" => (json, Bytes(Feed(address))),
             "/api/choices" => (json, Bytes(Choices())),
+            "/api/limits" => (json, Bytes(new JsonObject
+            {
+                ["ok"] = true, ["cost"] = new JsonObject
+                {
+                    ["claude"] = new JsonObject { ["starts"] = 42, ["kb"] = 1176, ["cpu"] = 31.5, ["peak"] = 214_000_000, ["read"] = 88_000_000, ["written"] = 2_100_000 },
+                    ["codex"] = new JsonObject { ["starts"] = 2, ["kb"] = 552, ["cpu"] = 1.9, ["peak"] = 96_000_000, ["read"] = 37_000_000, ["written"] = 400_000 },
+                    ["board"] = new JsonObject { ["cpu"] = 64.2, ["peak"] = 71_000_000, ["read"] = 24_000_000, ["written"] = 9_000_000 },
+                },
+            })),
             "/api/spending" => (json, Bytes(Spending())),
             "/api/attach" => (json, Bytes(new JsonObject { ["ok"] = true, ["file"] = "demo" })),
             "/api/reply" => (json, Bytes(new JsonObject { ["ok"] = true, ["state"] = "came" })),
@@ -148,12 +158,29 @@ internal sealed class BoardDemo : IBoardRun
                 note!["at"] = now - (double)note["ago"]!;
                 note.AsObject().Remove("ago");
             }
+            if (card["watch"] is { } watch) watch["at"] = now - (double)watch["ago"]!;
+            foreach (var helper in card["helpers"]?.AsArray() ?? [])
+            {
+                var began = now - (double)helper!["ago"]!;
+                (helper["began"], helper["last"]) = (began, began + (double)helper["long"]!);
+            }
             cards.Add(card);
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
-        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
     }
+
+    /// <summary>A task that waits for its start.</summary>
+    private JsonArray Planned(double now) => new([.. Read()["planned"]!.AsArray().Select((made, i) =>
+    {
+        var (task, account) = (made!.DeepClone().AsObject(), (string?)made["account"]);
+        foreach (var (key, value) in new (string, JsonNode?)[]
+        {
+            ("id", $"demo-plan-{i}"), ("at", now - 7200), ("place", "Windows"), ("folder", @"C:\demo\" + (string)made["project"]!), ("title", (string)made["text"]!), ("copy", false), ("email", account == null ? null : account + "@example.com"),
+        }) task[key] = value;
+        return (JsonNode)task;
+    })]);
 
     /// <summary>What is said and done in a made-up chat. All of it comes at once, and there is never anything new.</summary>
     private JsonObject Feed(string address)
@@ -175,7 +202,11 @@ internal sealed class BoardDemo : IBoardRun
     private JsonArray Choices() => new(new JsonObject
     {
         ["place"] = "Windows", ["accounts"] = new JsonArray("anna@example.com", "studio@example.com"), ["agents"] = new JsonArray("claude", "codex", "antigravity"),
-        ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().Select(name => (JsonNode)new JsonObject { ["folder"] = @"C:\demo\" + (string)name!, ["project"] = (string)name!, ["git"] = true })]),
+        // The first project lies in two folders.
+        ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().SelectMany((name, i) => i == 0 ? new[] { (string)name!, (string)name! + " 2" } : [(string)name!], (name, folder) => (JsonNode)new JsonObject
+        {
+            ["folder"] = @"C:\demo\" + folder, ["project"] = (string)name!, ["key"] = (string)name!, ["git"] = true, ["linked"] = folder != (string)name!,
+        })]),
     });
 
     /// <summary>What is left: one is almost used up, one is measured long ago.</summary>

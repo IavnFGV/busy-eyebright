@@ -198,6 +198,20 @@ public sealed class Tests
         var page = await client.GetStringAsync(await demo.Address);
         Assert.Contains("const TEXTS={\"ru\"", page);
         Assert.DoesNotContain("%TEXTS%", page);
+        Assert.Contains("function words(", await client.GetStringAsync(new Uri((await demo.Address)!, "/markdown.js")));
+    }
+
+    [Fact]
+    public void AWarningNamesTheTroubleAndTheChat()
+    {
+        Speech.Load(typeof(App).Assembly);
+        Speech.Choose(LanguageChoice.English);
+        Trouble one = new("a|request|5", "request", "garden", "Beds");
+        Assert.Equal(("The model has not answered for a long time", "garden: Beds"), Phrases.Warning([one]));
+        Assert.Equal("garden: Beds\nAnd more chats: 2", Phrases.Warning([one, one, one]).More);
+        Assert.Equal("The board has not been updated for a while", Phrases.Warning([new("board|1", "board", "", "")]).Words);
+        Assert.Equal(("The computer turns off in 5 minutes", "All chats are done. It can be stopped on the board."), Phrases.Warning([new("night|1|2", "night", "", "")]));
+        Assert.Equal("A chat has stopped", Phrases.Warning([one with { Why = "something new" }]).Words);
     }
 
     /// <summary>Every window, the menu and the hint in both languages and themes, and then the life of the same windows.</summary>
@@ -318,8 +332,9 @@ public sealed class Tests
         // One chat is one card with its marks inside, also when an older board names it by a mark. What is new has a sign until the chat is opened.
         const string signs = "[...document.querySelectorAll('.card')].filter(b=>b.querySelector('.pill')).map(b=>b.of.id).sort().join()";
         Assert.Equal("\"demo-1,demo-6,demo-8\"", await board.Page.Run(signs));
-        Assert.Equal("9", await board.Page.Run("document.querySelectorAll('.card').length"));
-        Assert.Equal("2", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of.id=='demo-4').querySelectorAll('.nt').length"));
+        Assert.Equal("[9,1]", await board.Page.Run("[document.querySelectorAll('.card:not([data-p])').length,document.querySelectorAll('.card[data-p]').length]")); // Chats, and a task that has not begun.
+        Assert.Equal("2", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of?.id=='demo-4').querySelectorAll('.nt:not(.more)').length"));
+        Assert.Equal("3", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of?.id=='demo-4').querySelectorAll('.nt.more').length")); // What for, what now, who helps.
         Assert.Equal("\"demo-6\"", await board.Page.Run("key(find('nt6aa'))"));
         await board.Page.Run("show(find('nt6aa'))");
         for (var i = 0; i < 100 && await board.Page.Run("document.querySelectorAll('#feed .newline').length") != "1"; i++) await Task.Delay(50);

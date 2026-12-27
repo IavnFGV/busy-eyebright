@@ -13,10 +13,14 @@ public sealed class AppSettings
     public string Theme { get; set; } = "System";
     public string? Pair { get; set; }
     public string Language { get; set; } = "System";
+    public bool WatchLimits { get; set; } = true;
     public bool Animation { get; set; } = true;
 
     /// <summary>Look for a new version once a day.</summary>
     public bool CheckUpdates { get; set; } = true;
+
+    /// <summary>Say near the clock when something is wrong with a chat.</summary>
+    public bool TellTroubles { get; set; } = true;
 
     /// <summary>The window of the board opens over the whole screen until the user makes it smaller.</summary>
     public bool BoardMaximized { get; set; } = true;

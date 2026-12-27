@@ -19,6 +19,8 @@ while (!$closed.IsCompleted) {
     try {
         $stream = $client.GetStream()
         $reader = New-Object IO.StreamReader $stream
+        $first = $reader.ReadLine()
+        if ($first -notlike '*api/state*') { [IO.File]::AppendAllText((Join-Path $Folder 'asked.txt'), "$first`n") }
         while ($reader.ReadLine()) { }
         $body = [IO.File]::ReadAllBytes((Join-Path $Folder 'state.json'))
         $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")

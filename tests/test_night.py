@@ -1,0 +1,171 @@
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(ROOT / "board"), str(ROOT / "skills" / "board")]
+import night
+
+
+class NightCase(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.file, self.acts, self.offs, self.calm, self.renew = Path(temp.name) / "night.json", [], [], True, None
+        self.at = 1_800_000_000
+        clock = unittest.mock.patch("night.time.time", lambda: self.at)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.night = self.make()
+
+    def make(self, power=True):
+        made = night.Night(self.file, lambda key, hung: self.acts.append((key, hung)), lambda key: "Сделано всё, что просили. " * 6 if key != "short" else "Готово.", lambda key: self.calm,
+                           lambda card: self.renew, (lambda: self.offs.append(self.at)) if power else None)
+        made.begin = lambda job: job()
+        return made
+
+    def card(self, key="a", col="now", **more):
+        return {"session": key, "col": col, "works": col == "now", "title": "Полив", "project": "garden", "agent": "claude", "job": "12345678", "reply": {"how": "busy" if col == "now" else "closed"}, **more}
+
+    def go(self, *cards, seconds=0, step=30):
+        """The board looks every half a minute."""
+        for _ in range(max(1, seconds // step)):
+            self.at += step
+            self.night.step(cards, self.at)
+
+    def stages(self):
+        return {c["session"]: c["stage"] for c in self.night.told(self.at)["chats"]}
+
+    def test_everything_is_done_and_the_computer_goes_off_once(self):
+        self.assertTrue(self.night.start([self.card(), self.card("b", "ok")], True, True))
+        self.assertEqual(self.stages(), {"a": "works"})             # who had finished before is not watched
+        self.go(self.card(), seconds=3600)
+        self.go(self.card(col="ok"), seconds=night.CALM)
+        self.assertIsNone(self.night.told(self.at)["left"])
+        self.go(self.card(col="ok"), seconds=90)
+        self.assertGreater(self.night.told(self.at)["left"], 0)
+        self.go(self.card(col="ok"), seconds=night.COUNT + 60)
+        self.assertEqual(len(self.offs), 1)
+        self.go(self.card(col="ok"), seconds=3600)
+        self.assertEqual(len(self.offs), 1)
+        again = self.make()                                         # the summary is there in the morning
+        self.assertEqual((again.on, again.now["why"], again.now["chats"]["a"]["stage"]), (False, "off", "done"))
+        self.assertIn("Сделано", again.told(self.at)["chats"][0]["report"])
+
+    def test_any_doubt_keeps_the_computer_on(self):
+        doubts = {"asks": self.card(col="ask", q=["Какой цвет?"]), "asks with a trouble": self.card(col="ask", trouble="Лимит"), "failed": self.card(col="stuck", note="Ошибка", reply={"how": "no"}),
+                  "limit": self.card(col="stuck", reply={"how": "limit"}), "works": self.card(), "doubt": self.card(watch={"level": "doubt"}), "stuck": self.card(watch={"level": "stuck"}, job=None),
+                  "gone": None, "lost": self.card(col="ok", lost=True), "strange": self.card(col="new")}
+        for name, card in doubts.items():
+            self.night = self.make()
+            self.night.start([self.card()], False, True)
+            self.go(*([card] if card else []), seconds=2 * 3600)
+            self.assertEqual((self.offs, self.night.on), ([], True), name)
+            self.night.close("person")
+
+    def test_a_new_chat_or_a_word_stops_the_countdown(self):
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ok"), seconds=night.CALM + 60)
+        self.assertIsNotNone(self.night.told(self.at)["left"])
+        self.go(self.card(col="ok"), self.card("b"))
+        self.assertIsNone(self.night.told(self.at)["left"])
+        self.go(self.card(col="ok"), self.card("b", "ok"), seconds=night.CALM + 60)
+        self.night.stay()
+        self.go(self.card(col="ok"), self.card("b", "ok"), seconds=3600)
+        self.assertEqual((self.offs, self.night.now["why"]), ([], "done"))
+
+    def test_after_a_sleep_the_countdown_begins_anew(self):
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ok"), seconds=night.CALM + 60)
+        self.at += 8 * 3600
+        self.go(self.card(col="ok"))
+        self.assertEqual((self.offs, self.night.on, self.night.told(self.at)["left"]), ([], True, None))
+
+    def test_a_stuck_chat_is_restarted_twice_and_no_more(self):
+        self.night.start([self.card()], True, True)
+        stuck = self.card(watch={"level": "stuck", "why": "request"})
+        self.go(stuck, seconds=3600)
+        self.assertEqual(self.acts, [("a", True)] * 2)
+        self.assertEqual((self.stages(), self.offs), ({"a": "stuck"}, []))
+        self.assertEqual(self.night.told(self.at)["chats"][0]["again"], 2)
+
+    def test_a_restart_breaks_nothing_off(self):
+        for change, card in (({"calm": False}, {}), ({}, {"job": None})):       # a command goes on; a window of the person
+            self.night, self.calm = self.make(), change.get("calm", True)
+            self.night.start([self.card()], True, False)
+            self.go(self.card(watch={"level": "stuck"}, **card), seconds=1800)
+            self.night.close("person")
+        self.calm = True
+        self.night = self.make()
+        self.night.start([self.card()], False, False)               # not asked for
+        self.go(self.card(watch={"level": "stuck"}), seconds=1800)
+        self.go(self.card(watch={"level": "doubt"}), seconds=1800)
+        self.assertEqual(self.acts, [])
+
+    def test_what_a_finished_chat_has_begun_is_waited_for(self):
+        self.night.start([self.card()], True, True)
+        self.calm = False                                           # a build or a helper still goes on
+        self.go(self.card(col="ok"), seconds=3600)
+        self.assertEqual((self.stages(), self.offs, self.night.busy), ({"a": "works"}, [], True))
+        self.calm = True
+        self.go(self.card(col="ok"), seconds=night.CALM + night.COUNT + 90)
+        self.assertEqual(len(self.offs), 1)
+
+    def test_a_question_is_never_answered(self):
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ask", q=["Удалить старое?"], reply={"how": "wait"}), seconds=7200)
+        self.assertEqual((self.acts, self.night.told(self.at)["chats"][0]["note"]), ([], "Удалить старое?"))
+
+    def test_a_limit_is_waited_for(self):
+        self.night.start([self.card()], True, True)
+        self.renew = self.at + 7200
+        limit = self.card(col="stuck", note="Кончился лимит", reply={"how": "limit"})
+        self.go(limit, seconds=7000)
+        self.assertEqual((self.acts, self.night.busy), ([], True))  # the computer must not fall asleep meanwhile
+        self.go(limit, seconds=400)
+        self.assertEqual(self.acts, [("a", False)])
+        self.go(self.card(), seconds=600)
+        self.assertEqual(self.stages(), {"a": "works"})
+
+    def test_a_failure_of_a_restart_is_written_down(self):
+        self.night.act = lambda *_: (_ for _ in ()).throw(OSError("нет claude"))
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="stuck", note="Обрыв"), seconds=1800)
+        told = self.night.told(self.at)["chats"][0]
+        self.assertEqual((told["stage"], told["error"], told["again"]), ("failed", "нет claude", 2))
+
+    def test_no_report_is_told(self):
+        self.night.start([self.card("short")], True, False)
+        self.go(self.card("short", "ok"), seconds=900)
+        self.assertEqual((self.night.now["why"], self.night.told(self.at)["chats"][0]["report"]), ("done", ""))
+
+    def test_a_night_broken_off_is_over(self):
+        self.night.start([self.card()], True, True)
+        again = self.make()
+        self.assertEqual((again.on, again.now["why"], again.told(self.at)["chats"][0]["broken"]), (False, "closed", True))
+        self.file.write_text("{", encoding="utf-8")
+        self.assertEqual(self.make().told(self.at), {"able": True})
+
+    def test_nobody_works_and_no_power(self):
+        self.assertFalse(self.night.start([self.card(col="ok")], True, True))
+        self.night = self.make(power=False)
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ok"), seconds=3600)
+        self.assertEqual((self.night.now["off"], self.night.now["why"]), (False, "done"))
+
+    def test_the_command_does_not_force(self):
+        ran = []
+        night.power_off(lambda args, **_: ran.append(args))
+        self.assertEqual(ran, [["shutdown.exe", "/s", "/t", "0"]])      # any /t above zero means /f too
+
+    def test_when_a_limit_renews(self):
+        limits = [{"service": "claude", "email": "anna@example.com", "windows": [[300, 100, 50], [10080, 60, 900]]}, {"service": "codex", "windows": [[300, 99, 70], [10080, 98, 300]]}]
+        ask = lambda agent, email=None: night.renewal(limits, {"agent": agent, "email": email}, 10)
+        self.assertEqual((ask("claude", "anna@example.com"), ask("claude", "b@example.com"), ask("codex")), (50, None, 300))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,6 +20,11 @@ from pathlib import Path
 COLUMN = {"ask": "ask", "hand": "hand", "later": "later", "done": "ok"}
 SHOWN = re.compile(r"\.(html?|md|txt|pdf|png|jpe?g|gif|webp|svg)$", re.I)       # files the board opens by a click
 NAMES = {"ask": "Ждёт ответа", "hand": "Проверить", "later": "Отложено", "ok": "Готово"}
+CLOSED = {"replaced": "заменена новой", "updated": "уже обновлено"}       # what has closed a mark by itself
+BUILD = r"(?:build|сборк\w*)[\s.№#-]*(\d+)"
+VERSION = re.compile(rf"(?<![\w.-])(?:v?(\d+\.\d+\.\d+)(?:[\s,(-]*{BUILD}\)?)?|{BUILD})(?!\w|[.+-]\w)", re.I)
+# "Check on Python 3.12.1": the version is of something else, and another one is another check.
+FOREIGN = re.compile(r"\b(?:на|под|в|во|с|со|из|on|in|with|under|from) (?:(?!до\b|to\b)[^\s#]+ ){1,3}#")
 
 
 def folder(cwd):
@@ -58,7 +63,10 @@ def read(path):
     for line in lines:
         try:
             event = json.loads(line)
-            items.setdefault(event["id"], {}).update(event)
+            item = items.setdefault(event["id"], {})
+            if "col" in event:
+                item.pop("closed", None)        # it was about the last move
+            item.update(event)
         except (ValueError, KeyError, TypeError):
             continue
     # One line of another program or a half of an item must not stop the whole board.
@@ -70,6 +78,45 @@ def write(path, event):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8", newline="\n") as out:
         out.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def subject(title):
+    """What a title is about, with # in place of its version, and the version: ((1, 7, 0), 15), either part may be None. ("", None) when there is not exactly one."""
+    found = list(VERSION.finditer(title))
+    if len(found) != 1:
+        return "", None
+    whole, build, alone = found[0].groups()
+    if whole and re.search(r"\b(19|20)\d\d\b|^\d\d\.\d\d\.\d\d$", whole):
+        return "", None         # a date
+    rest = " ".join((title[:found[0].start()] + " # " + title[found[0].end():]).lower().replace("ё", "е").split()).rstrip(" .!")
+    if FOREIGN.search(rest) or not re.search(r"[^\W\d_]", rest):
+        return "", None
+    build = build or alone
+    return rest, (tuple(map(int, whole.split("."))) if whole else None, int(build) if build else None)
+
+
+def newer(one, two):
+    """Whether the first version is surely newer. A build number alone and a version alone cannot be compared."""
+    (a, m), (b, n) = one, two
+    if (a is None) != (b is None):
+        return False
+    builds = m is not None and n is not None
+    return a > b and not (builds and m < n) if a != b else builds and m > n
+
+
+def replaced(items, new):
+    """Ids of the open marks that this one takes the place of: the same project, column and title, only of an older version. In doubt a mark stays."""
+    rest, version = subject(new["title"])
+    if not version or not new.get("project") or new["col"] == "ok":
+        return []
+    asks = lambda x: [VERSION.sub("#", q) for q in x.get("q") or []]
+    found = []
+    for i, x in items.items():
+        if i != new["id"] and not i.startswith("s:") and x["col"] == new["col"] and x.get("project") == new["project"] and asks(x) == asks(new):
+            other, old = subject(x["title"])
+            if other == rest and newer(version, old):
+                found.append(i)
+    return found
 
 
 def main(argv=None):
@@ -93,7 +140,7 @@ def main(argv=None):
     if a.what == "list":
         for i, x in items.items():
             if (a.all or x.get("col") != "ok") and (not project or x.get("project") == project):
-                print(f"{i}  {NAMES.get(x.get('col'), '?')}  {x.get('project') or '-'}: {x.get('title')}" + "".join(f"\n      {q}" for q in x.get("q") or []))
+                print(f"{i}  {NAMES.get(x.get('col'), '?')}  {x.get('project') or '-'}: {x.get('title')}" + (f" ({CLOSED[x['closed']]})" if x.get("closed") in CLOSED else "") + "".join(f"\n      {q}" for q in x.get("q") or []))
         return 0
     if a.what == "close":
         if a.id not in items:
@@ -112,8 +159,12 @@ def main(argv=None):
         event["link"] = os.path.abspath(a.link)
         if not SHOWN.search(a.link) or not os.path.isfile(a.link):
             parser.error(f"--link {a.link}: an address, or a file that is there: html, md, txt, pdf, a picture")
-    write(path, {k: v for k, v in event.items() if v is not None})
+    event = {k: v for k, v in event.items() if v is not None}
+    write(path, event)
     print(f"marked {new}")
+    for old in replaced(items, event):
+        write(path, {"id": old, "col": "ok", "at": time.time(), "closed": "replaced", "by": new})
+        print(f"closed {old}, replaced by {new}: {items[old]['title']}")
     return 0
 
 
