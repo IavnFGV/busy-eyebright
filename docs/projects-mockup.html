@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Очанка: вкладка «Проекты»</title>
+<meta name="claude:search" content="Макет вкладки «Проекты» для доски агентов Очанка. Слева список проектов, справа папки проекта, кто в нём может работать и последние чаты. Кнопки открывают пробные окна: новый проект, папка без проекта, новый чат, продолжение под другим аккаунтом. Данные выдуманы.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--surface:light-dark(#FBFAF8,#1D1C1B);--raised:light-dark(#fff,#2A2827);--ink:light-dark(#171513,#F6F3EF);--muted:light-dark(#635D57,#B3ABA3);--line:light-dark(#17151322,#FFFFFF24);--accent:light-dark(#2B46C4,#9DB0FF);--on:light-dark(#fff,#0C1433);--tint:light-dark(#2B46C414,#9DB0FF24);--full:light-dark(#00A37A,#1FE0AC);--warn:light-dark(#A22830,#FF9B9B)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1320px;margin:auto;padding:16px 20px 48px}
+p,h1,h2,h3{margin:0}h1{font-size:20px;line-height:27px}h2{font-size:22px;line-height:28px}h3{font-size:16px;margin-bottom:4px}
+.note,small{font-size:13px;line-height:18px;color:var(--muted)}
+.mock{background:var(--tint);border-radius:9px;padding:8px 12px;margin-bottom:16px;font-size:13px;line-height:18px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;min-height:40px;padding:6px 14px;background:var(--raised)}
+button{background:none;cursor:pointer}button:hover{background:var(--line)}
+.primary,.primary:hover{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.quiet{border-color:transparent;color:var(--muted);font-size:13px;padding:6px 8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{display:flex;overflow-x:auto;gap:4px;margin:12px 0 16px;border-bottom:1px solid var(--line)}
+nav span{flex:none;padding:8px 14px;color:var(--muted);border-bottom:2px solid transparent}nav .on{color:var(--ink);font-weight:600;border-color:var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.cols{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;align-items:start}
+#list{display:grid;gap:4px}#find{width:100%;margin-bottom:8px}
+#list button{display:grid;text-align:left;border-color:transparent;padding:8px 12px}
+#list [aria-pressed=true]{background:var(--tint);border-color:var(--accent)}#list b{font-weight:600}
+.now::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--full);margin-right:6px}
+#one{background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:grid;gap:22px}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+.row small{display:block}.row>div:last-child{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+code{font:13px/18px Consolas,ui-monospace,monospace;overflow-wrap:anywhere}
+.new{color:var(--accent);font-weight:600}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:18px 20px;width:min(600px,calc(100% - 24px))}dialog::backdrop{background:#0006}
+form{display:grid;gap:12px}label{display:grid;gap:4px;font-size:13px;color:var(--muted)}label>*{font-size:15px;color:var(--ink);width:100%}textarea{min-height:96px;resize:vertical}
+.hint{background:var(--tint);border-radius:9px;padding:8px 12px;font-size:13px;line-height:18px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:9px;width:max-content;max-width:calc(100% - 32px)}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.row{grid-template-columns:minmax(0,1fr)}.row>div:last-child{justify-content:flex-start}}
+</style></head><body><div class="wrap">
+<p class="mock">Это макет: кнопки нажимаются, но ничего не запускают. Проекты и чаты выдуманы.</p>
+<h1>Очанка</h1>
+<nav><span>Доска</span><span>Осталось сделать</span><span class="on">Проекты</span><span>Лимиты</span><span>Сутки</span><span>Расходы</span><span>Навыки</span></nav>
+<div class="bar"><button class="primary" id="bnew">Новый проект</button><button id="bfree">Чат в папке без проекта</button></div>
+<div class="cols"><div><input id="find" type="search" placeholder="Найти проект" aria-label="Найти проект"><div id="list"></div></div><div id="one"></div></div>
+</div><dialog id="dlg"><form id="form"></form></dialog><div id="toast" role="status" hidden></div>
+<script>{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const who=[['anna','Claude','осталось 55 %'],['studio','Claude','осталось 82 %'],['Codex','Codex','осталось 79 %'],['Gemini','Antigravity','осталось 92 %']];
+// been: сколько чатов было у каждого из who
+let ps=[
+{n:'Погода',f:['D:\\projects\\weather','D:\\work\\weather-icons'],when:'5 минут назад',been:[12,0,3,0],c:[['Прогноз на неделю',0,'ждёт ответа'],['Значки дождя и снега',0,'готово'],['Проверка дат',2,'готово']]},
+{n:'Рецепты',f:['D:\\projects\\recipes'],when:'сейчас',been:[8,4,0,0],c:[['Список покупок',0,'работает'],['Печать на бумаге',1,'готово']]},
+{n:'Библиотека',f:['D:\\projects\\library'],when:'вчера',been:[0,9,0,1],c:[['Поиск по автору',1,'кончился лимит'],['Обложки книг',1,'готово']]},
+{n:'Огород',f:['D:\\projects\\garden'],when:'3 дня назад',been:[0,0,6,0],c:[['Календарь посадок',2,'готово']]},
+{n:'old-notes',f:['D:\\projects\\old-notes'],when:'чатов ещё не было',been:[0,0,0,0],c:[]}],cur=ps[0],t;
+const toast=s=>{$('#toast').textContent=s;$('#toast').hidden=false;clearTimeout(t);t=setTimeout(()=>$('#toast').hidden=true,4500)};
+const chats=n=>n+' '+(n%10==1&&n%100!=11?'чат':[2,3,4].includes(n%10)&&![12,13,14].includes(n%100)?'чата':'чатов');
+function draw(){
+ const q=$('#find').value.toLowerCase();
+ $('#list').innerHTML=ps.map((p,i)=>p.n.toLowerCase().includes(q)||p.f.join().toLowerCase().includes(q)?`<button data-p="${i}" aria-pressed="${p==cur}"><b>${esc(p.n)}</b><small class="${p.when=='сейчас'?'now':''}">${p.when=='сейчас'?'Работает сейчас':esc(p.when)}</small></button>`:'').join('')||'<p class="note">Такого проекта нет</p>';
+ $('#one').innerHTML=`<div class="top"><div><h2>${esc(cur.n)}</h2></div><div><button class="quiet" data-do="name">Переименовать</button><button class="primary" data-do="chat">Начать чат</button></div></div>
+<div><h3>Папки</h3>${cur.f.map((f,i)=>`<div class="row"><div><code>${esc(f)}</code>${i?'':'<small>Главная папка</small>'}</div><div><button class="quiet" data-do="chat" data-f="${i}">Начать здесь</button>${i?`<button class="quiet" data-do="drop" data-f="${i}">Убрать из проекта</button>`:'<button class="quiet" data-do="move">Сменить путь</button>'}</div></div>`).join('')}<button data-do="add">Добавить папку</button></div>
+<div><h3>Кто может работать</h3>${who.map(([n,a,l],i)=>`<div class="row"><div><b>${n}</b>${n==a?'':` <small style="display:inline">${a}</small>`}<small>${cur.been[i]?`${chats(cur.been[i])} в этом проекте`:'<span class="new">Здесь ещё не работал.</span> При первом чате спросит, доверять ли папке'}, ${l}</small></div><div><button data-do="chat" data-w="${i}">Начать чат</button></div></div>`).join('')}</div>
+<div><h3>Последние чаты</h3>${cur.c.map(([n,w,s],i)=>`<div class="row"><div>${esc(n)}<small>${who[w][0]}, ${s}</small></div><div><button class="quiet" data-do="open">Открыть</button><button data-do="pass" data-c="${i}">Продолжить под другим</button></div></div>`).join('')||'<p class="note">Чатов пока нет. Начните первый.</p>'}</div>`}
+let sent;
+function ask(title,body,ok,fn){$('#form').innerHTML=`<h2>${title}</h2>${body}<div class="top" style="justify-content:flex-start"><button class="primary">${ok}</button><button type="button" data-x>Отмена</button></div>`;sent=fn;$('#dlg').showModal()}
+const pick=(sel,skip)=>`<label>Кто работает<select id="w">${who.map(([n,a,l],i)=>i==skip?'':`<option value="${i}"${i==sel?' selected':''}>${n}${n==a?'':' ('+a+')'}, ${l}</option>`).join('')}</select></label><p class="hint" id="trust"></p>`;
+function trust(p){const h=$('#trust'),w=$('#w');if(!w)return;const f=()=>{h.hidden=!!p?.been[w.value];h.textContent=who[w.value][0]+' в этой папке ещё не работал. Откроется окно с вопросом, доверять ли папке. Согласитесь, и чат начнётся.'};w.onchange=f;f()}
+const go=p=>{const w=$('#w').value;if(p){p.been[w]++;p.c.unshift([$('#txt').value.trim().split('\n')[0].slice(0,60)||'Новый чат',+w,'работает']);p.when='сейчас';cur=p}draw();toast('Макет: чат начат, '+who[w][0])};
+const task='<label>Что сделать<textarea id="txt"></textarea></label>';
+$('#bnew').onclick=()=>{ask('Новый проект','<label>Название<input id="nm" required placeholder="Например, Маршруты"></label><label>Папка<input id="fo" required value="D:\\projects\\"></label><p class="note">Если папки нет, Очанка её создаст. Если есть, возьмёт как она есть.</p>'+pick(1)+task,'Создать и начать',()=>{const p={n:$('#nm').value,f:[$('#fo').value],been:[0,0,0,0],c:[],when:''};ps.unshift(p);go(p)});trust()};
+$('#bfree').onclick=()=>{ask('Чат в папке без проекта','<label>Полный путь к папке<input id="fo" required placeholder="D:\\work\\site"></label><p class="note">Чат будет на доске в «Общих чатах». Позже папку можно сделать проектом или добавить в другой.</p>'+pick(1)+task,'Начать',()=>go());trust()};
+$('#find').oninput=draw;$('#list').onclick=e=>{const b=e.target.closest('[data-p]');if(b){cur=ps[b.dataset.p];draw()}};
+$('#one').onclick=e=>{const b=e.target.closest('[data-do]');if(!b)return;const d=b.dataset,p=cur;
+({chat(){ask('Начать чат: '+esc(p.n),`<label>Папка<select>${p.f.map((f,i)=>`<option${i==(d.f||0)?' selected':''}>${esc(f)}</option>`).join('')}</select></label>`+pick(d.w??1)+task,'Начать',()=>go(p));trust(p)},
+pass(){const [n,w]=p.c[d.c];ask('Продолжить под другим аккаунтом',`<p>Чат «${esc(n)}» вёл ${who[w][0]}.</p>`+pick(w==1?0:1,w)+`<label>Задание новому чату<textarea id="txt">Продолжи работу чата «${esc(n)}». Сначала прочитай его журнал и посмотри, что уже сделано.</textarea></label><p class="note">Начнётся новый чат в той же папке. Старый останется как есть.</p>`,'Продолжить',()=>go(p));trust(p)},
+name(){ask('Переименовать проект',`<label>Название на доске<input id="nm" required value="${esc(p.n)}"></label><p class="note">Папка на диске не переименуется.</p>`,'Сохранить',()=>{p.n=$('#nm').value;draw()})},
+add(){ask('Добавить папку','<label>Полный путь к папке<input id="fo" required placeholder="D:\\work\\site"></label><p class="note">Чаты из неё будут считаться в этом проекте. На диске ничего не меняется.</p>','Добавить',()=>{p.f.push($('#fo').value);draw()})},
+move(){ask('Сменить путь',`<label>Где проект теперь<input id="fo" required value="${esc(p.f[0])}"></label><p class="note">Чаты и расходы останутся в проекте. На диске ничего не переносится.</p>`,'Сохранить',()=>{p.f[0]=$('#fo').value;draw()})},
+drop(){p.f.splice(d.f,1);draw();toast('Папка убрана из проекта, на диске она осталась')},
+open(){toast('Макет: здесь откроется лента чата')}})[d.do]()};
+$('#form').onsubmit=e=>{e.preventDefault();$('#dlg').close();sent()};$('#form').onclick=e=>{if('x' in e.target.dataset)$('#dlg').close()};
+draw()}</script></body></html>
