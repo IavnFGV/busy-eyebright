@@ -1710,6 +1710,17 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         ledger.add([(f"many{i}", "a", False, [self.now, "claude-opus-5-6", 1, 0, 0, 0, 0, False, "u1"]) for i in range(501)])
         self.assertEqual(sums()[0]["a"], 1_000_501)
 
+    def test_board_at_rest_writes_nothing(self):
+        self.chat("one", (30, "user", "делай"), (20, "agent", "Готово."))
+        self.cards()
+        self.cards()
+        db = self.board.ledger.db
+        before = db.total_changes
+        self.cards()
+        self.assertEqual(db.total_changes, before)
+        self.board.ledger.know([("one", "garden", "Другое имя", "claude")], {})
+        self.assertGreater(db.total_changes, before)
+
     def test_codex_opens_in_a_terminal(self):
         here = str(self.home)
         closed = self.codex(1, (9, "user", "a"), (8, "end", "Выпустить?"), cwd=here)
