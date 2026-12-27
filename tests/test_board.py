@@ -586,6 +586,35 @@ class Case(unittest.TestCase):
         self.assertNotIn("Чайник", self.shown())
         self.assertTrue(outside.is_dir())
 
+    def test_the_chosen_folder_is_remembered(self):
+        _, given = self.project()
+        new = self.home / "projects" / "garden-new"
+        new.mkdir()
+        latest = lambda: max(self.shown()["garden"]["folders"], key=lambda f: f["used"])["folder"]
+        self.assertEqual([f["used"] for f in self.shown()["garden"]["folders"]], [0])
+        at = self.board.link({"what": "add", "place": given["place"], "folder": given["folder"], "path": str(new)})
+        self.assertEqual(latest(), at["folder"])            # the one just linked
+        use = lambda folder: self.board.shape({"what": "use", "place": given["place"], "folder": folder})
+        self.assertEqual(self.refusal(use, str(self.home)), "board.unknown_folder")
+        use(given["folder"])
+        self.again()
+        self.assertEqual(latest(), given["folder"])         # also when the program starts anew
+        stamp = self.board.used.read_bytes()
+        use(given["folder"])
+        self.assertEqual(self.board.used.read_bytes(), stamp)
+        # A chat begun in a folder makes it the first one; a planned task was chosen long ago and does not.
+        self.board.start({**given, "folder": at["folder"], "key": "start-0001"})
+        self.assertEqual(latest(), at["folder"])
+        self.board.plan({**given, "id": "plan-0001", "new": True})
+        self.board.run_planned({"id": "plan-0001"})
+        self.assertEqual(latest(), at["folder"])
+        # What is choosing a folder does not bring a project back from the archive; a damaged memory stops nothing.
+        self.board.shape({"what": "hide", "key": "garden"})
+        use(given["folder"])
+        self.assertTrue(self.shown()["garden"]["hidden"])
+        self.board.used.write_text('{"garden": {"%s": 5}}' % given["place"], encoding="utf-8")
+        self.assertEqual(latest(), at["folder"])
+
     def test_a_project_is_taken_off_the_list(self):
         _, given = self.project()
         shape = lambda what, **more: self.board.shape({"what": what, **more})
