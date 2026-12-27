@@ -31,6 +31,9 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>For tests: the chats come this much later than the page.</summary>
     internal TimeSpan Slow { get; set; }
 
+    /// <summary>For tests: how much of the five hours of the second account is spent.</summary>
+    internal int Spent { get; set; } = 30;
+
     public Task<Uri?> Address { get; }
     public Task Ended => ended.Task;
 
@@ -179,7 +182,7 @@ internal sealed class BoardDemo : IBoardRun
     private JsonArray Limits(double now)
     {
         return new(One("codex", null, null, 40, 38, 9000, 21, 300000), One("claude", "anna", null, 60, 94, 4000, 45, 200000),
-            One("claude", "studio", null, 60, 30, 12000, 62, 420000, russian() ? "Студия" : "Studio"), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
+            One("claude", "studio", null, 60, Spent, 12000, 62, 420000, russian() ? "Студия" : "Studio"), One("antigravity", null, "Gemini", 2400, 12, 15000, 8, 500000));
 
         JsonObject One(string service, string? account, string? group, double ago, int hours, double hoursEnd, int week, double weekEnd, string? name = null) => new()
         {

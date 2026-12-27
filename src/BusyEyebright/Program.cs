@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using BusyGarden.Support;
 
@@ -53,6 +54,7 @@ internal static class Program
     /// <summary>Asks the first copy to show itself. A build that cannot answer is believed.</summary>
     internal static bool Answers(EventWaitHandle show, string name, TimeSpan patience)
     {
+        AllowSetForegroundWindow(-1); // Or Windows only flashes the button on the taskbar instead of showing the window over the others.
         if (!EventWaitHandle.TryOpenExisting(name, out var answer))
         {
             show.Set();
@@ -65,4 +67,7 @@ internal static class Program
             return answer.WaitOne(patience);
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int process);
 }
