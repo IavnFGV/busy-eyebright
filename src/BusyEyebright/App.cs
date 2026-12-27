@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using BusyGarden.Wpf;
@@ -5,7 +6,8 @@ using BusyGarden.Wpf;
 namespace BusyEyebright;
 
 /// <summary>The eye near the clock, its menu, the window of the board and the one of the settings, and the board they show.</summary>
-internal sealed class App(bool demo, bool updated) : Application
+/// <param name="stand">Plays everything outside to repeat a failure.</param>
+internal sealed class App(Diary diary, bool demo = false, bool updated = false, Stand? stand = null) : Application
 {
     private static readonly TimeSpan MovePatience = TimeSpan.FromMinutes(5);
     private readonly BoardFiles files = BoardFiles.Find(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
@@ -18,12 +20,15 @@ internal sealed class App(bool demo, bool updated) : Application
     private readonly List<ChatWindow> chats = []; // The last one was used last.
     private SettingsWindow? settings;
     private bool closing, pretended;
+    private Action? deaf;
 
     internal AppSettings Settings { get; private set; } = new();
     internal Services Services { get; private set; } = null!;
     internal Theme Theme { get; private set; } = null!;
     internal Eyes Eyes { get; private set; } = null!;
     internal bool Demo => demo;
+    internal Diary Diary => diary;
+    private bool Apart => demo || stand != null || Still;
 
     /// <summary>What is known about the board now.</summary>
     internal BoardState State => before ?? board?.State ?? new(BoardStage.Starting);
@@ -42,14 +47,19 @@ internal sealed class App(bool demo, bool updated) : Application
         var first = !AppSettings.Exist;
         Settings = AppSettings.Load();
         if (!AppSettings.Exist) Settings.Save(); // Also when a broken file was put aside.
+        if (stand != null) PageView.Plain = !stand.VideoCard;
         Prepare();
+        SessionEnding += (_, _) => diary.Exit("windows");
         Animations.User = Settings.Animation;
         DispatcherUnhandledException += (_, error) =>
         {
             if (tray == null) return; // It ends the program, and Crash.Watch writes it down.
-            Services.Log(BusyGarden.Support.Crash.Operation, error.Exception);
+            diary.Failed(BusyGarden.Support.Crash.Operation, error.Exception);
             error.Handled = true; // Once it lives near the clock, one failed action does not end it.
         };
+
+        diary.Changed("place", Place.Now(Theme, Services.Install.CanInstall));
+        Chosen();
 
         tray = new TrayIcon((_, _) => { }, Phrases.Tip(State));
         tray.Follow(Theme.Flower, Eyes.Clock);
@@ -80,8 +90,24 @@ internal sealed class App(bool demo, bool updated) : Application
             (settings = MakeSettings()).UpdateFailed(failure); // The report is one press away, the log of the installer is in it.
             ShowSettings(null);
         }
+        deaf = Place.Follow(diary);
+        diary.Ready();
+        if (stand?.Window == true) ShowBoard();
         Services.Start();
     }
+
+    /// <summary>Saves the settings after a choice and writes down what is chosen now.</summary>
+    internal void Keep()
+    {
+        if (!Settings.Save()) diary.Asked("settings_save", "Refused", 0);
+        Chosen();
+    }
+
+    /// <summary>What is chosen, every field by its name: another one in the file must not get into a report by itself.</summary>
+    private void Chosen() => diary.Changed("state",
+        ("with_windows", WithWindows), ("check_updates", Settings.CheckUpdates), ("theme", Theme.Choice.ToString()), ("pair", Theme.Pair.Id), ("language", Speech.Choice.ToString()),
+        ("shown_in", Speech.Russian ? "ru" : "en"), ("animation", Settings.Animation), ("board_maximized", Settings.BoardMaximized), ("board_place", Settings.BoardPlace != null),
+        ("chat_place", Settings.ChatPlace != null), ("limits_folded", Settings.LimitsFolded), ("adopted", Settings.Adopted), ("settings", Settings.Source));
 
     private void Prepare()
     {
@@ -89,7 +115,7 @@ internal sealed class App(bool demo, bool updated) : Application
         Speech.Choose(AppSettings.Choice<LanguageChoice>(Settings.Language));
         var pair = BusyGarden.Motion.Data.Colors.Current.Pairs.Any(pair => pair.Id == Settings.Pair) ? Settings.Pair : null;
         Theme = Theme.Attach(this, "eyebright", pair, AppSettings.Choice<ThemeChoice>(Settings.Theme));
-        Services = new Services(demo, () => Settings.CheckUpdates);
+        Services = new Services(diary, Apart, () => Settings.CheckUpdates, stand);
         Eyes = new Eyes(Theme.Flower);
     }
 
@@ -110,9 +136,10 @@ internal sealed class App(bool demo, bool updated) : Application
     internal async void Adopt()
     {
         Tell(new(BoardStage.Moving));
+        var clock = Stopwatch.StartNew();
         var result = await Adoption.Run(() => files.Command("--adopt", "--lang", Speech.Russian ? "ru" : "en"), MovePatience);
         if (closing) return;
-        Services.Log("adopt", result.Done ? null : "NotMoved");
+        diary.Asked("adopt", result.Done ? null : "NotMoved", clock.ElapsedMilliseconds);
         Problem = result.Problem;
         if (result.Done) // It may have a word for the user all the same.
         {
@@ -141,7 +168,7 @@ internal sealed class App(bool demo, bool updated) : Application
     private void Finish()
     {
         Settings.Adopted = true;
-        Settings.Save();
+        Keep();
         StartBoard();
     }
 
@@ -150,11 +177,18 @@ internal sealed class App(bool demo, bool updated) : Application
     private void StartBoard()
     {
         if (board != null) return;
-        board = new Board(demo ? () => new BoardDemo(files.Pages, () => Speech.Russian) : () => new ChildBoard(files.Command("--child", "--port", "0"), LogFile),
-            what => Services.Log("board", what == "board_started" ? null : what));
+        board = new Board(demo ? () => new BoardDemo(files.Pages, () => Speech.Russian) : Child,
+            (what, took) => diary.Often("board", what, what is "board_fell" or "board_missing" ? what : null, took),
+            (problem, took) => diary.Often("board_answer", "board_answer", problem, took));
         board.Changed += () => Dispatcher.BeginInvoke(() => Tell(null));
         Tell(null);
         board.Start();
+    }
+
+    private ChildBoard Child()
+    {
+        var start = files.Command("--child", "--port", "0");
+        return new(stand?.Dress(start) ?? start, LogFile, diary.Board);
     }
 
     private void Tell(BoardState? now)
@@ -185,11 +219,12 @@ internal sealed class App(bool demo, bool updated) : Application
     /// <summary>The start together with Windows. A trial copy does not touch it.</summary>
     internal bool WithWindows
     {
-        get => demo || Still ? pretended : StartupRegistration.IsEnabled();
+        get => Apart ? pretended : StartupRegistration.IsEnabled();
         set
         {
-            if (demo || Still) pretended = value;
-            else StartupRegistration.SetEnabled(value);
+            if (Apart) { pretended = value; return; }
+            var clock = Stopwatch.StartNew();
+            diary.Asked("autostart", StartupRegistration.SetEnabled(value) ? null : "Refused", clock.ElapsedMilliseconds, ("on", value));
         }
     }
 
@@ -197,19 +232,21 @@ internal sealed class App(bool demo, bool updated) : Application
     /// <returns>False when the disk did not take them.</returns>
     internal bool Reset()
     {
-        Settings = new() { Adopted = Settings.Adopted };
+        Settings = new() { Adopted = Settings.Adopted, Source = "reset" };
         var saved = Settings.Save();
         if (WithWindows) WithWindows = false;
         Animations.User = Settings.Animation;
         Theme.Choose(ThemeChoice.System);
         Theme.ChoosePair(Theme.Flower.Pair ?? Theme.Flower.Id);
         Speech.Choose(LanguageChoice.System); // The last: the windows read everything again after it.
+        Chosen();
         return saved;
     }
 
     /// <summary>The cross only hides the windows, so here everything is closed for good.</summary>
-    internal void End()
+    internal void End(string why)
     {
+        diary.Exit(why);
         closing = true;
         foreach (var each in chats.ToArray()) each.Close();
         window?.CloseForGood();
@@ -223,6 +260,7 @@ internal sealed class App(bool demo, bool updated) : Application
     {
         closing = true;
         settings?.Stop();
+        deaf?.Invoke();
         tray?.Dispose();
         board?.Dispose();
         Services?.Dispose();
@@ -255,7 +293,7 @@ internal sealed class App(bool demo, bool updated) : Application
         [
             new(Speech.Text("menu.open"), ShowBoard) { Icon = "view" },
             new(Speech.Text("menu.settings"), () => ShowSettings(null)) { Icon = "settings", Dot = Services.HasUpdate ? Speech.Text("menu.new-version") : null },
-            new(Speech.Text("menu.exit"), End) { Separated = true },
+            new(Speech.Text("menu.exit"), () => End("person")) { Separated = true },
         ];
     }
 

@@ -34,7 +34,7 @@ public sealed class AppSettings
     public bool Adopted { get; set; }
 
     /// <summary>Where these come from, for the journal: first, kept, broken, newer or unreadable.</summary>
-    internal string Source { get; private set; } = "first";
+    internal string Source { get; set; } = "first";
 
     /// <summary>False before the very first start.</summary>
     internal static bool Exist => File.Exists(AppFolder.Of("settings.json"));

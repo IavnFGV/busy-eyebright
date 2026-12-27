@@ -973,13 +973,55 @@ class Case(unittest.TestCase):
                     self.assertEqual(json.load(response)["waits"], [])
                 child.stdin.close()
                 self.assertEqual(child.wait(timeout=2), 0)
-                self.assertEqual(child.stdout.read(), b"")
+                said = [json.loads(line) for line in child.stdout.read().splitlines()]
+                self.assertLessEqual({row["did"] for row in said}, {"read", "program", "limits", "prices", "place"})        # for the journal of the program
+                self.assertNotIn(str(self.home), json.dumps(said))
                 self.assertTrue((folder / "spending.db").exists())
                 self.assertFalse(mark.store(self.home).parent.exists())
             finally:
                 if child.poll() is None:
                     child.kill()
                     child.wait(timeout=2)
+
+    @unittest.skipUnless(board.WIN, "a wrapper is a thing of Windows")
+    def test_silent_program_inside_a_wrapper(self):
+        asking = board.asking
+        inner = "import time; time.sleep(60)"
+        wrapper = [sys.executable, "-c", f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"]
+        began = time.monotonic()
+        with unittest.mock.patch.object(asking, "WAIT", 2):
+            session = asking.Session(wrapper[0], wrapper[1:], {}, None)
+            with self.assertRaises(asking.NoAnswer):
+                session.ask({"id": 1}, lambda reply: reply)
+            session.close()
+            asker = asking.Asker(self.home, lambda name: sys.executable)
+            with unittest.mock.patch.object(asker, "start", lambda *a: (sys.executable, {})), self.assertRaises(subprocess.TimeoutExpired):
+                asker.run(None, "agy", wrapper[1:])
+        self.assertLess(time.monotonic() - began, 30)
+
+    def test_journal(self):
+        journal, said = board.journal, []
+        with unittest.mock.patch.object(journal, "hear", lambda line: said.append(json.loads(line))):
+            with journal.asked("limits", often=True, service="codex") as fact:
+                fact["more"] = 1
+            with self.assertRaises(texts.Refusal), journal.asked("chat_open"):
+                raise texts.Refusal("board.no_folder", folder="D:\\papers\\secret")
+            with unittest.mock.patch.object(journal, "LONG", 0.05), journal.asked("chat_start"):
+                time.sleep(0.3)
+        self.assertEqual([(s["did"], s["problem"]) for s in said], [("limits", None), ("chat_open", "board.no_folder"), ("chat_start", None), ("chat_start", None)])
+        self.assertEqual((said[0]["service"], said[0]["more"], said[2]["goes_on"], "goes_on" in said[3]), ("codex", 1, True, False))
+        self.assertGreaterEqual(said[3]["ms"], 250)
+        self.assertNotIn("secret", json.dumps(said))
+        with unittest.mock.patch.object(journal, "hear", unittest.mock.Mock(side_effect=OSError)):
+            journal.tell("read")        # the program is gone: the board must not fall because of it
+
+    def test_the_journal_knows_the_agent_and_not_the_chat(self):
+        self.chat("secret-name", (9, "user", "делай"), (8, "agent", "Готово."))
+        self.board.refresh()
+        self.assertEqual(self.board.facts({"session": "secret-name", "text": "secret words", "files": ["a"]}), {"agent": "claude", "linux": not board.WIN, "files": 1})
+        self.assertEqual(self.board.facts({"agent": "secret", "place": "Windows"}), {"agent": None, "linux": False, "files": 0})
+        self.assertEqual(self.board.facts([])["agent"], None)
+        self.assertEqual({k: v for k, v in self.board.size().items() if k != "linux"}, {"logs": 1, "cards": 1, "accounts": 1})
 
     def test_a_chat_without_a_log_tells_by_its_own_state(self):
         key, job = "0a1b2c3d-0000-4000-8000-000000000001", self.home / ".claude" / "jobs" / "0a1b2c3d"

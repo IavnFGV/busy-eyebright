@@ -29,7 +29,7 @@ public sealed class Tests
 {
     /// <summary>The tests never touch the settings and the data of the person who runs them.</summary>
     [ModuleInitializer]
-    internal static void Setup() => AppFolder.Path = Path.Combine(Path.GetTempPath(), "busy-eyebright-tests-" + Guid.NewGuid().ToString("N"));
+    internal static void Setup() => AppFolder.Path = AppFolder.Usual = Path.Combine(Path.GetTempPath(), "busy-eyebright-tests-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void SettingsAreKept()
@@ -181,21 +181,6 @@ public sealed class Tests
         var page = await client.GetStringAsync(await demo.Address);
         Assert.Contains("const TEXTS={\"ru\"", page);
         Assert.DoesNotContain("%TEXTS%", page);
-    }
-
-    [Fact]
-    public void JournalHasOnlyWordsOfTheProgramAndThePlaceOfAnError()
-    {
-        var services = new Services(true, () => true);
-        services.Log("board");
-        services.Log("board", "board_fell");
-        try { throw new IOException(@"D:\papers\secret.txt"); }
-        catch (IOException error) { services.Log("crash", error); }
-        var journal = File.ReadAllText(AppFolder.Of("events.jsonl"));
-        Assert.Contains("board_fell", journal);
-        Assert.Contains("System.IO.IOException", journal);
-        Assert.Contains("Tests.JournalHasOnlyWords", journal);
-        Assert.DoesNotContain("secret", journal);
     }
 
     /// <summary>Every window, the menu and the hint in both languages and themes, and then the life of the same windows.</summary>
@@ -373,7 +358,7 @@ public sealed class Tests
         board.Show();
         await Until(() => board.Page.Ready);
         Assert.Equal("Очанка", board.Title);
-        app.End();
+        app.End("person");
         Assert.Empty(app.Windows);
 
         string[] Seen() => [.. Parts<TextBlock>(board).Where(block => block.IsVisible).Select(block => block.Text)];

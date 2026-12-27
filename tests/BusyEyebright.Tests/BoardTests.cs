@@ -24,7 +24,7 @@ public sealed class BoardTests : IDisposable
     private ProcessStartInfo Stub(string what = "") => BoardFiles.Quiet("powershell.exe",
         ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(AppContext.BaseDirectory, "stub-board.ps1"), "-Folder", folder, "-Do", what]);
 
-    private Board Make(Func<IBoardRun> start, BoardTimes? times = null) => new(start, what => { lock (said) said.Add(what); }, times ?? Quick);
+    private Board Make(Func<IBoardRun> start, BoardTimes? times = null) => new(start, (what, _) => { lock (said) said.Add(what); }, (_, _) => { }, times ?? Quick);
 
     private void Waits(params string[] ids)
     {

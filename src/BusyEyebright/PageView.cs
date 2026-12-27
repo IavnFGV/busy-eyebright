@@ -28,6 +28,7 @@ internal sealed partial class PageView : Border
     private ulong opening; // The last navigation that was let through,
     private string opened = ""; // and its address.
     private bool making, awake, ready, leaving, stale;
+    private long began; // When the browser or the page was asked for.
 
     internal PageView()
     {
@@ -36,6 +37,7 @@ internal sealed partial class PageView : Border
         patience.Tick += (_, _) =>
         {
             (Late, ready) = (true, false);
+            Did?.Invoke("page_late", core == null ? "NoBrowser" : "NoCards", Environment.TickCount64 - began);
             Place();
             Watch();
             Changed?.Invoke();
@@ -77,6 +79,9 @@ internal sealed partial class PageView : Border
     internal event Action<bool>? Folding;
     internal event Action? Changed;
     internal event Action<Exception>? Failed;
+
+    /// <summary>For the journal: what the browser did, a word about the trouble and how long it took.</summary>
+    internal event Action<string, string?, long>? Did;
 
     /// <param name="page">Null while there is no board.</param>
     internal void Show(Uri? page)
@@ -162,7 +167,12 @@ internal sealed partial class PageView : Border
         {
             if (making) return;
             making = true;
-            try { await Make(); }
+            began = Environment.TickCount64;
+            try
+            {
+                await Make();
+                Did?.Invoke("browser_start", null, Environment.TickCount64 - began);
+            }
             catch (Exception error) when (error is WebView2RuntimeNotFoundException or COMException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
             {
                 Trouble = error.ToString();
@@ -180,7 +190,7 @@ internal sealed partial class PageView : Border
         going = wanted;
         Loading = true;
         Watch();
-        opening = 0;
+        (opening, began) = (0, Environment.TickCount64);
         core.Navigate(wanted + tab);
     }
 
@@ -206,6 +216,7 @@ internal sealed partial class PageView : Border
         Refreshed();
         if (leaving || ready && !Loading) return;
         Loading = false;
+        Did?.Invoke("page_open", null, Environment.TickCount64 - began);
         var (page, fresh) = (going, !ready);
         if (fresh)
         {
@@ -270,6 +281,7 @@ internal sealed partial class PageView : Border
             if (going != null && !opened.StartsWith(going.AbsoluteUri, StringComparison.Ordinal)) return; // The same, but the next one has not even begun yet: opened again two seconds later, it would lose what the user has done.
             if (e.IsSuccess) return; // An empty page yet: it tells when its cards are there.
             Trouble = e.WebErrorStatus.ToString();
+            Did?.Invoke("page_open", Trouble, Environment.TickCount64 - began);
             (Loading, ready) = (false, false);
             later.Start();
             Place();
@@ -278,6 +290,7 @@ internal sealed partial class PageView : Border
         };
         core.ProcessFailed += (_, e) => Dispatcher.BeginInvoke(() =>
         {
+            Did?.Invoke("browser_failed", e.ProcessFailedKind.ToString(), Environment.TickCount64 - began);
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) { shared = null; Forget(); }
             else if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return; // It restores the others itself.
             (ready, going, Loading) = (false, null, false);

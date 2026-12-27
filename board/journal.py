@@ -7,7 +7,7 @@ import json
 import threading
 import time
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 LONG = 10       # seconds: whatever goes on longer is written before it ends too, or nobody would know where it stopped
@@ -17,7 +17,7 @@ lock = threading.Lock()
 
 def tell(did, problem=None, ms=None, **fields):
     if hear:
-        with lock:
+        with lock, suppress(OSError, ValueError):      # the program may be gone already
             hear(json.dumps({"did": did, "problem": problem, "ms": ms, **fields}))
 
 
