@@ -34,24 +34,32 @@ public sealed class Tests
     [Fact]
     public void SettingsAreKept()
     {
-        Assert.True(AppSettings.Load().CheckUpdates);
+        Assert.Equal("first", AppSettings.Load().Source);
         Assert.True(new AppSettings { CheckUpdates = false, Language = "English", Pair = "berry", Adopted = true }.Save());
         var read = AppSettings.Load();
-        Assert.Equal((false, true, "English", "berry", true), (read.CheckUpdates, read.Animation, read.Language, read.Pair, read.Adopted));
+        Assert.Equal((false, true, "English", "berry", true, "kept"), (read.CheckUpdates, read.Animation, read.Language, read.Pair, read.Adopted, read.Source));
+        File.WriteAllText(AppFolder.Of("settings.json"), """{ "Theme": "Dark", "BoardMaximized": false }"""); // Of a version before the number.
+        read = AppSettings.Load();
+        Assert.Equal(("Dark", false, 1, "kept"), (read.Theme, read.BoardMaximized, read.Schema, read.Source));
+        using (File.Open(AppFolder.Of("settings.json"), FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Equal("unreadable", AppSettings.Load().Source);
         File.Delete(AppFolder.Of("settings.json"));
     }
 
     [Theory]
-    [InlineData("{ broken")]
-    [InlineData("null")]
-    [InlineData("")]
-    [InlineData("""{ "Theme": 3 }""")]
-    public void BrokenSettingsAreKeptAside(string text)
+    [InlineData("{ broken", "broken")]
+    [InlineData("null", "broken")]
+    [InlineData("", "broken")]
+    [InlineData("""{ "Theme": 3 }""", "broken")]
+    [InlineData("""{ "Schema": 0 }""", "broken")]
+    [InlineData("""{ "Schema": "two" }""", "broken")]
+    [InlineData("""{ "Schema": 2, "CheckUpdates": false }""", "newer")]
+    public void SettingsOfAnotherFormatAreKeptAside(string text, string source)
     {
         Directory.CreateDirectory(AppFolder.Path);
         File.WriteAllText(AppFolder.Of("settings.json"), text);
-        Assert.True(AppSettings.Load().CheckUpdates);
-        Assert.True(new AppSettings().Save());
+        var read = AppSettings.Load();
+        Assert.Equal((true, source), (read.CheckUpdates, read.Source));
+        Assert.True(read.Save());
         Assert.Equal(text, File.ReadAllText(AppFolder.Of("settings.broken.json")));
         File.Delete(AppFolder.Of("settings.json"));
         File.Delete(AppFolder.Of("settings.broken.json"));
@@ -135,6 +143,15 @@ public sealed class Tests
         var russian = Read("ru");
         Assert.Equal(russian.Order(), Read("en").Order());
         Assert.Equal(russian.Order(), used.Distinct().Order());
+    }
+
+    /// <summary>The page cannot read the times of the garden, so its own number is checked here. It moves nothing itself.</summary>
+    [Fact]
+    public void PageHasTheTimesOfTheGarden()
+    {
+        var page = File.ReadAllText(Path.Combine(Home(), "..", "..", "board", "page.html"));
+        Assert.Contains($"const HINT={BusyGarden.Motion.Data.Timings.Get("hint").Seconds * 1000};", page);
+        Assert.DoesNotMatch(@"transition:(?!none)|animation:|@keyframes|behavior:", page);
     }
 
     /// <summary>A copy that does not answer must not look as if all is well. A build that cannot answer is believed.</summary>
@@ -334,6 +351,10 @@ public sealed class Tests
         Assert.Equal("\"demo-2\"", await board.Page.Run("beside.cur?.id"));
         await board.Page.Run("tell('detach','demo-1')"); // It is still open at the exit.
         await Until(() => app.LastChat?.Page.Ready == true);
+
+        await Flash.Watch(app, board, settings);
+        await Keyboard.Walk(app, board, settings);
+        await Until(() => board.Page.Ready);
 
         // The usual settings come back, and what is not a choice stays.
         settings.Section = 1;
