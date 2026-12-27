@@ -1,5 +1,7 @@
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import re
@@ -926,6 +928,70 @@ class Case(unittest.TestCase):
         self.assertTrue(self.cards()["a"]["fresh"])
         self.board.looks.write_text("[", encoding="utf-8")          # a spoiled file is the first start again
         self.assertEqual(self.restarted().looked["chats"], {})
+
+    def written(self, what, title, project="garden", **more):
+        """A mark made by the command. Gives its id."""
+        before = set(mark.read(mark.store()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            mark.main([what, "--title", title, "--project", project, *(x for k, v in more.items() for x in ("--" + k, v))])
+        return (set(mark.read(mark.store())) - before).pop()
+
+    def test_a_newer_mark_takes_the_place_of_the_old_one(self):
+        old = self.written("hand", "Обновить Ирис до 0.8.0", note="ссылка")
+        new = self.written("hand", "обновить  Ирис до v0.9.0-build.0012.")
+        items = mark.read(mark.store())
+        self.assertEqual((items[old]["col"], items[old]["closed"], items[old]["by"], items[old]["note"], items[old]["title"]), ("ok", "replaced", new, "ссылка", "Обновить Ирис до 0.8.0"))
+        self.assertEqual(items[new]["col"], "hand")
+        self.assertEqual(len(mark.store().read_text(encoding="utf-8").splitlines()), 3)          # nothing is taken out of the file
+        mark.write(mark.store(), {"id": old, "col": "hand", "at": self.now})                      # the person has returned it
+        self.assertNotIn("closed", mark.read(mark.store())[old])
+        for before, after in (("Проверить сборку 0006", "Проверить сборку 0010"), ("Проверить 1.7.0-build.0014", "Проверить 1.7.0 (build 15)"), ("Update Iris to 1.9.0", "Update Iris to 1.10.0")):
+            old, new = self.written("later", before), self.written("later", after)
+            self.assertEqual([mark.read(mark.store())[i]["col"] for i in (old, new)], ["ok", "later"], after)
+        old, new = self.written("ask", "Выпуск 1.5.0", q="Выпустить 1.5.0?"), self.written("ask", "Выпуск 1.6.0", q="Выпустить 1.6.0?")
+        self.assertEqual([mark.read(mark.store())[i]["col"] for i in (old, new)], ["ok", "ask"])
+
+    def test_a_mark_that_only_looks_alike_stays(self):
+        for before, after in (
+                ("Обновить Ирис до 0.8.0", "Обновить Физалис до 0.9.0"), ("Проверить печать в 1.5.0", "Проверить меню в 1.6.0"), ("Проверить 1.5.0", "Проверить 1.6.0 на ноутбуке"),
+                ("Обновить до 1.6.0", "Обновить до 1.5.0"), ("Обновить до 1.6.0", "Обновить до 1.6.0"), ("Обновить до сборки 0006", "Обновить до 1.5.0"), ("Обновить до 1.6.0-build.0014", "Обновить до 1.6.0"),
+                ("Обновить с 1.4.0 до 1.5.0", "Обновить с 1.5.0 до 1.6.0"), ("Проверить на Python 3.11.2", "Проверить на Python 3.12.1"), ("Проверить на Python версии 3.11.2", "Проверить на Python версии 3.12.1"),
+                ("Макет 1.2", "Макет 1.3"), ("Вопрос 1", "Вопрос 2"), ("Отчёт 26.12.2026", "Отчёт 27.12.2026"), ("Отчёт 26.12.26", "Отчёт 27.12.26"), ("Обновить до 1.6.0-rc1", "Обновить до 1.7.0"),
+                ("Адрес 10.0.0.1", "Адрес 10.0.0.2"), ("1.5.0", "1.6.0"), ("Посмотреть печать", "Посмотреть печать")):
+            mark.store().unlink(missing_ok=True)
+            old = self.written("hand", before)
+            self.written("hand", after)
+            self.assertEqual(mark.read(mark.store())[old]["col"], "hand", (before, after))
+        mark.store().unlink()
+        kept = [self.written("hand", "Обновить до 1.5.0", "iris"), self.written("later", "Обновить до 1.5.0"), self.written("hand", "Обновить до 1.5.0", ""), self.written("ask", "Обновить до 1.5.0", q="Сейчас?")]
+        mark.write(mark.store(), {"id": "s:a:1", "col": "hand", "at": self.now, "project": "garden", "title": "Обновить до 1.5.0"})
+        self.written("hand", "Обновить до 1.6.0")
+        self.written("hand", "Обновить до 1.6.0", "")
+        self.written("ask", "Обновить до 1.6.0", q="Кнопкой?")
+        self.written("done", "Обновить до 1.7.0")
+        self.assertEqual({mark.read(mark.store())[i]["col"] for i in kept}, {"hand", "later", "ask"})
+        self.assertEqual(mark.read(mark.store())["s:a:1"]["col"], "hand")
+
+    def test_a_request_to_update_this_program_closes_itself(self):
+        done = {"u1": "Обновить Очанку до 1.7.0", "u2": "обновить «Очанку» до сборки 0006 кнопкой", "u3": "Update Busy Eyebright to v1.7.0-build.0015.", "u4": "Обновить программу Очанка до версии 1.6.0"}
+        stay = {"n1": "Обновить Очанку до 1.7.1", "n2": "Обновить Очанку до 1.7.0-build.0016", "n3": "Обновить Ирис до 1.6.0", "n4": "Обновить до 1.6.0", "n5": "Обновить Очанку до 1.6.0 и проверить отзыв",
+                "n6": "Обновить Очанку до 1.6.0 на ноутбуке", "n7": "Проверить Очанку 1.6.0", "n8": "Обновить Очанку", "n9": "Обновить Очанку до 1.6"}
+        for key, title in {**done, **stay}.items():
+            self.mark(key, "hand", session=None, title=title)
+        self.mark("u5", "later", session=None, title="Обновить до 1.5.0", project="busy-eyebright", note="Выпуск уже на GitHub")
+        self.mark("n10", "hand", session=None, title="Обновить Очанку до 1.6.0", note="Видно ли старой версии новую")
+        self.mark("n11", "ask", session=None, title="Обновить Очанку до 1.6.0", q=["Сейчас?"])
+        self.board.refresh()                        # the version is not known: nothing is judged
+        self.assertEqual([i for i in mark.read(self.board.marks).values() if i["col"] == "ok"], [])
+        self.board.installed = mark.subject("program v1.7.0-build.0015")[1]
+        self.assertEqual(self.board.installed, ((1, 7, 0), 15))
+        self.board.refresh()
+        self.assertEqual({k for k, i in mark.read(self.board.marks).items() if i["col"] == "ok" and i["closed"] == "updated"}, {*done, "u5"})
+        self.assertEqual({k for k, i in mark.read(self.board.marks).items() if i["col"] != "ok"}, {*stay, "n10", "n11"})
+        self.assertEqual({c["id"]: c.get("closed") for c in self.board.data["cards"] if c["col"] == "ok"}, dict.fromkeys([*done, "u5"], "updated"))
+        size = self.board.marks.stat().st_size
+        self.board.refresh()
+        self.assertEqual(self.board.marks.stat().st_size, size)
 
     def test_strange_marks_do_not_stop_the_board(self):
         with open(self.board.marks, "a", encoding="utf-8") as out:

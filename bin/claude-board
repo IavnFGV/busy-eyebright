@@ -47,6 +47,7 @@ import showing  # noqa: E402
 import spending  # noqa: E402
 import starting  # noqa: E402
 import texts  # noqa: E402
+import updated  # noqa: E402
 
 WIN = os.name == "nt"
 DAY = 86400
@@ -895,6 +896,7 @@ class Board:
         self.popen, self.run = subprocess.Popen, subprocess.run
         self.reveal = getattr(os, "startfile", None)
         self.data = {"ready": False}
+        self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, 0          # filling: how many old logs are read by now
@@ -958,6 +960,7 @@ class Board:
             except OSError as error:
                 journal.tell("place", journal.kind(error), often=True, linux=bool(place.proc), at=journal.place(error))
                 continue        # a Linux may stop at any moment
+        self.close_updated(now)
         # A log changed lately may hold only old words. It is remembered all the same, or it would be read from its beginning every time.
         for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP and c.main not in held]:
             del self.chats[path], self.where[path]
@@ -967,6 +970,15 @@ class Board:
         if any(card.get("works") for card in self.data["cards"]):
             self.awake()
         self.keep()
+
+    def close_updated(self, now):
+        for key in updated.fulfilled(self.items, self.installed):
+            event = {"id": key, "col": "ok", "at": now, "closed": "updated"}
+            try:
+                mark.write(self.sources[key], event)
+            except OSError:
+                continue        # a Linux has stopped, the next reading tries again
+            self.items[key].update(event)
 
     def codex(self, place, now):
         known = [p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "codex"]
@@ -1205,7 +1217,7 @@ class Board:
         if moved:
             column = None if moved["col"] == "ok" and moved["at"] < now - DAY else moved["col"]
             words = {**{k: moved[k] for k in ("q", "note", "why") if moved.get(k)}, **words, "at": moved["at"]}
-        notes = [{k: m[k] for k in ("id", "col", "title", "note", "why", "advice", "link", "q", "at") if m.get(k)} for m in sorted(marks, key=lambda m: -m["at"])
+        notes = [{k: m[k] for k in ("id", "col", "title", "note", "why", "advice", "link", "q", "at", "closed") if m.get(k)} for m in sorted(marks, key=lambda m: -m["at"])
                  if not (m["col"] == "ask" and info["user"] > m["at"] or m["col"] == "ok" and m["at"] < now - DAY)]      # answered in the chat, or done long ago
         has = {n["col"] for n in notes} | {column}
         shown = "ask" if "ask" in has else column if column in ("now", "stuck") else next((c for c in ("hand", "later", "ok") if c in has), None)
@@ -1806,7 +1818,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):
@@ -2015,6 +2027,7 @@ def main():
     parser.add_argument("--data", type=Path)
     parser.add_argument("--child", action="store_true")
     parser.add_argument("--stand", action="store_true", help=argparse.SUPPRESS)     # a failure is repeated here: no Linux and no network, docs/journal.md
+    parser.add_argument("--installed", default="", help=argparse.SUPPRESS)          # the version of the program that starts the board
     parser.add_argument("--adopt", action="store_true")
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--lang", choices=["ru", "en"], default="ru", help="of the problem --adopt and --release tell")
@@ -2068,6 +2081,7 @@ def main():
             webbrowser.open(url)
         return
     board = Board([Place("Windows" if WIN else "Linux", Path.home())] if a.stand else None, folder=a.data)
+    board.installed = mark.subject("program " + a.installed)[1]
     if a.stand:
         board.prices.due = lambda: []
     try:

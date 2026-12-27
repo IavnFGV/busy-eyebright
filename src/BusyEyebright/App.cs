@@ -199,7 +199,8 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
 
     private ChildBoard Child()
     {
-        var start = files.Command("--child", "--port", "0");
+        // Only an installed program tells its version: by it the board closes requests to update.
+        var start = files.Command(["--child", "--port", "0", .. !Apart && Services is { App.Version: { Released: true } version } ? ["--installed", version.Tag] : Array.Empty<string>()]);
         return new(stand?.Dress(start) ?? start, LogFile, diary.Board);
     }
 
