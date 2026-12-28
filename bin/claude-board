@@ -1887,10 +1887,13 @@ class Board:
 
     def agreed(self, key, asked):
         """Claude asks in its window whether to trust the folder. The page comes again with the same key until the person has answered."""
-        if asked["window"].poll() is None and time.time() < asked["until"]:
+        closed = asked["window"].poll() is not None
+        if not closed and time.time() < asked["until"]:
             return {"waits": True}
         del self.agreeing[key]
-        raise texts.Refusal("board.not_agreed")
+        refusal = texts.Refusal("board.not_agreed")
+        refusal.facts["why"] = "closed" if closed else "late"
+        raise refusal
 
     def wait(self, place, job, long=5):
         """The full number of a chat just started: Claude writes its file about a second later."""

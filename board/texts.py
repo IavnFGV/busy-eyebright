@@ -33,6 +33,7 @@ class Refusal(ValueError):
     def __init__(self, key, **given):
         super().__init__(say(key, **given))
         self.key, self.given = key, given
+        self.facts = {}         # for the journal: short words named in the code, never of a chat or a folder
 
     def say(self, lang):
         return say(self.key, lang, **self.given)
