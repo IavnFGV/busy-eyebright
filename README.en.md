@@ -80,6 +80,7 @@ Agents write down what they have not finished and what only you can check. All o
 - **"Not wanted"** asks why. The next chat of the project sees the reason and does not offer the same again.
 - **"Plan"** moves the chosen things to the board, into the "Planned" column. From there you start them one by one or all of a project at once.
 - What you gave to a chat leaves the list when the chat has begun, and its card tells how much is done. If the chat ends and leaves something open, it comes back to the list with a note.
+- **You see when a thing was added:** the day, the time and how long ago. New ones are on top.
 - "It is done", "Not wanted" and "Plan" can be taken back at once with "Undo".
 
 ### A new task
@@ -87,11 +88,12 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">
-  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, who works, an account with what is left of its limit, the text" width="792">
+  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, who works, an account with what is left of its limit, the text and an attached picture" width="792">
 </picture>
 
 - A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
-- **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why.
+- **A picture or a file can go with the task:** paste a screenshot with `Ctrl+V`, drop a file on the window or press "Attach". Up to 10 files, 30 MB each. The chat gets them with its first message.
+- **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings and files. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why.
 - **“Release a version when everything is ready”** allows the release in advance: one phrase is added to the task, and you see it in the chat. Several things in one task make one release. Without the tick there is no phrase.
 - The account with the most left of its limit is chosen for you.
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.

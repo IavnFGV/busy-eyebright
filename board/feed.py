@@ -46,6 +46,14 @@ def mine(text):
     return text, {"files": files} if files else {}
 
 
+def called(text):
+    """The same words for a title: a message of files alone is called by their names."""
+    if f"{ATTACHED}/" not in text and f"{ATTACHED}\\" not in text:
+        return text
+    words, given = mine(text)
+    return words or ", ".join(given.get("files", [])) or text
+
+
 def asked(given):
     """Questions with their choices, a line each."""
     return "\n".join("\n".join([str(q.get("question") or q.get("title") or ""), *("– " + str(o.get("label")) for o in q.get("options") or [] if isinstance(o, dict) and o.get("label"))])

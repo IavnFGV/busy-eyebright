@@ -119,7 +119,7 @@ def questions(text):
 
 
 def short(text, size=160):
-    text = plain(text)
+    text = plain(feed.called(text))
     text = " ".join((re.sub(r"^\s*\|.*$", "", text, flags=re.M).strip() or text).split())       # a table is not for one line
     return text if len(text) <= size else text[:size - 1].rstrip() + "…"
 
@@ -943,7 +943,7 @@ class Board:
             self.line = None
         self.lock, self.starting = threading.Lock(), threading.Lock()
         self.awake, self.program = stay_awake, asking.program
-        self.sender = sending.Sender(self, folder)
+        self.sender = sending.Sender(self, folder, self.plans.held)
         self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
         try:
             looked = json.loads(self.looks.read_text(encoding="utf-8"))
@@ -1700,7 +1700,7 @@ class Board:
             told = b""
         return ["--no-daemon"] if b"--no-daemon" in told else []
 
-    def start_in_window(self, place, agent, text, cwd):
+    def start_in_window(self, place, agent, text, cwd, pictures=()):
         """The task goes to the program as it is: cmd.exe is not on the way, in a Linux it comes in a variable."""
         if len(text.encode("utf-16-le")) // 2 > starting.LINE:
             raise texts.Refusal("board.too_long")
@@ -1710,12 +1710,14 @@ class Board:
             start[start.index("-lic") + 1:] = [starting.linux_script(agent)]
             shared = options["env"].get("WSLENV")
             options["env"].update({starting.TASK: text, "WSLENV": f"{shared + ':' if shared else ''}{starting.TASK}/u"})
+            if pictures:
+                options["env"].update({starting.PICTURES: "\n".join(pictures), "WSLENV": f"{options['env']['WSLENV']}:{starting.PICTURES}/u"})
         else:
             program = starting.direct(name, self.program)
             if not program:
                 raise texts.Refusal("board.no_program", name=name)
             _, options = place.claude([], cwd, None, False)
-            start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.task_arguments(agent, text)]
+            start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.task_arguments(agent, text, pictures)]
         self.show(start, options)
 
     def show(self, start, options):
@@ -1730,8 +1732,9 @@ class Board:
             raise ValueError("wrong request")
         if not isinstance(given.get("marks") or [], list) or not all(isinstance(i, str) for i in given.get("marks") or []):
             raise ValueError("wrong request")
-        if given.get("release") and text.strip():       # said in the chat itself: every agent understands it, and the person sees what was allowed
-            text = text.rstrip() + "\n\n" + texts.say("board.release", given.get("lang") or "ru")
+        files = [f["id"] for f in planning.tidy(given.get("files"))]
+        # Said in the chat itself: every agent understands it, and the person sees what was allowed.
+        release = "\n\n" + texts.say("board.release", given.get("lang") or "ru") if given.get("release") and (text.strip() or files) else ""
         with self.starting:         # the second press waits here and gets the chat of the first one
             if key in self.made:
                 return self.made[key]
@@ -1744,10 +1747,15 @@ class Board:
             if not given.get("planned"):        # that one was chosen long ago
                 with self.links.lock:
                     self.use(here["place"], project, here["projects"])
+            place, pictures, begun = self.places[here["place"]], [], lambda: None
+            if given["agent"] != "claude" and given["agent"] not in here["agents"]:
+                raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
+            if files and not given.get("window"):
+                text, pictures, begun = self.sender.first(place, given["agent"], text.strip(), files)
+            text = text.rstrip() + release
             if given["agent"] != "claude":
-                if given["agent"] not in here["agents"]:
-                    raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
-                self.start_in_window(self.places[here["place"]], given["agent"], text.strip().replace("\0", ""), project["folder"])
+                self.start_in_window(place, given["agent"], text.strip().replace("\0", ""), project["folder"], pictures)
+                begun()
                 self.give(given, None, project["project"])
                 self.made[key] = {}         # its card comes with the first line of its log
                 return {}
@@ -1757,7 +1765,7 @@ class Board:
                 raise texts.Refusal("board.too_long")
             if given.get("copy") and not project["git"]:
                 raise texts.Refusal("board.no_copy")
-            place, account, cwd = self.places[here["place"]], here["accounts"][given["account"]], project["folder"]
+            account, cwd = here["accounts"][given["account"]], project["folder"]
             config, file = place.config(account), next(f for f, folder in place.settings() if folder == account)
             if given.get("window"):         # to say yes to a new folder, or when Claude cannot work in the background
                 self.window(place, [], cwd, config)
@@ -1788,6 +1796,7 @@ class Board:
             if asked:
                 starting.close(self.agreeing.pop(key)["window"])
             self.made[key] = {"job": job, "session": session}
+            begun()
             with self.lock:         # the card is there at once, the logs come later
                 if session:
                     self.begun[session] = {"job": job, "at": time.time(), "text": text.strip(), "cwd": cwd, "place": place.name, "account": account, "email": given["account"]}
@@ -1800,7 +1809,7 @@ class Board:
 
     def planned(self):
         return [{**task, "project": self.project(self.links.whose(task["place"], task["folder"], mark.folder(task["folder"]))), "email": task.get("account"),
-                 "account": task.get("account") and task["account"].split("@")[0], "title": short(task["text"])} for task in self.plans.all]
+                 "account": task.get("account") and task["account"].split("@")[0], "title": short(task["text"]) or ", ".join(f["name"] for f in task.get("files") or [])} for task in self.plans.all]
 
     def show_plans(self):
         with self.lock:
@@ -1827,6 +1836,7 @@ class Board:
             raise texts.Refusal("board.unknown_folder")
         if what["agent"] == "claude" and what["account"] not in here["accounts"]:
             raise texts.Refusal("board.unknown_account")
+        sending.readable([self.sender.files.get(f["id"]) for f in what["files"]])
         self.leave_window(key)
         self.plans.save(key, what, bool(given.get("new")))
         self.show_plans()
@@ -2168,6 +2178,11 @@ def handler(board, port):
                 self.send(200, board.asker.details())
             elif path == "/api/state":
                 self.send(200, texts.translate(board.state(), lang))
+            elif path == "/api/attached":        # to show a picture of a task that waits
+                try:
+                    self.send(200, board.sender.files.get(query.get("file", "")).read_bytes(), "application/octet-stream")
+                except (ValueError, OSError):
+                    self.send(404, {"error": "not found"})
             elif path == "/api/feed":
                 try:
                     self.send(200, board.feed(query.get("session", ""), *(int(query[k]) if query.get(k) else None for k in ("before", "after")), query.get("helper")))

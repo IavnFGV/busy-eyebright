@@ -1404,6 +1404,19 @@ class Case(unittest.TestCase):
         self.board.items["l3"]["given"]["at"] -= 3600
         self.assertIn("l3", {x["id"] for x in board.leaving.listed(self.board.items, self.board.data["cards"], self.board.project_of, self.now)})
 
+    def test_a_thing_left_remembers_when_it_has_come(self):
+        first = self.now - 3 * 86400
+        self.mark("h1", "hand", 3 * 1440, session=None)
+        self.mark("q1", "ask", 3 * 1440, session=None)
+        self.left()
+        self.board.settle({"what": "bug", "ids": ["h1"], "text": "Не открывается"})
+        mark.write(self.board.marks, {"id": "q1", "col": "later", "at": self.now})
+        self.assertAlmostEqual(self.left()["h1"]["at"], first, delta=5)
+        self.assertAlmostEqual(self.left()["q1"]["at"], self.now, delta=5)         # a question before, it has come to the list only now
+        self.board.settle({"what": "done", "ids": ["h1"]})
+        self.board.settle({"what": "back"})
+        self.assertAlmostEqual(self.left()["h1"]["at"], first, delta=5)
+
     def test_a_chat_put_aside_is_left_to_do(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
         self.assertTrue(self.board.move(self.cards()["a"]["id"], "later"))
@@ -3166,6 +3179,62 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         files.sweep(time.time() + 2 * sending.SENT)
         self.assertEqual(list(files.folder.iterdir()), [])
 
+    def test_files_of_a_new_chat(self):
+        full, given = self.project()
+        files = self.board.sender.files
+        picture, words, program = self.file("снимок.png", b"\x89PNG\r\n\x1a\n\0"), self.file("a.txt", b"x"), self.file("a.exe", b"MZ\0\1")
+        where = lambda key: files.get(key).as_posix()
+        listed = lambda *keys: [{"id": k, "name": files.get(k).name, "type": "", "size": 1} for k in keys]
+        self.assertEqual(self.refusal(self.board.start, {**given, "files": listed(program)}), "board.file_kind")
+        self.assertEqual(self.refusal(self.board.start, {**given, "files": [{"id": "0" * 32}]}), "board.file_gone")
+        for wrong in ("x", ["x"], [{"id": 5}], [{"id": "../x"}], listed(words) * (sending.FILES + 1)):
+            self.assertRaises(ValueError, self.board.start, {**given, "files": wrong})
+        self.assertEqual(self.calls, [])
+        self.board.start({**given, "files": listed(picture, words), "release": True})
+        self.assertEqual(self.calls[0][1]["input"].decode(), f'{given["text"]}\n@"{where(picture)}"\n@"{where(words)}"\n\n' + texts.say("board.release"))
+        self.assertEqual(next(c["title"] for c in self.board.data["cards"] if c.get("session") == full).split("\n")[0][:len(given["text"])], given["text"])
+        self.assertNotIn("attached", next(c["title"] for c in self.board.data["cards"] if c.get("session") == full))
+        self.calls.clear()
+        self.board.start({**given, "key": "press-0002", "text": "", "files": listed(picture)})      # a picture alone is a task too
+        self.assertEqual(self.calls[0][1]["input"].decode(), f'@"{where(picture)}"')
+        self.assertEqual(next(c["title"] for c in self.board.data["cards"] if c.get("session") == full), "снимок.png")
+        files.sweep(time.time() + 2 * sending.UNSENT)
+        self.assertEqual({p.name for p in files.folder.iterdir() if p.is_dir()}, {picture, words})
+
+    def test_files_wait_with_a_planned_task(self):
+        _, given = self.project()
+        picture, other = self.file("a.png", b"\x89PNG\r\n\x1a\n\0"), self.file("b.exe", b"MZ\0\1")
+        about = [{"id": picture, "name": "a.png", "type": "image/png", "size": 9}]
+        self.assertEqual(self.refusal(lambda: self.planned(given, files=[{"id": other}])), "board.file_kind")
+        task, = self.planned(given, text="", files=about)
+        self.assertEqual((task["title"], task["files"]), ("a.png", about))
+        self.again()
+        self.board.sender.files.sweep(time.time() + 2 * sending.UNSENT)
+        self.assertEqual([p.name for p in self.board.sender.files.folder.iterdir()], [picture])       # the other one nobody needs
+        self.board.run_planned({"id": "plan-0001"})
+        self.assertEqual(self.calls[0][1]["input"].decode(), f'@"{self.board.sender.files.get(picture).as_posix()}"')
+
+    def test_others_get_files_too(self):
+        _, given = self.project()
+        node, script, agy = self.installed()
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+        picture, words = self.file("a.png", b"\x89PNG\r\n\x1a\n\0"), self.file("a.txt", b"x")
+        paths = [str(self.board.sender.files.get(k)) for k in (picture, words)]
+        task = given["text"] + "".join(f'\n"{p}"' for p in paths)
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            for agent in ("codex", "antigravity"):
+                self.board.start({**given, "key": "press-" + agent, "agent": agent, "files": [{"id": picture}, {"id": words}]})
+        self.assertEqual([self.ran(*w) for w in self.windows], [subprocess.list2cmdline(line) for line in ([node, script, "--image=" + paths[0], "--", task], [agy, "--prompt-interactive", task])])
+
+    @unittest.skipIf(board.WIN, "a shell of Linux")
+    def test_pictures_for_codex_in_a_linux(self):
+        program = self.home / "codex"
+        program.write_text('#!/bin/bash\n[ "$1" = --help ] && exit\nprintf "%s|" "$@"\n')
+        program.chmod(0o755)
+        for pictures, said in (("/a b.png\n/c.png", "--image=/a b.png|--image=/c.png|--|two\nlines|"), (None, "--|two\nlines|")):
+            env = {**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}", starting.TASK: "two\nlines", **({starting.PICTURES: pictures} if pictures else {})}
+            self.assertEqual(subprocess.run(["bash", "-c", starting.linux_script("codex")], env=env, capture_output=True, timeout=20).stdout.decode(), said)
+
     def test_files_come_through_the_same_door(self):
         self.board.refresh()
         server = board.Server(("127.0.0.1", 0), None)
@@ -3186,6 +3255,14 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         code, told = ask(big)
         self.assertEqual((code, sorted(told), self.board.sender.files.get(told["file"]).name), (200, ["file", "ok"], "я.txt"))
         self.assertEqual(self.board.sender.files.get(told["file"]).read_bytes(), big)
+        shown = f"http://127.0.0.1:{port}/api/attached?file="
+        with urllib.request.urlopen(shown + told["file"], timeout=20) as answer:
+            self.assertEqual((answer.headers["Content-Type"], answer.read()), ("application/octet-stream", big))
+        for wrong in ("0" * 32, "../board.jsonl"):
+            with self.assertRaises(urllib.error.HTTPError) as said:
+                urllib.request.urlopen(shown + wrong, timeout=20)
+            said.exception.close()
+            self.assertEqual(said.exception.code, 404)
         self.assertEqual(ask(b"x", Origin="https://evil.example")[0], 403)
         self.assertEqual(ask(b"x", Host="evil.example")[0], 403)
         self.assertEqual(ask(b"x", "text/plain")[0], 400)

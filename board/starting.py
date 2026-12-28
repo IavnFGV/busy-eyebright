@@ -14,7 +14,7 @@ import texts
 LONGEST = 200_000       # letters of a task
 LINE = 30_000           # of a task that goes to a program as its argument: Windows takes 32767 for the whole line
 OTHERS = {"codex": "codex", "antigravity": "agy"}       # the agents that begin in a window, and their programs
-TASK = "EYEBRIGHT_TASK"
+TASK, PICTURES = "EYEBRIGHT_TASK", "EYEBRIGHT_PICTURES"
 RUN, WITH = "EYEBRIGHT_RUN", "EYEBRIGHT_WITH"           # a program for a window and its arguments
 # The window goes with the program; after an error it stays, so that the error can be read. The command line comes in variables: nothing of it is
 # read as commands. PowerShell and not cmd.exe, which takes 8191 letters at most.
@@ -84,9 +84,9 @@ def kept(start, env):
     return ["powershell.exe", "-NoLogo", "-NoProfile", "-Command", KEEPER], {**env, RUN: start[0], WITH: line}
 
 
-def task_arguments(agent, text):
-    """A task that begins with a dash stays a task."""
-    return [] if not text else ["--", text] if agent == "codex" else ["--prompt-interactive", text]
+def task_arguments(agent, text, pictures=()):
+    """A task that begins with a dash stays a task. Codex sees pictures only when they are named apart, the others by their paths in the task."""
+    return [] if not text else [*(f"--image={p}" for p in pictures), "--", text] if agent == "codex" else ["--prompt-interactive", text]
 
 
 def linux_script(agent):
@@ -95,6 +95,9 @@ def linux_script(agent):
     alone = 'alone=; command codex --help 2>/dev/null | grep -q -e --no-daemon && alone=--no-daemon; ' if agent == "codex" else ""
     run = 'command codex $alone' if agent == "codex" else f"command {program}"
     first = " ".join(task_arguments(agent, '"$task"'))
+    if agent == "codex":        # a path a line
+        alone += f'seen=(); while IFS= read -r one; do [ -n "$one" ] && seen+=("--image=$one"); done <<< "${PICTURES}"; unset {PICTURES}; '
+        first = '"${seen[@]}" ' + first
     return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 

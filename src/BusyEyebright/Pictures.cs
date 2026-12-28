@@ -77,8 +77,11 @@ internal static class Pictures
             for (var i = 0; i < 100 && await board.Page.Run("document.querySelector('#tp').options.length>1&&!!places") != "true"; i++) await Task.Delay(100);
             await board.Page.Run($"document.querySelector('#tp').selectedIndex=1;dirs();document.querySelector('#tq').value='{(Speech.Russian ? "Добавь в список покупок отделы магазина" : "Group the shopping list by the sections of the shop")}';chosen()");
             if (await board.Page.Run("document.querySelector('#go').disabled||!document.querySelector('#ta [aria-pressed=true]')") != "false") throw new InvalidOperationException("The window of a new task has nothing to choose from.");
+            // A sketch of a list, given as Ctrl+V gives it.
+            await board.Page.Run("(()=>{const c=document.createElement('canvas'),g=c.getContext('2d');c.width=220;c.height=140;g.fillStyle='#fff';g.fillRect(0,0,220,140);for(let i=0;i<4;i++){g.fillStyle=['#2f9e6e','#d9822b','#4a62d8','#b8478f'][i];g.fillRect(18,18+i*29,18,18);g.fillStyle='#9a9a9a';g.fillRect(50,23+i*29,[130,90,150,110][i],8)}c.toBlob(b=>{const d=new DataTransfer();d.items.add(new File([b],'list.png',{type:'image/png'}));document.querySelector('#tq').dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})})()");
+            await Shown("document.querySelector('#tgot img')?.naturalWidth==220", "A pasted picture is not in the window of a new task.");
             await Paged("board-task");
-            await board.Page.Run("document.querySelector('#tq').value='';document.querySelector('#task').close()");
+            await board.Page.Run("TF.files=[];document.querySelector('#tq').value='';document.querySelector('#task').close()");
             await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
             for (var i = 0; i < 50 && await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2"; i++) await Task.Delay(100);
             if (await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty: " + await board.Page.Run("[document.hidden,beside.cur?.id,$('#feed').hidden,$('#feed .fl').innerText,$('#lost').hidden,location.search,Math.round(performance.now())].join(' | ')"));
