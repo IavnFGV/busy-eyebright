@@ -3,17 +3,17 @@
   "projects": ["Погода", "Рецепты", "Маршруты", "Библиотека", "Огород"],
   "planned": [{ "project": "Огород", "agent": "claude", "account": "anna", "text": "Напомнить о поливе за день до жары" }],
   "left": [
-  {"project": "Рецепты", "kind": "h", "title": "Посмотреть список на телефоне", "note": "Не съезжают ли длинные названия"},
-  {"project": "Рецепты", "kind": "a", "title": "Сортировка по отделам магазина", "note": "Отделы уже есть в словаре продуктов"},
-  {"project": "Рецепты", "kind": "a", "title": "Пересчёт порций", "note": "Из четырёх в две и обратно"},
-  {"project": "Рецепты", "kind": "a", "title": "Рецепты с фотографий", "wait": true},
-  {"project": "Рецепты", "kind": "h", "title": "Посмотреть печать на бумаге", "note": "Агент не видит принтер"},
-  {"project": "Огород", "kind": "a", "title": "Напоминание о поливе", "note": "Вернуться весной", "wait": true},
-  {"project": "Огород", "kind": "a", "title": "Соседство растений", "note": "Что нельзя сажать рядом"},
-  {"project": "Маршруты", "kind": "h", "title": "Проехать новый маршрут", "note": "Совпадает ли длина с картой"},
-  {"project": "Маршруты", "kind": "a", "title": "Подъёмы на карте", "note": "Проверяли: на мосту показан подъём"},
-  {"project": "Огород", "kind": "a", "title": "Календарь на осень", "note": "Озимый чеснок и сидераты", "planned": true},
-  {"project": "Погода", "kind": "h", "title": "Сравнить прогноз с окном", "note": "Три дня подряд", "planned": true}
+  {"project": "Рецепты", "kind": "h", "agent": "claude", "account": "anna", "title": "Посмотреть список на телефоне", "note": "Не съезжают ли длинные названия"},
+  {"project": "Рецепты", "kind": "a", "agent": "claude", "account": "anna", "title": "Сортировка по отделам магазина", "note": "Отделы уже есть в словаре продуктов"},
+  {"project": "Рецепты", "kind": "a", "agent": "claude", "account": "anna", "title": "Пересчёт порций", "note": "Из четырёх в две и обратно"},
+  {"project": "Рецепты", "kind": "a", "agent": "claude", "account": "studio", "title": "Рецепты с фотографий", "wait": true},
+  {"project": "Рецепты", "kind": "h", "agent": "claude", "account": "anna", "title": "Посмотреть печать на бумаге", "note": "Агент не видит принтер"},
+  {"project": "Огород", "kind": "a", "agent": "codex", "title": "Напоминание о поливе", "note": "Вернуться весной", "wait": true},
+  {"project": "Огород", "kind": "a", "agent": "codex", "title": "Соседство растений", "note": "Что нельзя сажать рядом"},
+  {"project": "Маршруты", "kind": "h", "agent": "claude", "account": "studio", "title": "Проехать новый маршрут", "note": "Совпадает ли длина с картой"},
+  {"project": "Маршруты", "kind": "a", "agent": "claude", "account": "studio", "title": "Подъёмы на карте", "note": "Проверяли: на мосту показан подъём"},
+  {"project": "Огород", "kind": "a", "agent": "codex", "title": "Календарь на осень", "note": "Озимый чеснок и сидераты", "planned": true},
+  {"project": "Погода", "kind": "h", "agent": "claude", "account": "anna", "title": "Сравнить прогноз с окном", "note": "Три дня подряд", "planned": true}
  ],
  "cards": [
     { "id": "demo-1", "col": "ask", "project": "Погода", "title": "Прогноз на неделю", "q": ["Какой город показать первым?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84, "fresh": true },

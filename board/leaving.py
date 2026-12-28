@@ -40,15 +40,16 @@ def born(key, x):
     return first if isinstance(first, (int, float)) and not key.startswith("s:") else x["at"]
 
 
-def listed(items, cards, project, now):
-    """All that is left, the newest first. project: how the board calls the project of a mark. Cards of the chats that hold marks learn how many of them are done."""
+def listed(items, cards, project, now, whose=lambda session: (None, None)):
+    """All that is left, the newest first. project: how the board calls the project of a mark; whose: the agent of a chat and the e-mail of its account. Cards of the chats that hold marks learn how many of them are done."""
     found, chats = [], {c["session"]: c for c in cards if c.get("session")}
 
     def add(key, x, card, name):
         if holder(x, cards, now):
             return
         given = x.get("given") if isinstance(x.get("given"), dict) else {}
-        found.append({"id": key, "project": name, "kind": KINDS[x["col"]], "title": x["title"], "at": born(key, x), "chat": bool(card and not card.get("lost")), "session": x.get("session"),
+        agent, email = whose(x["session"]) if x.get("session") else (None, None)
+        found.append({"id": key, "project": name, "kind": KINDS[x["col"]], "title": x["title"], "at": born(key, x), "chat": bool(card and not card.get("lost")), "session": x.get("session"), "agent": agent, "email": email,
                       "note": x.get("note") or " ".join(x.get("q") or []) or None, "again": given.get("at"),
                       **{k: x.get(k) for k in ("why", "link", "bug")}, "wait": bool(x.get("wait")), "planned": x.get("planned") or None})
     for key, x in items.items():

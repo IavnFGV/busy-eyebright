@@ -59,6 +59,12 @@ internal static class Pictures
             await board.Page.Run("[...document.querySelectorAll('.lp')].sort((a,b)=>b.querySelectorAll('.piece.a').length-a.querySelectorAll('.piece.a').length)[0].querySelector('[id^=every]').click()");
             if (await board.Page.Run("document.querySelectorAll('#lefts .piece :checked').length>1&&!!document.querySelector('#lefts .primary:enabled')") != "true") throw new InvalidOperationException("Nothing can be chosen from the list of what is left.");
             await Paged("board-left");
+            // The chosen things were worked on under two accounts: the one with the most of them is chosen, both are marked.
+            await board.Page.Run("[...document.querySelectorAll('.lp')].find(b=>b.querySelector('.piece :checked')).querySelector('[id^=pick]:not(:checked)').click();document.querySelector('#lefts .primary:enabled').click()");
+            await Shown("document.querySelectorAll('#ta .did-here').length==2&&document.querySelector('#ta [aria-pressed=true]').of.startsWith('anna')", "It is not seen whose the chosen things are.");
+            await board.Page.Run("document.querySelector('#ta').scrollIntoView({block:'center'})");
+            await Paged("board-give");
+            await board.Page.Run("document.querySelector('#task').close()");
             await board.Page.Run("sel.clear();tab('projects')");
             await Shown("document.querySelectorAll('#plist button').length>4", "The list of projects is empty.");
             await board.Page.Run("[...document.querySelectorAll('#plist button')].find(b=>PR.projects.some(p=>p.folders.length>1&&p.name==b.firstChild.textContent)).click()");
