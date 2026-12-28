@@ -380,6 +380,35 @@ class Case(unittest.TestCase):
             self.board.start({**given, "key": "press-0002"})
         self.assertEqual((said.exception.key, self.board.agreeing), ("board.not_agreed", {}))
 
+    @unittest.skipUnless(os.name == "nt", "only Windows spells one folder in two ways")
+    def test_a_folder_may_be_spelled_anew_when_the_person_agrees(self):
+        """Claude writes D:/a into its settings where the window of the board has D:\\a."""
+        _, given = self.project()
+        file = self.home / ".claude.json"
+        linked, plain = self.folder("projects", "garden-new"), self.folder("projects", "kettle")
+        self.board.link({"what": "add", "place": given["place"], "folder": given["folder"], "path": linked})
+
+        def trust(*folders):
+            file.write_text(json.dumps({**json.loads(file.read_text()), "projects": {f: {"hasTrustDialogAccepted": True} for f in folders}}))
+        names = lambda: [p["folder"] for p in self.board.choices()[0]["projects"]]
+        window = types.SimpleNamespace(poll=lambda: None, terminate=lambda: None)
+        self.board.popen = lambda args, **o: window
+        self.answer = (1, "", "Workspace not trusted. Run `claude` in x once")
+        press = {**given, "folder": linked}
+        self.assertEqual(self.board.start(press), {"waits": True})
+        trust(Path(linked).as_posix())
+        self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
+        self.assertEqual(self.board.start(press)["job"], "0a1b2c3d")
+        self.assertIn(linked, names())              # a linked folder stays as the person has written it
+
+        trust(Path(plain).as_posix())
+        self.assertIn(Path(plain).as_posix(), names())
+        self.board.shape({"what": "use", "place": given["place"], "folder": plain})
+        self.planned(given, folder=plain)
+        self.again()
+        self.assertEqual(self.board.run_planned({"id": "plan-0001"})["job"], "0a1b2c3d")
+        self.board.link({"what": "add", "place": given["place"], "folder": plain, "path": self.folder("projects", "kettle-two")})
+
     def test_start_in_linux(self):
         home, full = self.home / "home" / "a", "0a1b2c3d-0000-4000-8000-000000000002"
         (home / ".claude" / "sessions").mkdir(parents=True)
