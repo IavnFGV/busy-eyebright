@@ -41,11 +41,17 @@ public sealed class BoardTests : IDisposable
     {
         get
         {
-            var file = Path.Combine(folder, "starts.txt");
-            if (!File.Exists(file)) return [];
-            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); // The board may be writing its line.
-            return [.. reader.ReadToEnd().Split('\n')[..^1].Select(int.Parse)];
+            return [.. Written("starts.txt").Split('\n')[..^1].Select(int.Parse)];
         }
+    }
+
+    /// <summary>What the board has written so far. It may be writing right now.</summary>
+    private string Written(string name)
+    {
+        var file = Path.Combine(folder, name);
+        if (!File.Exists(file)) return "";
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return reader.ReadToEnd();
     }
 
     private static async Task Until(Func<bool> done, string what)
@@ -81,7 +87,7 @@ public sealed class BoardTests : IDisposable
         Says($$"""{"ready": true, "waits": [], "troubles": [{{One}}, {{Other}}]}""");
         await Until(() => Count() == 2, "the second one");
         Assert.Equal([new("a|request|5", "request", "garden", "Beds"), new("b|git", "git", "garden", "Roses")], told);
-        Assert.Contains("api/told", File.ReadAllText(Path.Combine(folder, "asked.txt")));
+        await Until(() => Written("asked.txt").Contains("api/told"), "the board has heard that it was told");
     }
 
     private static bool Alive(int id)
