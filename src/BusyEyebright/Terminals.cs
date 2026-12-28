@@ -147,15 +147,11 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
                     : await keepers.Open(new("open", key, line, folder, environment, ask.Cols, ask.Rows), Heard);
             }
             fallen.Remove(key);
-            if (look.Take(terminal))
-            {
-                if (terminal is not Keepers.Kin) look.Hear(Wire.Live, []); // It has no past.
-                look.Tell("works");
-            }
+            if (look.Take(terminal)) look.Tell("works");
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or Win32Exception or IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
-            problem = error is InvalidDataException ? "Refused" : error.GetType().Name;
+            problem = error is InvalidDataException ? null : error.GetType().Name; // A refusal of the board is in the line of the board.
             look.Tell("refused", why: error is InvalidDataException or Win32Exception ? error.Message : Speech.Text("terminal.no-answer"));
         }
         diary?.Often("terminal_open", "terminal_open", problem, Environment.TickCount64 - began);
@@ -236,19 +232,20 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
         private const int High = 100_000, Low = 5_000; // Bytes that are not drawn yet: the reading stops at the first and goes on at the second.
         private readonly List<(byte Kind, MemoryStream Body)> waits = [];
         private int undrawn;
-        private bool sent, gone;
+        private bool sent, gone, over;
 
         internal PageView Page => page;
         internal string Key => key;
         internal bool Alive => !gone;
         internal ITerminal? Terminal { get; private set; }
 
-        /// <returns>False when the page has left meanwhile.</returns>
+        /// <returns>False when there is nothing to look at any more.</returns>
         internal bool Take(ITerminal terminal)
         {
             if (gone) terminal.Dispose();
             else Terminal = terminal;
-            return !gone;
+            if (terminal is not Keepers.Kin) lock (waits) waits.Insert(0, (Wire.Live, new())); // It has no past.
+            return !gone && !over; // It may have ended already.
         }
 
         internal void Hear(byte kind, byte[] body)
@@ -276,6 +273,7 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
 
         private void Pass()
         {
+            if (Terminal == null && !gone && !over) return; // The first question of the program would find nobody to pass the answer to.
             (byte Kind, MemoryStream Body)[] all;
             lock (waits)
             {
@@ -293,8 +291,10 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
 
         internal void Tell(string state, int? code = null, string? why = null)
         {
-            Pass(); // The last words come before the end.
+            over = state != "works";
+            if (over) Pass(); // The last words come before the end.
             if (!gone) page.Post(new JsonObject { ["term"] = "state", ["key"] = key, ["state"] = state, ["code"] = code, ["why"] = why, ["windows"] = Environment.OSVersion.Version.Build }.ToJsonString());
+            if (!over) Pass();
         }
 
         public void Dispose()

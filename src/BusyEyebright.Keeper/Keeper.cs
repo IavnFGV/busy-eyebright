@@ -71,6 +71,7 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
         if (await Wire.Hear(pipe) is not (Wire.Ask, var body) || Wire.Parse(body, Words.Default.Ask) is not { } ask) return;
         Held? held = null;
         string? problem = null;
+        var fresh = false;
         lock (all)
         {
             if (ask.Key is { } key)
@@ -81,7 +82,7 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
                     if (held?.Over != null) all.Remove(key);
                 }
                 else if (ask.Do == "open" && held is null or { Over: not null } && ask.Line is { } line)
-                    try { all[key] = held = new Held(line, ask); }
+                    try { (all[key], fresh) = (held = new Held(line, ask), true); }
                     catch (Win32Exception error) { (held, problem) = (null, error.Message); }
             }
         }
@@ -89,7 +90,7 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
         if (held == null || ask.Do is not ("open" or "join")) return;
 
         var eye = new Eye();
-        held.Join(eye);
+        held.Join(eye, fresh);
         // One that is not listened to any more goes together with its pipe.
         var telling = eye.Pass(pipe).ContinueWith(_ => pipe.Dispose(), TaskScheduler.Default);
         try
@@ -190,13 +191,15 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
         internal int? Code { get; private set; }
         internal DateTime? Over { get; private set; }
 
-        internal void Join(Eye eye)
+        /// <param name="fresh">It has just begun: its first questions to the terminal still wait for an answer, Windows holds the program for three seconds without it.</param>
+        internal void Join(Eye eye, bool fresh)
         {
             lock (past)
             {
                 eye.Tell(Wire.Sized, began);
+                if (fresh) eye.Tell(Wire.Live, []);
                 foreach (var (kind, piece) in past) eye.Tell(kind, piece);
-                eye.Tell(Wire.Live, []);
+                if (!fresh) eye.Tell(Wire.Live, []);
                 if (Code is { } code) eye.Tell(Wire.Ended, Wire.Number(code));
                 eyes.Add(eye);
                 // A program that draws a whole screen draws it anew only for a new size, and the beginning of the old one is forgotten.

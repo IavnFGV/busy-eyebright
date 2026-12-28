@@ -143,7 +143,10 @@ internal sealed class Terminal : ITerminal
         WaitForSingleObject(process, uint.MaxValue);
         // The last words may still be on their way when the program has gone, and a console closed too early loses them.
         for (var from = Environment.TickCount64; Environment.TickCount64 - from < Longest.TotalMilliseconds && Environment.TickCount64 - Math.Max(from, Volatile.Read(ref spoke)) < Quiet;) Thread.Sleep(50);
-        Shut();
+        // Windows may wait for its console without an end; the program has gone anyway, and that has to be told.
+        var closing = new Thread(Shut) { IsBackground = true, Name = "terminal close" };
+        closing.Start();
+        closing.Join(Patience);
         reader.Join(Patience);
         int code;
         lock (door)

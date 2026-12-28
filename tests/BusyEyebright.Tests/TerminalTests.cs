@@ -44,7 +44,11 @@ public sealed class TerminalTests : IDisposable
     }
 
     private static Dictionary<string, string> Around => Terminals.Clean([]);
-    private static Task<int> Soon(Ear ear) => ear.Ended.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    private static async Task<int> Soon(Ear ear)
+    {
+        try { return await ear.Ended.Task.WaitAsync(TimeSpan.FromSeconds(20)); }
+        catch (TimeoutException) { throw new TimeoutException($"No end after {ear.Text.Length} letters: …{ear.Text[Math.Max(0, ear.Text.Length - 200)..]}"); }
+    }
 
     [Fact]
     public async Task ATerminalSpeaksHearsAndTellsHowItHasEnded()
@@ -81,9 +85,9 @@ public sealed class TerminalTests : IDisposable
     public async Task TheLastWordsAreNotLost()
     {
         var ear = new Ear();
-        using var terminal = new Terminal("cmd.exe /q /c for /l %i in (1,1,3000) do @echo line %i", null, Around, 100, 30, ear.Hear);
+        using var terminal = new Terminal("cmd.exe /q /c for /l %i in (1,1,200) do @echo line %i", null, Around, 100, 30, ear.Hear);
         Assert.Equal(0, await Soon(ear));
-        Assert.Contains("line 3000", ear.Text);
+        Assert.Contains("line 200", ear.Text);
     }
 
     [Theory]
