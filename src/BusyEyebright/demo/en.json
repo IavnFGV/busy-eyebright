@@ -3,17 +3,17 @@
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
   "planned": [{"project": "Garden", "agent": "claude", "account": "anna", "text": "Remind about watering a day before the heat"}],
   "left": [
-  {"project": "Recipes", "kind": "h", "title": "Look at the list on a phone", "note": "Do long names fit"},
-  {"project": "Recipes", "kind": "a", "title": "Sort by the sections of the shop", "note": "The sections are in the dictionary already"},
-  {"project": "Recipes", "kind": "a", "title": "Count the portions anew", "note": "From four to two and back"},
-  {"project": "Recipes", "kind": "a", "title": "Recipes from photos", "wait": true},
-  {"project": "Recipes", "kind": "h", "title": "Look at the print on paper", "note": "The agent cannot see the printer"},
-  {"project": "Garden", "kind": "a", "title": "A reminder to water", "note": "Come back in spring", "wait": true},
-  {"project": "Garden", "kind": "a", "title": "Plants that go together", "note": "What must not grow side by side"},
-  {"project": "Routes", "kind": "h", "title": "Ride the new route", "note": "Does the length match the map"},
-  {"project": "Routes", "kind": "a", "title": "Climbs on the map", "note": "A bridge is shown as a climb"},
-  {"project": "Garden", "kind": "a", "title": "The calendar for autumn", "note": "Winter garlic and green manure", "planned": true},
-  {"project": "Weather", "kind": "h", "title": "Compare the forecast with the window", "note": "Three days in a row", "planned": true}
+  {"project": "Recipes", "kind": "h", "agent": "claude", "account": "anna", "title": "Look at the list on a phone", "note": "Do long names fit"},
+  {"project": "Recipes", "kind": "a", "agent": "claude", "account": "anna", "title": "Sort by the sections of the shop", "note": "The sections are in the dictionary already"},
+  {"project": "Recipes", "kind": "a", "agent": "claude", "account": "anna", "title": "Count the portions anew", "note": "From four to two and back"},
+  {"project": "Recipes", "kind": "a", "agent": "claude", "account": "studio", "title": "Recipes from photos", "wait": true},
+  {"project": "Recipes", "kind": "h", "agent": "claude", "account": "anna", "title": "Look at the print on paper", "note": "The agent cannot see the printer"},
+  {"project": "Garden", "kind": "a", "agent": "codex", "title": "A reminder to water", "note": "Come back in spring", "wait": true},
+  {"project": "Garden", "kind": "a", "agent": "codex", "title": "Plants that go together", "note": "What must not grow side by side"},
+  {"project": "Routes", "kind": "h", "agent": "claude", "account": "studio", "title": "Ride the new route", "note": "Does the length match the map"},
+  {"project": "Routes", "kind": "a", "agent": "claude", "account": "studio", "title": "Climbs on the map", "note": "A bridge is shown as a climb"},
+  {"project": "Garden", "kind": "a", "agent": "codex", "title": "The calendar for autumn", "note": "Winter garlic and green manure", "planned": true},
+  {"project": "Weather", "kind": "h", "agent": "claude", "account": "anna", "title": "Compare the forecast with the window", "note": "Three days in a row", "planned": true}
  ],
  "cards": [
     { "id": "demo-1", "col": "ask", "project": "Weather", "title": "Forecast for a week", "q": ["Which city comes first?"], "ago": 420, "account": "anna", "agent": "claude", "cost": 1.84, "fresh": true },

@@ -1385,6 +1385,23 @@ class Case(unittest.TestCase):
             self.assertRaises(texts.Refusal, self.board.settle, wrong)
         self.assertRaises(ValueError, self.board.settle, {"what": "plan", "ids": []})
 
+    def test_what_is_left_tells_whose_chat_wrote_it(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Всё готово."))
+        self.board.refresh()
+        self.mark("h1", "hand", 5)
+        self.mark("l1", "later", 4, "gone")
+        self.mark("l2", "later", 3, session=None)
+        info = self.board.about["a"]
+        self.board.ledger.owner = lambda session: ("codex", None) if session == "gone" else self.fail(session)
+        self.assertEqual({k: (x["agent"], x["email"]) for k, x in self.left().items()}, {"h1": ("claude", info["email"]), "l1": ("codex", None), "l2": (None, None)})
+
+    def test_the_ledger_remembers_whose_a_chat_was(self):
+        ledger = self.board.ledger
+        ledger.db.execute("INSERT INTO account VALUES('u8','old@example.com'),('u9','anna@example.com')")
+        ledger.db.execute("INSERT INTO spent(key,at,account,session) VALUES(901,1,'u8','x'),(902,2,'u9','x'),(903,3,NULL,'x'),(904,3,NULL,'y')")
+        ledger.db.execute("INSERT INTO source VALUES('y','codex')")
+        self.assertEqual([ledger.owner(s) for s in "xyz"], [("claude", "anna@example.com"), ("codex", None), (None, None)])
+
     def test_what_is_given_to_a_chat_comes_back_when_it_is_left_open(self):
         for key in ("l1", "l2", "l3"):
             self.mark(key, "later", 5, session=None)

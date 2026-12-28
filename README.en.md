@@ -16,7 +16,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - A double click on the flower near the clock opens the board, a single click opens the menu.
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
-- A card shows the project, the account, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the conversation opens beside the board.
+- A card shows the project, a plate with the account and the agent, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the conversation opens beside the board.
 - **One chat is one card.** What the chat asks you to check, what is left to do and what is done is written inside it. The card of a finished chat stays for one more day, and what is not done is gathered on the ["Left to do"](#left-to-do) tab.
 - **What is done and read is folded** into the line "More done: 40" under the "Done" column; click it to unfold. What you have not read stays in sight.
 - **Outdated notes close by themselves:** "Update Iris to 0.9.0" replaces the same note about 0.8.0, and a request to update Eyebright itself goes away once that version is installed. Everything else is closed only by you.
@@ -80,7 +80,8 @@ Agents write down what they have not finished and what only you can check. All o
 - **"Not wanted"** asks why. The next chat of the project sees the reason and does not offer the same again.
 - **"Plan"** moves the chosen things to the board, into the "Planned" column. From there you start them one by one or all of a project at once.
 - What you gave to a chat leaves the list when the chat has begun, and its card tells how much is done. If the chat ends and leaves something open, it comes back to the list with a note.
-- **You see when a thing was added:** the day, the time and how long ago. New ones are on top.
+- **On the right you see which account the chat worked under and when the thing was added:** the day, the time and how long ago. New ones are on top.
+- **When you tick things of different accounts,** you see next to "Give to an agent" how many belong to each. In the window of a new task the account with the most of them is chosen, and each one says "Worked on here: 2 of 3". You can choose another.
 - "It is done", "Not wanted" and "Plan" can be taken back at once with "Undo".
 
 ### A new task
@@ -95,7 +96,7 @@ The "New task" button above the board starts a Claude Code, Codex or Antigravity
 - **A picture or a file can go with the task:** paste a screenshot with `Ctrl+V`, drop a file on the window or press "Attach". Up to 10 files, 30 MB each. The chat gets them with its first message.
 - **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings and files. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why.
 - **“Release a version when everything is ready”** allows the release in advance: one phrase is added to the task, and you see it in the chat. Several things in one task make one release. Without the tick there is no phrase.
-- The account with the most left of its limit is chosen for you.
+- The account with the most left of its limit is chosen for you. For things from "Left to do" it is the one they were worked on under.
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
 - If the account has not worked in the folder yet, Eyebright opens a Claude window with the question about trust. Agree, the window closes, and the chat starts.
 - The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute. A new folder is added on the [Projects](#projects) tab.

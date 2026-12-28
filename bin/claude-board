@@ -1283,7 +1283,11 @@ class Board:
             card["watch"] = watching.settled(card, now, self.left)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
-        left = leaving.listed(self.items, cards, self.project_of, now)
+
+        def whose(session):         # the chat itself may be gone, what it has spent is remembered
+            info = about.get(session)
+            return (info["agent"], info["email"]) if info else self.ledger.owner(session)
+        left = leaving.listed(self.items, cards, self.project_of, now, whose)
         return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def watch(self, chat, info, place, now):

@@ -201,6 +201,7 @@ internal sealed class BoardDemo : IBoardRun
         foreach (var (key, value) in new (string, JsonNode?)[]
         {
             ("id", $"demo-left-{i}"), ("at", now - 3600 * (1 + 5 * i * i)), ("wait", (bool?)made["wait"] == true), ("planned", (bool?)made["planned"] == true ? now : null), ("chat", false),
+            ("email", made["account"] == null ? null : (string)made["account"]! + "@example.com"),
         }) piece[key] = value;
         return (JsonNode)piece;
     })]);

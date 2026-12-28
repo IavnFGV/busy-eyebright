@@ -297,6 +297,13 @@ class Ledger:
                     f"SELECT session,SUM(dollars),SUM(input+write+hour+read+output) FROM spent WHERE session IN ({','.join('?' * len(new))}) GROUP BY session", new))
             return {s: self.sums[s] for s in sessions if self.sums[s]}
 
+    def owner(self, session):
+        """The agent of a chat and the e-mail of its last account, None for what is not known."""
+        with self.lock:
+            row = self.db.execute("""SELECT COALESCE(source.agent,'claude'),account.email FROM spent LEFT JOIN source USING(session) LEFT JOIN account ON account.id=spent.account
+                WHERE session=? ORDER BY account.email IS NULL, spent.at DESC LIMIT 1""", (session,)).fetchone()
+        return row or (None, None)
+
     def been(self, same=None):
         """[[project, agent, e-mail, chats]] of all the time; same: second names of projects."""
         with self.lock:
