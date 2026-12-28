@@ -306,6 +306,13 @@ public sealed class Tests
         Assert.False(stranger.Pending(), "The page has reached another address");
         stranger.Stop();
 
+        // A chat begins: the page asks the window for a flame and gets an answer, and a flower sits in the new card until the agent has answered.
+        await board.Page.Run("born('demo-1','claude')");
+        for (var i = 0; i < 100 && await board.Page.Run("!!document.querySelector('.card .birth svg')") != "true"; i++) await Task.Delay(50);
+        Assert.Equal("true", await board.Page.Run("!!document.querySelector('.card .birth svg')"));
+        await board.Page.Run("born('demo-2','codex')"); // It opens in a window of its own.
+        Assert.Equal("1", await board.Page.Run("document.querySelectorAll('.birth').length"));
+
         // Until the logs are read there is a flower and no word that nobody waits; a pressed button stays where it was and goes out.
         var works = app.State;
         app.Pretend(new(BoardStage.Works, works.Address));

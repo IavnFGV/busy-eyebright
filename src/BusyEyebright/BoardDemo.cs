@@ -82,6 +82,7 @@ internal sealed class BoardDemo : IBoardRun
                 if (ask.Length < 2) return;
                 if (ask[1].StartsWith("/api/shown") && JsonNode.Parse(given) is { } tick)
                     if ((bool)tick["on"]!) Unshown.Remove((string)tick["key"]!); else Unshown.Add((string)tick["key"]!);
+                if (ask[1].StartsWith("/api/start") || ask[1].StartsWith("/api/run")) Begin(JsonNode.Parse(given)!);
                 if (ask[1].StartsWith("/api/board") && Slow > TimeSpan.Zero) await Task.Delay(Slow);
                 var (kind, body) = Answer(ask[1].Split('?')[0], ask[1]);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data: blob:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
@@ -101,7 +102,7 @@ internal sealed class BoardDemo : IBoardRun
         {
             "/" => ("text/html; charset=utf-8", Page() ?? Encoding.UTF8.GetBytes(Stub)),
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
-            "/markdown.js" => ("text/javascript; charset=utf-8", File("markdown.js")),
+            "/markdown.js" or "/birth.js" => ("text/javascript; charset=utf-8", File(path[1..])),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),
             "/api/feed" => (json, Bytes(Feed(address))),
@@ -120,6 +121,7 @@ internal sealed class BoardDemo : IBoardRun
             "/api/spending" => (json, Bytes(Spending())),
             "/api/attach" => (json, Bytes(new JsonObject { ["ok"] = true, ["file"] = "demo" })),
             "/api/reply" => (json, Bytes(new JsonObject { ["ok"] = true, ["state"] = "came" })),
+            "/api/start" or "/api/run" => (json, Bytes(new JsonObject { ["session"] = $"demo-born-{born.Count}" })),
             _ when path.StartsWith("/api/") => (json, Bytes(new JsonObject { ["ok"] = true })),
             _ => ("text/plain", null),
         };
@@ -146,9 +148,37 @@ internal sealed class BoardDemo : IBoardRun
         })]),
     };
 
+    /// <summary>A chat begun in the made-up board: its agent answers in a few seconds, and every second one does not start, so that both ends can be seen.</summary>
+    private void Begin(JsonNode asked)
+    {
+        var plan = (string?)asked["id"];
+        var task = plan == null ? asked : Planned(Now).Single(each => (string)each!["id"]! == plan)!;
+        lock (born) born.Add((plan, Now, (string)task["text"]!, Path.GetFileName((string?)task["folder"] ?? "demo"), (string?)task["account"]));
+    }
+
+    private readonly List<(string? Plan, double At, string Text, string Project, string? Account)> born = [];
+    private const double Thinks = 6;
+
+    private IEnumerable<JsonObject> Born()
+    {
+        lock (born)
+            return [.. born.Select((chat, i) =>
+            {
+                var (ago, fails) = (Now - chat.At, i % 2 == 1);
+                var begins = ago < Thinks;
+                return new JsonObject
+                {
+                    ["id"] = $"demo-born-{i + 1}", ["project"] = chat.Project, ["title"] = chat.Text, ["account"] = chat.Account?.Split('@')[0], ["agent"] = "claude", ["ago"] = ago, ["cost"] = 0, ["begins"] = begins,
+                    ["col"] = begins || !fails ? "now" : "stuck",
+                    ["note"] = begins ? russian() ? "Начинает" : "Starting" : fails ? russian() ? "Нет связи с Claude" : "No connection to Claude" : russian() ? "Читает задачу" : "Reading the task",
+                };
+            })];
+    }
+
     private JsonObject Chats()
     {
         var (all, now, days) = (Read(), Now, new JsonObject());
+        foreach (var chat in Born()) all["cards"]!.AsArray().Add(chat);
         var cards = new JsonArray();
         foreach (var made in all["cards"]!.AsArray())
         {
@@ -192,7 +222,7 @@ internal sealed class BoardDemo : IBoardRun
             ("id", $"demo-plan-{i}"), ("at", now - 7200), ("place", "Windows"), ("folder", @"C:\demo\" + (string)made["project"]!), ("title", (string)made["text"]!), ("copy", false), ("email", account == null ? null : account + "@example.com"),
         }) task[key] = value;
         return (JsonNode)task;
-    })]);
+    }).Where(task => born.All(chat => chat.Plan != (string)task["id"]!))]);
 
     /// <summary>What agents have left to do.</summary>
     private JsonArray Left(double now) => new([.. Read()["left"]!.AsArray().Select((made, i) =>

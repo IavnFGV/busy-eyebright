@@ -246,6 +246,24 @@ public sealed class BoardTests : IDisposable
         Assert.True(eyes.Window.At(now + 9).Open < 1);
     }
 
+    [Fact]
+    public void TheHeaderThrowsAndThenShowsAgainWhoWaits()
+    {
+        var eyes = new Eyes(Flower.Get("eyebright"));
+        var throwing = new Throwing(eyes.Window);
+        var told = 0;
+        throwing.Changed += () => told++;
+        eyes.Follow(["a"], 0);
+        var before = told;
+        throwing.Throw(100);
+        Assert.Equal(before + 1, told);
+        Assert.Equal((1.0, 0.0, 0.0), (throwing.At(100).Open, throwing.At(100 + Throwing.Fire / 2).Open, throwing.At(100 + Throwing.Fire).Open));
+        Assert.Equal((true, false), (throwing.Moving(100 + Throwing.Whole - .01), throwing.Moving(100 + Throwing.Whole + .01)));
+        Assert.Equal(eyes.Window.At(110), throwing.At(110));
+        eyes.Follow([], 120); // It dozes as soon as nobody waits.
+        Assert.Equal((eyes.Window.At(130), true), (throwing.At(130), throwing.At(130).Open < 1));
+    }
+
     /// <summary>A window that is closed drops its requests, also those that nobody has taken yet.</summary>
     [Fact]
     public async Task MadeUpBoardOutlivesDroppedRequests()

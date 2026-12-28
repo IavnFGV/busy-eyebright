@@ -22,6 +22,7 @@ internal sealed partial class PageView : Border
     private static partial Regex Request();
     private static Task<CoreWebView2Environment>? shared; // One browser for all the windows.
 
+    private const string Throwing = "\"throws\""; // A chat begins: the flower of the window has its part in it.
     private const string Drawn = "\"drawn\""; // All that the page can tell besides the requests about a chat and for a folder: its cards are there.
     private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
@@ -74,6 +75,7 @@ internal sealed partial class PageView : Border
     internal string Tab { get; set; } = "";
 
     internal event Action<string, string>? Asked;
+    internal event Action? Throws;
     internal event Action<string>? Titled;
     internal event Action? Changed;
     internal event Action<Exception>? Failed;
@@ -311,6 +313,7 @@ internal sealed partial class PageView : Border
         core.WebMessageReceived += (_, e) => { 
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
+            else if (e.WebMessageAsJson == Throwing) Dispatcher.BeginInvoke(() => Throws?.Invoke());
             else if (Wanted(e.WebMessageAsJson) is { } near) Dispatcher.BeginInvoke(() => Choose(near));
             else if (Request().Match(e.WebMessageAsJson) is { Success: true } asked) Dispatcher.BeginInvoke(() => Asked?.Invoke(asked.Groups[1].Value, asked.Groups[2].Value)); // Not from inside its own event: the window may close.
         };
