@@ -531,7 +531,7 @@ function head(c,win,H){const chat=talks(c),b=el('div','in'),h=el('div','top');h.
 // Projects: where they lie, who has worked there and who can begin. The service knows them by their folders, the person by their names.
 let PR=null,pkey=null,pseen='';
 async function places_of(want){try{const r=await fetch('/api/projects?lang='+LANG);if(!r.ok)throw 0;PR=await r.json();$('#perr').hidden=true}catch{$('#perr').textContent=tr(LOST);$('#perr').hidden=false;return}
- if(want!=null)pkey=PR.projects.find(p=>p.folders.some(f=>f.folder==want))?.key??pkey;if(!PR.projects.some(p=>p.key==pkey))pkey=(PR.projects.find(p=>p.name==fp&&!p.hidden)||PR.projects.find(p=>!p.hidden))?.key??null;
+ if(want!=null)pkey=PR.projects.find(p=>p.folders.some(f=>flat(f.folder)==flat(want)))?.key??pkey;if(!PR.projects.some(p=>p.key==pkey))pkey=(PR.projects.find(p=>p.name==fp&&!p.hidden)||PR.projects.find(p=>!p.hidden))?.key??null;
  const now=JSON.stringify([PR,pkey,(D.limits||[]).map(l=>l.windows)]);if(now!=pseen||want!=null){pseen=now;projects()}}
 const share=(agent,mail)=>{const L=(D.limits||[]).filter(l=>l.service==agent&&(agent!='claude'||l.email?.toLowerCase()==mail?.toLowerCase())).flatMap(l=>l.windows.map(([,used,to])=>to&&to<D.now?100:Math.min(100,Math.max(0,Math.round(100-used)))));return L.length?Math.min(...L):null};
 // Everyone who can begin in a place: [agent, e-mail or null].
@@ -577,9 +577,11 @@ $('#pfree').onclick=()=>fields(tr('pr_free'),[['path',tr('pr_path'),'',true]],tr
 let places=null,account=null,worker='claude',sending=false,agreeing=false,last={};
 const spot=()=>{const [i,j]=$('#tp').value.split('/'),p=places?.[i]?.projects[$('#tf').value||j];return p&&{place:places[i],project:p}};
 // A project may lie in several folders of one place: they are one line of the list, with a list of its own.
+// Claude may write D:/a where a window or a kept task has D:\a.
+const flat=f=>/^[a-z]:/i.test(f||'')?f.replace(/\//g,'\\').toLowerCase():f;
 const mates=(i,j)=>{const L=places[i].projects;return L.map((p,n)=>[p,n]).filter(([p])=>p.key==null?p==L[j]:p.key==L[j].key)};
 let linking='';
-function dirs(want){const [i,j]=$('#tp').value.split('/'),L=places?.[i]?.projects[j]?mates(i,j):[];$('#tf').replaceChildren(...L.map(([p,n])=>new Option(p.folder+(p.gone?' · '+tr('folder_away'):''),n)));const w=L.find(([p])=>p.folder==want)||L.find(([p])=>p==latest(L.map(x=>x[0])));if(w)$('#tf').value=w[1];$('#tfold').hidden=!L.length;folder()}
+function dirs(want){const [i,j]=$('#tp').value.split('/'),L=places?.[i]?.projects[j]?mates(i,j):[];$('#tf').replaceChildren(...L.map(([p,n])=>new Option(p.folder+(p.gone?' · '+tr('folder_away'):''),n)));const w=L.find(([p])=>flat(p.folder)==flat(want))||L.find(([p])=>p==latest(L.map(x=>x[0])));if(w)$('#tf').value=w[1];$('#tfold').hidden=!L.length;folder()}
 function folder(){const x=spot(),away=!!x?.project.gone;$('#tgone').hidden=!away;$('#tgone').textContent=away?tr('folder_gone'):'';$('#tfd').hidden=!x?.project.linked||$('#tf').options.length<2;link_row(away?'move':'')}
 function link_row(what){linking=what;$('#tfrow').hidden=!what;$('#tfb').hidden=!!what;$('#tferr').hidden=true;$('#tfp').value='';$('#tfp').dispatchEvent(new Event('input'));if(what){const more=what=='add';$('#tfl').textContent=tr(more?'folder_new':'folder_where');$('#tfn').textContent=tr(more?'folder_add_note':'folder_move_note')}}
 async function relink(what){const x=spot(),path=$('#tfp').value.trim();if(!x||what!='drop'&&!path)return $('#tfp').focus();for(const b of ['#tfs','#tfd'])$(b).disabled=true;$('#tferr').hidden=true;
@@ -599,7 +601,7 @@ async function task(c,given,ready){const T=$('#task');unset();unhid=false;TF.cal
 // Without a place the folder is only the last one used, and the project the board shows now goes first.
 async function spots(want,place,plan){const r=await fetch('/api/choices?lang='+LANG);if(!r.ok)throw 0;places=await r.json();
  $('#tp').replaceChildren(...places.flatMap((p,i)=>p.agents.length?p.projects.flatMap((x,j)=>mates(i,j)[0][1]==j?[new Option(x.project+' · '+p.place+(x.gone?' · '+tr('folder_away'):''),i+'/'+j)]:[]):[]));
- const all=[...$('#tp').options],at=o=>{const [i,j]=o.value.split('/');return places[i].projects[j]},has=o=>{const [i,j]=o.value.split('/');return(!place||places[i].place==place)&&mates(i,j).some(([p])=>p.folder==want)},first=batch?.project||fp,pick=!place&&all.find(o=>first&&at(o).project==first)||!batch&&all.find(has),lost=!pick&&!!(plan||batch||preset);
+ const all=[...$('#tp').options],at=o=>{const [i,j]=o.value.split('/');return places[i].projects[j]},has=o=>{const [i,j]=o.value.split('/');return(!place||places[i].place==place)&&mates(i,j).some(([p])=>flat(p.folder)==flat(want))},first=batch?.project||fp,pick=!place&&all.find(o=>first&&at(o).project==first)||!batch&&all.find(has),lost=!pick&&!!(plan||batch||preset);
  if(pick)pick.selected=true;else if(lost)$('#tp').selectedIndex=-1;note(!all.length?'task_none':lost?'plan_lost':'');if(plan){worker=plan.agent;account=plan.email}if(preset?.agent)worker=preset.agent;if(preset?.account)account=preset.account;dirs(place?want:null);
  if(batch){const at=spot()?.place,mail=o=>at.accounts.find(m=>m.toLowerCase()==o.email?.toLowerCase()),o=at&&owners(batch.items).find(o=>at.agents.includes(o.agent)&&(o.agent!='claude'||mail(o)));if(o){worker=o.agent;if(o.agent=='claude')account=mail(o)}}
  chosen();if(plan)$('#tw').checked=!!plan.copy;if(preset?.text)$('#tw').checked=false}
@@ -607,7 +609,7 @@ async function spots(want,place,plan){const r=await fetch('/api/choices?lang='+L
 const did=(agent,mail)=>(batch?.items||[]).filter(x=>x.agent==agent&&(!mail||x.email?.toLowerCase()==mail.toLowerCase())).length;
 const did_here=n=>n?[el('span','did-here',tr('task_did',{n,all:batch.items.length}))]:[];
 const note=k=>{$('#tnote').hidden=!k;$('#tnote').textContent=k?tr(k):''};
-const near=(x,c)=>$('#tf').options.length<2||!c.cwd||c.cwd.toLowerCase().startsWith(x.project.folder.toLowerCase());
+const near=(x,c)=>$('#tf').options.length<2||!c.cwd||flat(c.cwd).startsWith(flat(x.project.folder));
 const here=(x,cols)=>D.cards.filter(c=>c.project==x.project.project&&c.place==x.place.place&&near(x,c)&&(cols.includes(c.col)||c.works&&cols.includes('now'))&&!c.old);
 function chosen(){const x=spot();if(x){if(!x.place.agents.includes(worker))worker=x.place.agents[0];if(!x.place.accounts.includes(account))account=[...x.place.accounts].sort((a,b)=>(rest(b).row?.shown!==false)-(rest(a).row?.shown!==false)||least(b)-least(a))[0];$('#tw').checked=worker=='claude'&&x.project.git&&here(x,['now']).length>0}$('#terr').hidden=$('#gow').hidden=true;paint()}
 // The buttons stay in their places: the board is read while a person chooses, and that must not take away the focus or a click. For the click nothing inside them is a target: it may be replaced under a pressed mouse.

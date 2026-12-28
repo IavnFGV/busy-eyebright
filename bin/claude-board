@@ -19,6 +19,7 @@ claude-board               — второе имя той же команды
 """
 import argparse
 import json
+import ntpath
 import os
 import re
 import socket
@@ -1500,6 +1501,7 @@ class Board:
                 if key in same or link and link.get("old"):
                     continue
                 same.add(key)
+                folder = link["folder"] if link else folder         # Claude may write the same folder in its own way
                 owner = self.links.whose(place.name, folder, mark.folder(folder))
                 about = {"folder": folder, "project": self.project(owner), "key": owner, **({"linked": True} if link else {})}
                 at = self.used_at(used, owner, place.name, folder, link)
@@ -1513,6 +1515,12 @@ class Board:
             projects += [p for p in gone if p.get("linked") or all(p["key"] != other["key"] for other in projects)]
             found.append({"place": place.name, "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
         return found
+
+    @staticmethod
+    def named(folder, projects):
+        """The project of choices() a page means. Claude writes D:/a where the board has D:\\a, and the list may change its spelling while a window is open."""
+        one = lambda f: ntpath.normcase(f) if re.match("[A-Za-z]:", f) else f       # slashes and letters only: a way through .. is not what the page was given
+        return next((p for p in projects if one(p["folder"]) == one(folder)), None) if isinstance(folder, str) else None
 
     @staticmethod
     def used_at(used, key, place, folder, link):
@@ -1549,8 +1557,8 @@ class Board:
 
     def offered(self):
         """choices() for the page: without the hidden projects, unless a planned task needs them."""
-        hidden, planned = self.hidden(), {(task["place"], task["folder"]) for task in self.plans.all}
-        return [{**c, "projects": [p for p in c["projects"] if p["key"] not in hidden or (c["place"], p["folder"]) in planned]} for c in self.choices()]
+        hidden, planned = self.hidden(), {(task["place"], linking.flat(task["folder"])) for task in self.plans.all}
+        return [{**c, "projects": [p for p in c["projects"] if p["key"] not in hidden or (c["place"], linking.flat(p["folder"])) in planned]} for c in self.choices()]
 
     def projects(self):
         """All projects for their tab, the last used first: where they lie, who has worked there, the last chats."""
@@ -1591,7 +1599,7 @@ class Board:
             known = [(c["place"], p) for c in self.choices() for p in c["projects"]]
 
             if what == "use":
-                chosen = next((p for at, p in known if at == given["place"] and p["folder"] == given["folder"]), None)
+                chosen = self.named(given["folder"], [p for at, p in known if at == given["place"]])
                 if not chosen:
                     raise texts.Refusal("board.unknown_folder")
                 self.use(given["place"], chosen, [p for at, p in known if at == given["place"]])
@@ -1665,7 +1673,7 @@ class Board:
         what, path = given["what"], given.get("path")
         with self.links.lock:
             projects = next((c["projects"] for c in self.choices() if c["place"] == given["place"]), [])
-            old = next((p for p in projects if p["folder"] == given["folder"]), None)
+            old = self.named(given["folder"], projects)
             if not old:
                 raise texts.Refusal("board.unknown_folder")
             if what == "drop":
@@ -1744,7 +1752,7 @@ class Board:
             if key in self.made:
                 return self.made[key]
             here = next((c for c in self.choices() if c["place"] == given["place"]), None)
-            project = next((p for p in here["projects"] if p["folder"] == given["folder"]), None) if here else None
+            project = self.named(given["folder"], here["projects"]) if here else None
             if not project:
                 raise texts.Refusal("board.unknown_folder")
             if project.get("gone"):
@@ -1836,7 +1844,7 @@ class Board:
         if key in self.made:
             raise texts.Refusal("board.no_card")
         here = next((c for c in self.choices() if c["place"] == what["place"]), None)
-        project = next((p for p in here["projects"] if p["folder"] == what["folder"]), None) if here else None
+        project = self.named(what["folder"], here["projects"]) if here else None
         if not project:
             raise texts.Refusal("board.unknown_folder")
         if what["agent"] == "claude" and what["account"] not in here["accounts"]:
