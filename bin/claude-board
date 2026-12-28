@@ -1247,6 +1247,7 @@ class Board:
             found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, live and live["status"], now, quiet)
             if not found or found[0] not in ("now", "stuck") or chat.error:
                 info["watch"] = None
+            info["begins"] = claude and bool(found) and found[0] == "now" and not chat.model        # its agent has not said a word yet
             reply, text = (chat.reply or {}), (chat.reply or {}).get("text") or ""
             ids = [f"s:{key}:{reply.get('id')}", f"s:{key}:{int(chat.user)}"]
             if found:
@@ -1259,7 +1260,8 @@ class Board:
             about[key] = info
             ids, column = [f"s:{key}:{words.pop('id', 'new')}"], words.pop("col")
             if column == "now":
-                info["watch"] = watching.unborn(words["note"] == texts.say("board.begins"), info["user"], now, self.clock.woke)
+                info["begins"] = words["note"] == texts.say("board.begins")
+                info["watch"] = watching.unborn(info["begins"], info["user"], now, self.clock.woke)
             cards.append(self.card(info, (column, words) if column else None, ids, marks.pop(key, []), words["at"] if text else 0, text, now))
         # What is left has no chat: it is deleted, or it was never seen from here.
         for item in self.items.values():
@@ -2240,8 +2242,8 @@ def handler(board, port):
                 self.send(200, page(), "text/html; charset=utf-8")
             elif path == "/Onest.ttf":
                 self.send(200, (KIT / "board" / "Onest.ttf").read_bytes(), "font/ttf")
-            elif path == "/markdown.js":
-                self.send(200, (KIT / "board" / "markdown.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif path in ("/markdown.js", "/birth.js"):
+                self.send(200, (KIT / "board" / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             else:
                 self.send(404, {"error": "not found"})
 

@@ -171,6 +171,7 @@ class Case(unittest.TestCase):
         self.assertFalse([k for k in options["env"] if k.startswith("CLAUDE")])
         card = next(c for c in self.board.data["cards"] if c.get("session") == full)
         self.assertEqual((card["col"], card["project"], card["account"], card["job"], card["title"]), ("now", "garden", "anna", "0a1b2c3d", board.short(text, 70)))
+        self.assertTrue(card["begins"])
         self.assertEqual(self.board.start({**given, "text": text}), told)       # pressed twice
         self.assertEqual(len(self.calls), 2)
         self.board.refresh()
@@ -1748,6 +1749,8 @@ class Case(unittest.TestCase):
         self.assertEqual(ask("/?app=1&lang=en&theme=dark")[0], 200)
         self.assertNotIn("%TEXTS%", ask("/")[1].decode())
         self.assertIn(b"function words(", ask("/markdown.js")[1])
+        self.assertIn(b"const BIRTH=", ask("/birth.js")[1])
+        self.assertEqual(ask("/page.html")[0], 404)
         self.assertEqual(json.loads(ask("/api/board")[1])["cards"][0]["col"], "ask")
         self.assertEqual(ask("/api/state", Origin="https://evil.example")[0], 403)
         self.assertEqual(json.loads(ask("/api/state")[1]), self.board.state())
@@ -2434,6 +2437,35 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
             began = time.time()
             board.short(t)
             self.assertLess(time.time() - began, 5, t[:9])
+
+    def test_the_flower_of_a_new_chat_knows_the_garden(self):
+        """The page cannot read the data of the garden: the times and the drawing are compared here."""
+        source, garden = (ROOT / "board" / "birth.js").read_text(encoding="utf-8"), ROOT / "busy-garden" / "data"
+        times = json.loads((garden / "timings.json").read_text(encoding="utf-8"))
+        times = times.get("timings", times)
+        own = {name: float(value) for name, value in re.findall(r"'([a-z-]+)':([\d.]+)", re.search(r"const T=\{(.*?)\}", source)[1])}
+        self.assertEqual(own, {name: times[name]["seconds"] for name in own})
+        self.assertEqual(set(re.findall(r"T\['([a-z-]+)'\]", source)), set(own))
+        self.assertNotRegex(source, "[А-Яа-яЁё]")
+        colors, css = {p["id"]: p for p in json.loads((garden / "colors.json").read_text(encoding="utf-8"))["pairs"]}, (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        for name in set(re.findall(r"data-pair=(\w+)\]", css)):
+            self.assertIn(f":root[data-pair={name}]{{--other:{colors[name]['light']['others']}}}:root[data-pair={name}][data-theme=dark]{{--other:{colors[name]['dark']['others']}}}", css)
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_the_flower_of_a_new_chat(self):
+        script = (ROOT / "board" / "birth.js").read_text(encoding="utf-8") + """
+        const {look,draw,LAND}=BIRTH,r=[],near=(a,b)=>Math.abs(a-b)<1e-6,say=(n,x)=>x||r.push(n);
+        say('asleep before the flame',look(1,null).pose.charge==0&&look(1,null).grey==1);
+        say('shut while it charges',look(LAND+30,null).pose.open==0);
+        say('charges',look(LAND+4,null).pose.charge>look(LAND+1,null).pose.charge);say('never full',look(1e6,null).pose.charge<=.9);
+        say('a quick answer does not make it flash',look(LAND+1,.1,'opens').pose.open==0);
+        say('opens',near(look(60.6,60,'opens').pose.open,1)&&look(60.6,60,'opens').pose.charge==1);
+        say('withers',look(62,60,'withers').pose.dry==1&&look(62,60,'withers').pose.open==0);say('ash',look(61.5,60,'ash').ash>0);
+        for(const ends of ['opens','withers','ash']){say(ends+' goes away',look(70,60,ends).there==0);for(let t=0;t<70;t+=.05){const s=draw(look(t,60,ends));if(/NaN|undefined|Infinity/.test(s)||!s.startsWith('<svg'))say(ends+' at '+t,false)}}
+        say('without motion',look(5,null,null,true).pose.open==0&&look(5,5,'ash',true).there==0);
+        console.log(JSON.stringify(r))"""
+        done = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual((done.stdout.strip(), done.stderr), ("[]", ""))
 
     def test_codex_spending(self):
         million = 1_000_000

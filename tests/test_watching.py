@@ -178,6 +178,16 @@ class Watching(Made):
             self.board.refresh()
             self.assertEqual([n["why"] for n in self.board.state()["troubles"]], ["waits"])     # another trouble of the same chat
 
+    def test_a_chat_begins_until_its_agent_says_a_word(self):
+        def begins():
+            self.board.refresh()
+            return next((c["col"], c["begins"]) for c in self.board.data["cards"] if c.get("session") == "a")
+        self.log("a", (0.1, "user", "Полей помидоры"))
+        self.live("a", "busy")
+        self.assertEqual(begins(), ("now", True))
+        self.log("a", (0.1, "user", "Полей помидоры"), (0, "agent", "Иду"))
+        self.assertEqual(begins(), ("now", False))
+
     def test_a_chat_that_never_begins(self):
         def begun(key, ago):
             (self.home / ".claude" / "sessions" / f"{key}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": key, "status": "busy", "kind": "bg", "jobId": key[:8], "startedAt": (self.now - ago) * 1000}))

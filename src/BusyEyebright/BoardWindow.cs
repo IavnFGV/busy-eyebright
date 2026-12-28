@@ -20,6 +20,8 @@ internal sealed class BoardWindow : Window
     private readonly StackPanel message, words;
     private readonly FlowerUpdate flower = new(RayMotion.Current); // Its search is used: the eye looks to the sides until there is an answer.
     private readonly FlowerSign sign;
+    private readonly Throwing throwing;
+    private readonly UIElement light = Throwing.Light();
     private readonly TextBlock noteText = Block("BodyText");
     private readonly Button noteRead = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border note = new() { Margin = new Thickness(20, 0, 20, 10) };
@@ -40,14 +42,16 @@ internal sealed class BoardWindow : Window
         WindowFrame.Follow(this);
         if (!app.Still) Place();
 
-        sign = new FlowerSign { Width = 34, Height = 34, BloomOnHover = true, Stage = app.Eyes.Window, Margin = new Thickness(0, 0, 12, 0) };
-        DockPanel.SetDock(sign, Dock.Left);
+        throwing = new(app.Eyes.Window);
+        sign = new FlowerSign { Width = 34, Height = 34, BloomOnHover = true, Stage = throwing };
+        var flowerPlace = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 12, 0), Children = { light, sign } };
+        DockPanel.SetDock(flowerPlace, Dock.Left);
         DockPanel.SetDock(settings, Dock.Right);
         BusyGarden.Wpf.Sign.SetIcon(settings, "settings");
         settings.Click += (_, _) => app.ShowSettings(settings);
         state.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
-        var header = new DockPanel { Margin = new Thickness(20, 8, 14, 8), Children = { sign, settings, state } };
+        var header = new DockPanel { Margin = new Thickness(20, 8, 14, 8), Children = { flowerPlace, settings, state } };
         DockPanel.SetDock(header, Dock.Top);
 
         main.SetResourceReference(StyleProperty, "Primary");
@@ -78,6 +82,7 @@ internal sealed class BoardWindow : Window
         page.Changed += Tell;
         page.Changed += TellAway;
         page.Asked += app.Ask;
+        page.Throws += Throw;
         page.Leave = Leave;
         page.Failed += error => app.Diary.Failed("page", error);
         page.Did += (what, problem, took) => app.Diary.Often($"{what}|board", what, problem, took, ("window", "board"));
@@ -105,6 +110,18 @@ internal sealed class BoardWindow : Window
 
     /// <summary>A chat comes back from its window. The keys are checked by the page view: letters, digits and dashes.</summary>
     internal void Back(string key) => _ = Told($"back('{key}')");
+
+    /// <summary>A chat begins. The page hears whether it may move and where the flame flies from; its pixels are the units of the window.</summary>
+    private void Throw()
+    {
+        var from = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), page);
+        if (Animations.Allowed)
+        {
+            throwing.Throw(Animations.Now);
+            Throwing.Shine(light);
+        }
+        _ = Told(FormattableString.Invariant($"BIRTH.throws({(Animations.Allowed ? "true" : "false")},{from.X:0},{from.Y:0})"));
+    }
 
     private async Task Told(string script)
     {

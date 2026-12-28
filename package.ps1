@@ -26,7 +26,7 @@ foreach ($part in $parts | Where-Object { Test-Path -LiteralPath $_ }) {
     [void](New-Item (Split-Path $to) -ItemType Directory -Force)
     Copy-Item -LiteralPath $part $to
 }
-foreach ($file in 'bin\claude-board', 'board\page.html', 'board\markdown.js', 'skills\board\SKILL.md', 'skills\board\mark.py') {
+foreach ($file in 'bin\claude-board', 'board\page.html', 'board\markdown.js', 'board\birth.js', 'skills\board\SKILL.md', 'skills\board\mark.py') {
     if (-not (Test-Path "$payload\app\service\$file")) { throw "The board is not whole: $file" }
 }
 # The page of the board is shown by WebView2; its licence comes with the package.
