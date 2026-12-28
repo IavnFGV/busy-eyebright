@@ -31,9 +31,6 @@ public sealed class AppSettings
     /// <summary>The same of the last window with chats.</summary>
     public double[]? ChatPlace { get; set; }
 
-    /// <summary>The limits over the board are folded away; they have a tab of their own.</summary>
-    public bool LimitsFolded { get; set; }
-
     /// <summary>The data of the board from before the program are already here. Not a choice, so a reset keeps it.</summary>
     public bool Adopted { get; set; }
 

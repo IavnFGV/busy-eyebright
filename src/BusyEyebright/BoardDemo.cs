@@ -34,6 +34,9 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>For tests: how much of the five hours of the second account is spent.</summary>
     internal int Spent { get; set; } = 30;
 
+    /// <summary>The limits whose tick is off.</summary>
+    private HashSet<string> Unshown { get; } = [];
+
     public Task<Uri?> Address { get; }
     public Task Ended => ended.Task;
 
@@ -68,10 +71,17 @@ internal sealed class BoardDemo : IBoardRun
                 while (await reader.ReadLineAsync() is { Length: > 0 } line)
                     if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) _ = long.TryParse(line[15..], out left);
                 // Windows drops the answer when a connection closes with unread data, such as an attached picture.
+                var given = "";
                 for (var part = new char[4096]; left > 0;)
-                    if (await reader.ReadAsync(part.AsMemory(0, (int)Math.Min(left, part.Length))) is > 0 and var got) left -= got;
+                    if (await reader.ReadAsync(part.AsMemory(0, (int)Math.Min(left, part.Length))) is > 0 and var got)
+                    {
+                        left -= got;
+                        if (given.Length < 4096) given += new string(part, 0, got);
+                    }
                     else break;
                 if (ask.Length < 2) return;
+                if (ask[1].StartsWith("/api/shown") && JsonNode.Parse(given) is { } tick)
+                    if ((bool)tick["on"]!) Unshown.Remove((string)tick["key"]!); else Unshown.Add((string)tick["key"]!);
                 if (ask[1].StartsWith("/api/board") && Slow > TimeSpan.Zero) await Task.Delay(Slow);
                 var (kind, body) = Answer(ask[1].Split('?')[0], ask[1]);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(body == null ? "404 Not Found" : "200 OK")}\r\nContent-Type: {kind}\r\nContent-Length: {body?.Length ?? 0}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'; img-src data: blob:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n"));
@@ -263,6 +273,7 @@ internal sealed class BoardDemo : IBoardRun
         JsonObject One(string service, string? account, string? group, double ago, int hours, double hoursEnd, int week, double weekEnd, string? name = null) => new()
         {
             ["service"] = service, ["account"] = account, ["email"] = account == null ? null : account + "@example.com", ["name"] = name, ["group"] = group, ["at"] = now - ago,
+            ["key"] = $"{service}|{account}|{group}", ["shown"] = !Unshown.Contains($"{service}|{account}|{group}"),
             ["windows"] = new JsonArray(new JsonArray(300, hours, now + hoursEnd), new JsonArray(10080, week, now + weekEnd)),
         };
     }

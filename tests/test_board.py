@@ -2267,26 +2267,46 @@ const m={state:'came',from:1000,files:[],text:'one\\n two'};console.log(JSON.str
                   {"service": "codex", "account": None, "group": None, "at": now - 1200, "windows": [[300, 20, None]]},
                   {"service": "codex", "account": None, "group": None, "at": now - 60, "place": "Ubuntu", "windows": [[300, 20, None]]},
                   {"service": "antigravity", "account": None, "group": "Gemini", "at": now - 60, "windows": [[300, 40, now + 13500]]}]
-        script = """const node=(t,x)=>({t,c:'',get className(){return this.c},set className(x){this.c=x},kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},style:{setProperty(){}}});
+        script = """const node=(t,x)=>({t,c:'',said:{},get className(){return this.c},set className(x){this.c=x},kids:x==null?[]:[x],append(...a){this.kids.push(...a)},replaceChildren(...a){this.kids=a},querySelectorAll(){return[]},setAttribute(k,v){this.said[k]=v},style:{setProperty(){}}});
 const el=(t,c,x)=>Object.assign(node(t,x),{className:c||''}),found={},document={createElementNS:(_,t)=>Object.assign(el(t),{setAttribute(){}})},$=s=>found[s]??=Object.assign(el('div'),{setAttribute(){}}),box=$('#lnow'),HOST=1,LANG='en',LOC='en-GB';
 const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='string'?[]:[n,...n.kids.flatMap(all)];
 """ + f"const TEXTS={json.dumps(texts.WORDS)},D={json.dumps({'now': now, 'limits': limits})};\n" + "\n".join(map(line, ("const tr=", "const AGENT=", "const clock=", "const mk="))) \
-            + "\n" + source[source.index("let folded="):source.index("function card(c)")] \
-            + "\nlimit();const seen=all(box),full=[box.hidden,box.kids.map(flat),seen.map(n=>n.t),seen.filter(n=>n.title&&n.c!='who').map(n=>[n.className||n.c,n.kids.filter(k=>k.t=='i'||k.t=='u').map(k=>k.style.width||k.style.left)]),seen.filter(n=>n.title&&n.c!='who').map(n=>n.title)];" \
-            + "folded=true;limit();full.push($('#low').textContent,box.hidden,all($('#leach')).filter(n=>n.t=='p').length);D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
+            + "\n" + source[source.index("const LOGO="):source.index("// A limit over the board opens its card")] \
+            + "\nconst peek={again(){}};limit();const seen=all(box),marks=n=>all(n).filter(k=>'ius'.includes(k.t)).map(k=>k.style.width||k.style.left),cards=$('#leach').kids;" \
+            + "const full=[box.hidden,box.kids.map(flat),[...new Set([...seen,...all($('#leach'))].map(n=>n.t))],seen.filter(n=>/^ind/.test(n.c)).map(n=>[n.c,marks(n)]),cards.map(flat),box.kids.map(n=>n.said['aria-label']),cards.map(c=>all(c).find(n=>n.t=='input').checked)];" \
+            + "D.limits[0].shown=false;limit();full.push([box.kids.length,cards.length]);D.limits.forEach(l=>l.shown=false);limit();full.push(box.hidden);D.limits=[];limit();console.log(JSON.stringify([...full,box.hidden]))"
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
-        hidden, rows, tags, bars, titles, low, away, words, empty = json.loads(done.stdout)
-        self.assertEqual((hidden, away, empty), (False, True, True))
-        self.assertEqual((low, words), (f"Claude · {evil}: less than 10%", 6))            # folded, it still tells about the one that runs out
-        self.assertRegex(rows[0], r"^\|<img src=x onerror=al\|ert\(1\)>\|Claude\|+5 h\|5 %\|(\w+ )?\d\d:\d\d\|wk\|renewed$")   # a fresh time is not told
-        self.assertRegex(rows[1], r"^\|Codex\|as of [^|]*\d\d:\d\d\|+5 h\|80 %\|$")
+        hidden, rows, tags, bars, cards, spoken, ticks, fewer, away, empty = json.loads(done.stdout)
+        self.assertEqual((hidden, fewer, away, empty, ticks), (False, [3, 4], True, True, [True] * 4))     # a hidden one stays on the tab
+        self.assertRegex(rows[0], r"^\|<img src=x onerror=al\|ert\(1\)>\|Claude\|+15\|m\|5\|%\|(\w+ )?\d\d:\d\d\|5 h\|renewed\|\|wk$")   # a fresh time is not told
+        self.assertRegex(rows[1], r"^\|Codex\|as of [^|]*\d\d:\d\d\|+80\|%\|\|5 h\|$")
         self.assertRegex(rows[2], r"^\|Codex\|as of [^|]*Ubuntu\|")
-        self.assertRegex(rows[3], r"^\|Gemini\|+Antigravity\|+5 h\|60 %\|(\w+ )?\d\d:\d\d")
-        self.assertEqual(set(tags), {"div", "p", "span", "b", "i", "u", "svg", "path"})
-        # The coloured part is what is left, the mark is the part of the time that is left. No mark without the end of the period, nothing coloured after it.
-        self.assertEqual(bars, [["half bad", ["5%", "5%"]], ["half", ["80%"]], ["half", ["80%"]], ["half fast", ["60%", "75%"]]])
-        self.assertEqual([x.split("\n")[-1] for x in titles], ["Not spent faster than evenly.", "80% left.", "80% left.", "Spent faster than evenly."])
+        self.assertRegex(rows[3], r"^\|Gemini\|+Antigravity\|+3\|h\|45\|m\|60\|%\|(\w+ )?\d\d:\d\d\|5 h")
+        self.assertEqual(set(tags), {"div", "p", "span", "b", "small", "i", "u", "s", "svg", "path", "label", "input"})
+        # The coloured part is what is left, the pointer is what an even spending would leave, the stripes are between them. No pointer without the end of the period, nothing coloured after it.
+        self.assertEqual(bars, [["ind bad", ["5%", "5%"]], ["ind", []], ["ind", ["80%"]], ["ind", ["80%"]], ["ind fast", ["60%", "15%", "75%"]]])
+        self.assertRegex(cards[0], r"5 hours\|5 %\|+evenly: 5%\|Renews in 15\u00a0m, [^|]+\|Week\|renewed\|+Show on the board$")
+        self.assertRegex(cards[3], r"evenly: 75%\|Runs out in 1\u00a0h 53\u00a0m\|Renews in 3\u00a0h 45\u00a0m, ")     # 40% went in 75 minutes
+        self.assertRegex(spoken[3], r"^Antigravity · Gemini\. 5 hours: 60% left\. Runs out in 1\u00a0h 53\u00a0m Renews in ")
+
+    def test_a_limit_leaves_the_board(self):
+        """A tick on the tab hides a limit, and the choice stays. It is asked about as before."""
+        self.account("anna@example.com")
+        self.programs(claude={"main": self.claude("anna@example.com", 20, 30)})
+        shown = lambda: [(r["key"], r["shown"]) for r in self.board.data["limits"]]
+        self.assertEqual(shown(), [("claude|anna@example.com|", True)])
+        self.board.show_limit("claude|anna@example.com|", False)
+        self.assertEqual(shown(), [("claude|anna@example.com|", False)])
+        again = board.Board(self.board.fixed, self.home / "cache.json", self.home)
+        self.addCleanup(again.ledger.close)
+        self.assertEqual(again.unshown(), ["claude|anna@example.com|"])
+        for key, on in (("claude|other@example.com|", False), (None, False), ("claude|anna@example.com|", "no")):
+            self.assertRaises(ValueError, self.board.show_limit, key, on)
+        self.board.show_limit("claude|anna@example.com|", True)
+        self.assertEqual((shown(), again.unshown()), ([("claude|anna@example.com|", True)], []))
+        (self.home / "board-limits.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.told(), [("claude", "anna", None, 80, 70)])
 
     def markdown(self, *said, then="shown"):
         """What the page makes of these words: its own functions with elements that only remember. Code between tags, and letters as they are."""

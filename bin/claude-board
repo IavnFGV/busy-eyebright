@@ -933,6 +933,7 @@ class Board:
         self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()))
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
+        self.away = folder / "board-limits.json"           # limits the person does not want to see over the board
         self.prices, self.saved, self.filling = spending.Prices(folder / "prices.json"), 0, 0          # filling: how many old logs are read by now
         self.ledger = spending.Ledger(folder / "spending.db", self.prices)
         self.looks, self.over = folder / "board-seen.json", {}         # until when the person has seen the chats; chats in the background that are over
@@ -1907,8 +1908,30 @@ class Board:
                 found.insert(0, {"service": "codex", "account": None, "group": None, "at": at, "place": place, "windows": windows})
             elif at > same["at"] and place == next(iter(self.places), None):     # in a Linux there may be another sign-in
                 same.update(at=at, windows=windows)
-        names = self.own_names()
-        return [{**r, "name": names.get(str(r.get("email")).lower()), "stale": self.asker.stale(r, now)} for r in found]
+        names, away = self.own_names(), self.unshown()
+        return [{**r, "name": names.get(str(r.get("email")).lower()), "stale": self.asker.stale(r, now), "key": self.limit_key(r), "shown": self.limit_key(r) not in away} for r in found]
+
+    @staticmethod
+    def limit_key(row):
+        return "|".join(str(row.get(k) or "").lower() for k in ("service", "email", "group"))
+
+    def unshown(self):
+        try:
+            keys = json.loads(self.away.read_text(encoding="utf-8"))
+            return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def show_limit(self, key, on):
+        """Whether a limit is seen over the board and in a new task. It is asked about as before."""
+        if not isinstance(on, bool) or key not in [r["key"] for r in self.limits(time.time())]:
+            raise ValueError("wrong request")
+        with self.lock:
+            keys = [k for k in self.unshown() if k != key] + ([] if on else [key])
+            new = self.away.with_suffix(".tmp")
+            new.write_text(json.dumps(keys, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(new, self.away)
+            self.data = {**self.data, "limits": self.limits(time.time())}
 
     def own_names(self):
         try:
@@ -2282,6 +2305,8 @@ def handler(board, port):
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
                     board.call(given["email"], given["name"])
+                elif path == "/api/shown":
+                    board.show_limit(given["key"], given["on"])
                 elif path == "/api/folders":
                     told = board.link(given)
                 elif path == "/api/project":

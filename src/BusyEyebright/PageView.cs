@@ -22,7 +22,7 @@ internal sealed partial class PageView : Border
     private static partial Regex Request();
     private static Task<CoreWebView2Environment>? shared; // One browser for all the windows.
 
-    private const string Drawn = "\"drawn\"", Fold = "\"fold\"", Unfold = "\"unfold\""; // All that the page can tell besides the requests about a chat and for a folder: its cards are there, the limits are folded or not.
+    private const string Drawn = "\"drawn\""; // All that the page can tell besides the requests about a chat and for a folder: its cards are there.
     private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
     private CoreWebView2? core;
@@ -70,15 +70,11 @@ internal sealed partial class PageView : Border
     /// <summary>Opens a link outside the window; the tests put their own here.</summary>
     internal Func<string, bool> Open { get; set; } = Links.Open;
 
-    /// <summary>The page keeps nothing itself, so the window tells it whether the limits are folded, and hears when it changes.</summary>
-    internal Func<bool> Folded { get; set; } = () => false;
-
     /// <summary>The end of the address at the first opening.</summary>
     internal string Tab { get; set; } = "";
 
     internal event Action<string, string>? Asked;
     internal event Action<string>? Titled;
-    internal event Action<bool>? Folding;
     internal event Action? Changed;
     internal event Action<Exception>? Failed;
 
@@ -237,7 +233,7 @@ internal sealed partial class PageView : Border
         Place();
         Watch();
         Changed?.Invoke();
-        try { await core!.ExecuteScriptAsync($"appear({(fresh && Animations.Allowed ? (int)(Timings.Get("load-fade").Seconds * 1000) : 0)},{(Folded() ? "true" : "false")})"); }
+        try { await core!.ExecuteScriptAsync($"appear({(fresh && Animations.Allowed ? (int)(Timings.Get("load-fade").Seconds * 1000) : 0)})"); }
         catch (Exception error) when (error is COMException or InvalidOperationException) { }
     }
 
@@ -315,7 +311,6 @@ internal sealed partial class PageView : Border
         core.WebMessageReceived += (_, e) => { 
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
-            else if (e.WebMessageAsJson is Fold or Unfold) Folding?.Invoke(e.WebMessageAsJson == Fold);
             else if (Wanted(e.WebMessageAsJson) is { } near) Dispatcher.BeginInvoke(() => Choose(near));
             else if (Request().Match(e.WebMessageAsJson) is { Success: true } asked) Dispatcher.BeginInvoke(() => Asked?.Invoke(asked.Groups[1].Value, asked.Groups[2].Value)); // Not from inside its own event: the window may close.
         };
