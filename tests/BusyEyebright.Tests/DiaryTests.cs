@@ -80,6 +80,16 @@ public sealed class DiaryTests : IDisposable
         foreach (var word in new[] { "secret", "anna", "papers", "екретн", "u0421" }) Assert.DoesNotContain(word, text);
     }
 
+    /// <summary>A chat open in a terminal is no error of the program: a report must not count it (#114, #115).</summary>
+    [Fact]
+    public void OrdinaryRefusalIsNotAFailure()
+    {
+        new Diary(Services.About(), "usual").Board("""{"did": "chat_start", "problem": null, "ms": 12, "refused": "board.not_agreed", "why": "late"}""");
+        var line = Assert.Single(Lines());
+        Assert.Equal(("succeeded", "board.not_agreed", "late"), (line.GetProperty("status").GetString(), Field(line, "refused").GetString(), Field(line, "why").GetString()));
+        Assert.False(line.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null);
+    }
+
     /// <summary>The stand plays GitHub with a delay, and the journal has the outcome and the time.</summary>
     [Theory]
     [InlineData("none", UpdateState.NoReleases, null)]

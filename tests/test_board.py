@@ -379,7 +379,14 @@ class Case(unittest.TestCase):
         window.code = 1
         with self.assertRaises(texts.Refusal) as said:
             self.board.start({**given, "key": "press-0002"})
-        self.assertEqual((said.exception.key, self.board.agreeing), ("board.not_agreed", {}))
+        self.assertEqual((said.exception.key, said.exception.facts, self.board.agreeing), ("board.not_agreed", {"why": "closed"}, {}))
+
+        window.code = None
+        self.assertEqual(self.board.start({**given, "key": "press-0003"}), {"waits": True})
+        self.board.agreeing["press-0003"]["until"] = 0
+        with self.assertRaises(texts.Refusal) as said:
+            self.board.start({**given, "key": "press-0003"})
+        self.assertEqual((said.exception.facts, self.board.agreeing), ({"why": "late"}, {}))
 
     @unittest.skipUnless(os.name == "nt", "only Windows spells one folder in two ways")
     def test_a_folder_may_be_spelled_anew_when_the_person_agrees(self):
@@ -1643,6 +1650,19 @@ class Case(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(said))
         with unittest.mock.patch.object(journal, "hear", unittest.mock.Mock(side_effect=OSError)):
             journal.tell("read")        # the program is gone: the board must not fall because of it
+
+    def test_an_ordinary_refusal_is_not_a_failure_in_the_journal(self):
+        """A chat open in a terminal and a folder nobody agreed to trust came to the reports as errors (#114, #115)."""
+        journal, said = board.journal, []
+        self.assertLessEqual(journal.ORDINARY, set(texts.WORDS["ru"]))
+        late = texts.Refusal("board.not_agreed")
+        late.facts["why"] = "late"
+        with unittest.mock.patch.object(journal, "hear", lambda line: said.append(json.loads(line))):
+            for error in (texts.Refusal("board.has_window"), late, texts.Refusal("board.not_sent", error="secret")):
+                with self.assertRaises(texts.Refusal), journal.asked("chat_reply", agent="claude"):
+                    raise error
+        self.assertEqual([(s["problem"], s.get("refused"), s.get("why")) for s in said], [(None, "board.has_window", None), (None, "board.not_agreed", "late"), ("board.not_sent", None, None)])
+        self.assertNotIn("secret", json.dumps(said))
 
     def test_the_journal_knows_the_agent_and_not_the_chat(self):
         self.chat("secret-name", (9, "user", "делай"), (8, "agent", "Готово."))

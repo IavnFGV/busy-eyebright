@@ -11,6 +11,9 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 LONG = 10       # seconds: whatever goes on longer is written before it ends too, or nobody would know where it stopped
+# The board works as it should and tells the person what to do. This is not a failure: such a line says "refused", and reports do not count it as an error.
+ORDINARY = {"board." + key for key in ("already_open", "elsewhere", "file_big", "file_empty", "file_kind", "has_draft", "has_queue", "has_window", "is_opening",
+                                       "is_sending", "is_starting", "long_reply", "many_questions", "not_agreed", "too_long")}
 hear = None     # takes one line of text; set by --child
 lock = threading.Lock()
 
@@ -45,6 +48,9 @@ def asked(did, **fields):
         yield fields
     except Exception as error:
         problem = kind(error)
+        if problem in ORDINARY:
+            problem = None
+            fields.update(refused=error.key, **error.facts)
         raise
     finally:
         long.cancel()
