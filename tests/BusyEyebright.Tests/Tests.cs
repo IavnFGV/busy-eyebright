@@ -395,8 +395,8 @@ public sealed class Tests
         await board.Page.Run("$('#panel').close();$('#pnew').click()");
         Assert.Equal(@"D:\projects\garden", await Picks("#pf-pick", "#pf-path", "", @"D:\projects\garden"));
         Assert.Equal("\"garden\"", await board.Page.Run("$('#pf-name').value"));
-        await board.Page.Run("$('#panel').close();$('#new').click()");
-        for (var i = 0; i < 100 && await board.Page.Run("$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
+        await board.Page.Run("$('#panel').close();places=null;$('#new').click()"); // The list of an earlier opening is there at once, and the new one would come under the hands.
+        for (var i = 0; i < 100 && await board.Page.Run("!!places&&$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
         await board.Page.Run("$('#tp').selectedIndex=1;chosen();dirs();$('#tfa').click()");
         Assert.Equal(@"D:\garden", await Picks("#tfc", "#tfp", "", @"D:\garden"));
         await board.Page.Run("$('#tfx').click()");
