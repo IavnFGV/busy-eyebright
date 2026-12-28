@@ -140,7 +140,7 @@ internal sealed class BoardWindow : Window
         Title = Phrases.Name;
         settings.Content = Speech.Text("menu.settings");
         var now = app.State;
-        page.Show(now is { Stage: BoardStage.Works, Reading: false, Address: { } address } ? Links.Page(address, Speech.Russian, app.Theme.Dark) : null);
+        page.Show(now is { Stage: BoardStage.Works, Reading: false, Address: { } address } ? Links.Page(address, Speech.Russian, app.Theme.Dark, app.Theme.Pair.Id) : null);
         (noteText.Text, noteRead.Content) = (app.Problem, Speech.Text("board.read"));
         note.Visibility = app.Problem != "" && now.Stage is not (BoardStage.Moving or BoardStage.NotMoved) ? Visibility.Visible : Visibility.Collapsed;
         Tell();

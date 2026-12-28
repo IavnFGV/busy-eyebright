@@ -12,10 +12,10 @@ internal static class Links
     internal static bool Outside(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "codex";
 
-    internal static Uri Page(Uri board, bool russian, bool dark) => new(board, $"/?app=1&lang={(russian ? "ru" : "en")}&theme={(dark ? "dark" : "light")}");
+    internal static Uri Page(Uri board, bool russian, bool dark, string pair) => new(board, $"/?app=1&lang={(russian ? "ru" : "en")}&theme={(dark ? "dark" : "light")}&pair={pair}");
 
     /// <summary>The same page with nothing but chats. Which ones, it takes from the end of the address.</summary>
-    internal static Uri Chats(Uri board, bool russian, bool dark) => new(Page(board, russian, dark).AbsoluteUri + "&chats=1");
+    internal static Uri Chats(Uri board, bool russian, bool dark, string pair) => new(Page(board, russian, dark, pair).AbsoluteUri + "&chats=1");
 
     /// <returns>False when it is not allowed or nothing on the computer opens it.</returns>
     internal static bool Open(string address)
