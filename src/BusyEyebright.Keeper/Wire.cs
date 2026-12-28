@@ -1,3 +1,4 @@
+using System.IO;
 using System.Buffers.Binary;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -24,7 +25,8 @@ internal sealed partial class Words : JsonSerializerContext;
 /// <summary>Four bytes of length, one of the kind, the body.</summary>
 internal static class Wire
 {
-    internal const byte Ask = (byte)'J', Said = (byte)'O', Typed = (byte)'T', Sized = (byte)'S', Ended = (byte)'E', End = (byte)'X';
+    /// <summary>Sized comes from a keeper too: what follows was drawn for this size. Live: the past is over, from here on the program itself speaks.</summary>
+    internal const byte Ask = (byte)'J', Said = (byte)'O', Typed = (byte)'T', Sized = (byte)'S', Ended = (byte)'E', End = (byte)'X', Live = (byte)'L';
     internal const int Longest = 4 << 20;
 
     internal static async Task Send(Stream pipe, byte kind, ReadOnlyMemory<byte> body, CancellationToken stop = default)
@@ -57,6 +59,8 @@ internal static class Wire
         BinaryPrimitives.WriteInt32LittleEndian(body, value);
         return body;
     }
+
+    internal static (int Cols, int Rows) Size(byte[] body) => BinaryPrimitives.ReadInt32LittleEndian(body) is var size ? (size & 0xffff, size >> 16) : default;
 
     internal static byte[] Size(int cols, int rows) => Number(rows << 16 | cols & 0xffff);
 

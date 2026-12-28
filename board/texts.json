@@ -1,5 +1,14 @@
 {
  "ru": {
+  "term_what": "Терминал чата",
+  "term_opens": "Подключаюсь к чату…",
+  "term_again": "Открыть снова",
+  "term_ended": "Терминал закрылся, код {code}.",
+  "term_ended_more": "Последние строки остались ниже.",
+  "term_no_page": "Не удалось показать терминал. Попробуйте ещё раз.",
+  "term_more": "Действия и подробности",
+  "term_end": "Закрыть терминал",
+  "term_kept": "Терминал продолжит работать, даже если закрыть это окно или Очанку.",
   "night": "Присмотр на ночь",
   "night_on": "Присматриваю: {n}",
   "night_summary": "Сводка ночи",
@@ -593,6 +602,15 @@
   "move.occupied": "Здесь лежит чужая папка, она не тронута: {path}. Навык доски не подключён."
  },
  "en": {
+  "term_what": "The terminal of the chat",
+  "term_opens": "Connecting to the chat…",
+  "term_again": "Open again",
+  "term_ended": "The terminal has closed, code {code}.",
+  "term_ended_more": "Its last lines are below.",
+  "term_no_page": "The terminal could not be shown. Try again.",
+  "term_more": "Actions and details",
+  "term_end": "Close the terminal",
+  "term_kept": "The terminal keeps working even when this window or Busy Eyebright is closed.",
   "night": "Night watch",
   "night_on": "Watching: {n}",
   "night_summary": "Summary of the night",

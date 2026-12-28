@@ -82,6 +82,7 @@ internal sealed class BoardWindow : Window
         page.Changed += Tell;
         page.Changed += TellAway;
         page.Asked += app.Ask;
+        app.Terminals.Serve(page);
         page.Throws += Throw;
         page.Leave = Leave;
         page.Failed += error => app.Diary.Failed("page", error);
@@ -96,6 +97,7 @@ internal sealed class BoardWindow : Window
             app.Theme.Changed -= ShowState;
             Speech.Changed -= ShowState;
             page.Stop();
+            app.Terminals.Leave(page);
         };
         ShowState();
     }

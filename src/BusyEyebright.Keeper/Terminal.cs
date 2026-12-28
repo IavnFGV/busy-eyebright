@@ -1,3 +1,4 @@
+using System.IO;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -15,24 +16,31 @@ internal interface ITerminal : IDisposable
     void End();
 }
 
-/// <summary>A program in a console without a window (ConPTY). Said and Ended come from another thread, Ended is the last.</summary>
+/// <summary>
+/// A program in a console without a window (ConPTY). What it says comes from another thread in the kinds of <see cref="Wire"/>: Said, and Ended as the last.
+/// The traps of Windows and the ways around them are those of the terminal of VS Code and its node-pty, see docs/terminal.md.
+/// </summary>
 internal sealed class Terminal : ITerminal
 {
     private const int StillActive = 259;
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3), Longest = TimeSpan.FromSeconds(5);
+    private const int Quiet = 250, Apart = 300; // Milliseconds.
+    private static readonly object Consoles = new();
+    private static long touched = -Apart; // When a console was made or closed last.
+    private long spoke = Environment.TickCount64;
     private readonly object door = new();
     private readonly SafeFileHandle keys, shown;
     private readonly FileStream typing;
-    private readonly Action<byte[]> said;
-    private readonly Action<int> ended;
+    private readonly Action<byte, byte[]> heard;
     private readonly nint process;
     private nint console;
 
     /// <param name="line">The command line as Windows takes it.</param>
     /// <exception cref="Win32Exception">The program did not start.</exception>
-    internal Terminal(string line, string? folder, IReadOnlyDictionary<string, string> environment, int cols, int rows, Action<byte[]> said, Action<int> ended)
+    internal Terminal(string line, string? folder, IReadOnlyDictionary<string, string> environment, int cols, int rows, Action<byte, byte[]> heard)
     {
-        (this.said, this.ended) = (said, ended);
+        this.heard = heard;
+        Space();
         if (!CreatePipe(out var theirs, out keys, 0, 0) || !CreatePipe(out shown, out var screen, 0, 0)) throw new Win32Exception();
         using (theirs)
         using (screen)
@@ -100,7 +108,19 @@ internal sealed class Terminal : ITerminal
     {
         nint gone;
         lock (door) (gone, console) = (console, 0);
-        if (gone != 0) ClosePseudoConsole(gone);
+        if (gone == 0) return;
+        Space();
+        ClosePseudoConsole(gone);
+    }
+
+    /// <summary>Windows may hang when one console closes and another begins at the same moment.</summary>
+    private static void Space()
+    {
+        lock (Consoles)
+        {
+            if (touched + Apart - Environment.TickCount64 is > 0 and var wait) Thread.Sleep((int)wait);
+            touched = Environment.TickCount64;
+        }
     }
 
     private void Read()
@@ -109,7 +129,11 @@ internal sealed class Terminal : ITerminal
         using var screen = new FileStream(shown, FileAccess.Read, 0);
         try
         {
-            while (screen.Read(piece) is > 0 and var count) said(piece[..count]);
+            while (screen.Read(piece) is > 0 and var count)
+            {
+                Volatile.Write(ref spoke, Environment.TickCount64);
+                heard(Wire.Said, piece[..count]);
+            }
         }
         catch (IOException) { }
     }
@@ -117,7 +141,9 @@ internal sealed class Terminal : ITerminal
     private void Follow(Thread reader)
     {
         WaitForSingleObject(process, uint.MaxValue);
-        Shut(); // What is still on its way comes to the reader before the end.
+        // The last words may still be on their way when the program has gone, and a console closed too early loses them.
+        for (var from = Environment.TickCount64; Environment.TickCount64 - from < Longest.TotalMilliseconds && Environment.TickCount64 - Math.Max(from, Volatile.Read(ref spoke)) < Quiet;) Thread.Sleep(50);
+        Shut();
         reader.Join(Patience);
         int code;
         lock (door)
@@ -127,7 +153,7 @@ internal sealed class Terminal : ITerminal
             closed = true;
         }
         lock (typing) typing.Dispose();
-        ended(code);
+        heard(Wire.Ended, Wire.Number(code));
     }
 
     /// <summary>Arguments as one command line, by the rules of the C library that nearly all programs follow.</summary>

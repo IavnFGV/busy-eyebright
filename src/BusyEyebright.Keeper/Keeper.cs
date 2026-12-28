@@ -1,3 +1,4 @@
+using System.IO;
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO.Pipes;
@@ -12,7 +13,7 @@ namespace BusyEyebright.Keeping;
 internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan idle)
 {
     internal const int Version = 1;
-    private const int Remembered = 1 << 20; // Bytes of a screen for the one who joins later.
+    private const int Remembered = 2 << 20; // Bytes of a screen for the one who joins later.
     private static readonly TimeSpan News = TimeSpan.FromDays(1); // How long an end waits for somebody to hear of it.
     private readonly Dictionary<string, Held> all = [];
     private int guests;
@@ -79,7 +80,7 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
                 {
                     if (held?.Over != null) all.Remove(key);
                 }
-                else if (ask.Do == "open" && held?.Over is null or { } && (held == null || held.Over != null) && ask.Line is { } line)
+                else if (ask.Do == "open" && held is null or { Over: not null } && ask.Line is { } line)
                     try { all[key] = held = new Held(line, ask); }
                     catch (Win32Exception error) { (held, problem) = (null, error.Message); }
             }
@@ -87,32 +88,26 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
         await Wire.Send(pipe, Wire.Ask, JsonSerializer.SerializeToUtf8Bytes(new Answer(Version, List(), problem), Words.Default.Answer));
         if (held == null || ask.Do is not ("open" or "join")) return;
 
-        // Its own queue: a window that has stopped reading must not hold the program or the other windows.
-        var queue = Channel.CreateUnbounded<(byte, byte[])>();
-        held.Join(queue.Writer);
-        var telling = Tell(pipe, queue.Reader);
+        var eye = new Eye();
+        held.Join(eye);
+        // One that is not listened to any more goes together with its pipe.
+        var telling = eye.Pass(pipe).ContinueWith(_ => pipe.Dispose(), TaskScheduler.Default);
         try
         {
             held.Size(ask.Cols, ask.Rows);
             while (await Wire.Hear(pipe) is var (kind, said))
             {
                 if (kind == Wire.Typed) held.Type(said);
-                else if (kind == Wire.Sized && said.Length == 4 && BinaryPrimitives.ReadInt32LittleEndian(said) is var size) held.Size(size & 0xffff, size >> 16);
+                else if (kind == Wire.Sized && said.Length == 4 && Wire.Size(said) is var (cols, rows)) held.Size(cols, rows);
                 else if (kind == Wire.End) held.End();
             }
         }
         finally
         {
-            held.Leave(queue.Writer);
-            queue.Writer.TryComplete();
+            held.Leave(eye);
+            eye.Close();
             await telling;
         }
-    }
-
-    private static async Task Tell(Stream pipe, ChannelReader<(byte Kind, byte[] Body)> queue)
-    {
-        try { await foreach (var (kind, body) in queue.ReadAllAsync()) await Wire.Send(pipe, kind, body); }
-        catch (Exception error) when (error is IOException or ObjectDisposedException) { }
     }
 
     private Kept[] List()
@@ -134,64 +129,120 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
     [DllImport("kernel32", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint process);
 
-    /// <summary>One program, what its screen has said lately, and the windows that look at it.</summary>
+    /// <summary>One window that looks: its own queue, so that a slow one does not mix with the others.</summary>
+    private sealed class Eye
+    {
+        private const int Much = 1 << 20;
+        private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+        private readonly Channel<(byte Kind, byte[] Body)> queue = Channel.CreateUnbounded<(byte, byte[])>();
+        private int waits; // Bytes.
+
+        internal void Tell(byte kind, byte[] body)
+        {
+            if (queue.Writer.TryWrite((kind, body))) Interlocked.Add(ref waits, body.Length);
+        }
+
+        /// <summary>A program waits for the one who looks, as in any terminal; but one who does not look at all is left.</summary>
+        internal void Keep()
+        {
+            for (var until = Environment.TickCount64 + (long)Patience.TotalMilliseconds; Volatile.Read(ref waits) > Much; Thread.Sleep(10))
+                if (Environment.TickCount64 > until) { Close(); return; }
+        }
+
+        internal void Close() => queue.Writer.TryComplete();
+
+        internal async Task Pass(Stream pipe)
+        {
+            try
+            {
+                await foreach (var (kind, body) in queue.Reader.ReadAllAsync())
+                {
+                    await Wire.Send(pipe, kind, body);
+                    Interlocked.Add(ref waits, -body.Length);
+                }
+            }
+            catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
+            finally
+            {
+                Close();
+                Volatile.Write(ref waits, 0);
+            }
+        }
+    }
+
+    /// <summary>One program, what its screen has said lately with the sizes it was said for, and the windows that look at it.</summary>
     private sealed class Held
     {
-        private readonly List<ChannelWriter<(byte, byte[])>> eyes = [];
-        private readonly Queue<byte[]> past = [];
+        private readonly List<Eye> eyes = [];
+        private readonly Queue<(byte Kind, byte[] Body)> past = [];
         private readonly Terminal terminal;
+        private byte[] began; // The size at the beginning of the past.
         private int length, cols, rows;
+        private bool cut;
 
         internal Held(string line, Ask ask)
         {
             (cols, rows) = (ask.Cols, ask.Rows);
-            terminal = new Terminal(line, ask.Folder, ask.Environment ?? [], cols, rows, Say, Finish);
+            began = Wire.Size(cols, rows);
+            terminal = new Terminal(line, ask.Folder, ask.Environment ?? [], cols, rows, Hear);
         }
 
         internal int? Code { get; private set; }
         internal DateTime? Over { get; private set; }
 
-        internal void Join(ChannelWriter<(byte, byte[])> eye)
+        internal void Join(Eye eye)
         {
             lock (past)
             {
-                foreach (var piece in past) eye.TryWrite((Wire.Said, piece));
-                if (Code is { } code) eye.TryWrite((Wire.Ended, Wire.Number(code)));
+                eye.Tell(Wire.Sized, began);
+                foreach (var (kind, piece) in past) eye.Tell(kind, piece);
+                eye.Tell(Wire.Live, []);
+                if (Code is { } code) eye.Tell(Wire.Ended, Wire.Number(code));
                 eyes.Add(eye);
-                // A program that draws a whole screen draws it anew only for a new size: the beginning of the old one may be forgotten.
-                if (past.Count > 0 && Code == null) terminal.Size(cols, rows - 1);
+                // A program that draws a whole screen draws it anew only for a new size, and the beginning of the old one is forgotten.
+                if (cut && Code == null) terminal.Size(cols, rows - 1);
             }
         }
 
-        internal void Leave(ChannelWriter<(byte, byte[])> eye)
+        internal void Leave(Eye eye)
         {
             lock (past) eyes.Remove(eye);
         }
 
         internal void Type(byte[] keys) => terminal.Type(keys);
 
-        internal void Size(int cols, int rows) => terminal.Size(this.cols = cols, this.rows = rows);
-
-        internal void End() => terminal.End();
-
-        private void Say(byte[] piece)
+        internal void Size(int cols, int rows)
         {
             lock (past)
             {
-                past.Enqueue(piece);
-                length += piece.Length;
-                while (length > Remembered && past.Count > 1) length -= past.Dequeue().Length;
-                foreach (var eye in eyes) eye.TryWrite((Wire.Said, piece));
+                if ((cols, rows) != (this.cols, this.rows)) past.Enqueue((Wire.Sized, Wire.Size(this.cols = cols, this.rows = rows)));
+                terminal.Size(cols, rows);
             }
         }
 
-        private void Finish(int code)
+        internal void End() => terminal.End();
+
+        private void Hear(byte kind, byte[] body)
         {
+            Eye[] all;
             lock (past)
             {
-                (Code, Over) = (code, DateTime.UtcNow);
-                foreach (var eye in eyes) eye.TryWrite((Wire.Ended, Wire.Number(code)));
+                if (kind == Wire.Ended) (Code, Over) = (BinaryPrimitives.ReadInt32LittleEndian(body), DateTime.UtcNow);
+                else
+                {
+                    past.Enqueue((kind, body));
+                    length += body.Length;
+                    while (length > Remembered && past.Count > 1)
+                    {
+                        var (old, piece) = past.Dequeue();
+                        if (old == Wire.Sized) began = piece;
+                        else (length, cut) = (length - piece.Length, true);
+                    }
+                }
+                all = [.. eyes];
+                foreach (var eye in all) eye.Tell(kind, body);
             }
+            foreach (var eye in all) eye.Keep();
         }
     }
 }

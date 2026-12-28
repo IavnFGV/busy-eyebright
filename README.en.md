@@ -16,7 +16,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - A double click on the flower near the clock opens the board, a single click opens the menu.
 - The window opens over the whole screen. Make it smaller, and it remembers its size and place.
 - The cross only hides the window. "Exit" in the menu closes the program for good.
-- A card shows the project, a plate with the account and the agent, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the conversation opens beside the board.
+- A card shows the project, a plate with the account and the agent, what the chat is doing or asking, and how long ago. When the title does not say it, the card reminds you why the chat was started and what it does now. Click it, and the chat itself opens beside the board.
 - **One chat is one card.** What the chat asks you to check, what is left to do and what is done is written inside it. The card of a finished chat stays for one more day, and what is not done is gathered on the ["Left to do"](#left-to-do) tab.
 - **What is done and read is folded** into the line "More done: 40" under the "Done" column; click it to unfold. What you have not read stays in sight.
 - **Outdated notes close by themselves:** "Update Iris to 0.9.0" replaces the same note about 0.8.0, and a request to update Eyebright itself goes away once that version is installed. Everything else is closed only by you.
@@ -24,7 +24,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - **Eyebright itself notices that something is wrong with a chat:** the model has not answered for a long time, a command runs unusually long, a helper has gone silent, the chat has long been waiting for you, or it has finished and left its changes out of git. The reason and the time stand on the card, and one message appears near the clock; it can be turned off in the settings. It does not stop the chats, unless you have turned on the [night watch](#night-watch). [By which rules](docs/watching.md) (in Russian).
 - **In the "Working" column the cards keep their places.** A new chat comes to the bottom. You can move a card yourself: drag it, or right-click it.
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
-- "Open the chat" opens the conversation in a terminal, in the right folder, system and account. Chats of the Codex app open by a link in the app itself. The terminal window closes by itself when you leave the chat or stop it; after an error it stays, so that you can read it.
+- "Open the chat" opens its terminal right inside Eyebright, in the right folder, system and account. Chats of the Codex app open by a link in the app itself.
 - Reply [right from the board](#inside-a-chat) or in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
 - **The buttons above a conversation keep their places** whatever the chat is doing. What is not possible now is dimmed, and its tip says why.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
@@ -32,12 +32,21 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 <img src="docs/images/menu-en.png" alt="The menu near the clock: waiting for you, open the board, settings, exit" width="300">
 
 ### Inside a chat
-Click a card, and the conversation opens on the right: your messages, the answers and the questions of the agent. New ones appear by themselves.
+Click a card, and the real terminal of the chat opens on the right: the same Claude, Codex or Antigravity as in a usual window, with all its commands and keys.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark-en.png">
-  <img src="docs/images/chat-light-en.png" alt="A conversation with an agent beside the board" width="792">
+  <img src="docs/images/chat-light-en.png" alt="The terminal of a chat beside the board" width="792">
 </picture>
+
+- A Claude chat that works in the background is seen in its terminal at once. A closed one is opened by "Open the chat" and goes on from the same place.
+- **The terminal does not depend on the window.** Close the chat, the board or all of Eyebright, or update it: the agent goes on, and the terminal opens again where it was. "Close the terminal" in "Actions and details" ends it for good.
+- `Ctrl+C` copies what is selected, and goes to the agent when nothing is; `Ctrl+V` pastes. `Shift+Enter` starts a new line. A Claude chat takes a pasted screenshot too.
+- The width is chosen for you: up to 120 letters in a line, and in a narrow window the letters get smaller so that 80 fit.
+- A terminal that has closed with an error is seen on the card.
+- Stopping, marks, helpers and spending are in the line "Actions and details" above the terminal.
+
+**The conversation is shown instead of the terminal** when it cannot or need not be opened: the chat is open somewhere else, has ended, or belongs to a helper. It has your messages, the answers and the questions of the agent, and new ones appear by themselves. The board in a browser shows the same: only the window of Eyebright has a terminal.
 
 - What the agent does is folded into a line, such as "Files read: 2". Click it, or turn on "Show every action".
 - A long conversation opens at its end; "Show earlier" goes back to the beginning.
@@ -47,7 +56,7 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - **Links in a conversation open by a click:** addresses in the browser, and pages, pictures, texts and PDFs from the folder of the chat in their own program. Eyebright does not open programs or files on other computers.
 - It works for Claude, Codex and Antigravity chats. `Esc` closes the conversation; the chat goes on.
 
-**You can reply to a chat** right under the conversation, with no terminal.
+**You can reply to a chat** right under the conversation too, with no terminal.
 
 - `Enter` sends, `Shift+Enter` starts a new line. An unfinished reply is kept while you look at another chat.
 - **Files can be attached:** a screenshot with `Ctrl+V`, by dragging, or with the paper clip button. Up to 10 files, 30 MB each.
@@ -55,15 +64,15 @@ Click a card, and the conversation opens on the right: your messages, the answer
 - A working chat reads the reply after its current step, a closed one goes on in the background.
 - Some chats cannot be written to from here, for example when they are open in a terminal window. Then you see the reason instead of the field.
 
-**A conversation can be detached** into a window of its own, for example on another screen: the "Detach" button above it, or a right click on the card.
+**A chat can be detached** into a window of Eyebright of its own, for example on another screen; its terminal goes there with it: the "Detach" button above it, or a right click on the card.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chats-dark-en.png">
-  <img src="docs/images/chats-light-en.png" alt="Two conversations in one separate window" width="792">
+  <img src="docs/images/chats-light-en.png" alt="The terminal and the conversation of two chats in one separate window" width="792">
 </picture>
 
 - One window can hold several chats side by side: right-click a card, "Add to the open window".
-- "To the board" brings the conversation back. Closing the window does not stop the chat.
+- A click on the card of a detached chat shows its window, "To the board" brings the chat back. Closing the window does not stop the chat.
 - The cards of open chats are outlined; a click on such a card brings its window up.
 
 ### Left to do
@@ -94,7 +103,7 @@ While a Claude agent is starting, a flower charges in its new card: a flame from
   <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, who works, an account with what is left of its limit, the text and an attached picture" width="792">
 </picture>
 
-- A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" opens it in a terminal at once, and the button on the card does it later.
+- A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" shows its terminal beside the board at once; later a click on the card does it.
 - **A picture or a file can go with the task:** paste a screenshot with `Ctrl+V`, drop a file on the window or press "Attach". Up to 10 files, 30 MB each. The chat gets them with its first message.
 - **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings and files. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why.
 - **“Release a version when everything is ready”** allows the release in advance: one phrase is added to the task, and you see it in the chat. Several things in one task make one release. Without the tick there is no phrase.
@@ -104,7 +113,7 @@ While a Claude agent is starting, a flower charges in its new card: a flame from
 - The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute. A new folder is added on the [Projects](#projects) tab.
 - **A project has moved or lies in several folders:** in the same window "Change the path" tells the new place, and "Add a folder" one more working folder, outside `projects` too. The chats and the spending of the old folder stay in the project. Eyebright moves and deletes nothing on the disk. A new chat begins in the folder you added or chose last: it is written next to the button that starts it.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
-- Codex and Antigravity chats open in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card. In a new folder the program first asks whether to trust it.
+- New Codex and Antigravity chats begin in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card, now in the terminal of Eyebright. In a new folder the program first asks whether to trust it.
 
 ### Projects
 The Projects tab shows where every project lies, who has already worked in it and who can start.
@@ -177,4 +186,4 @@ Eyebright grows in the [Busy Garden](https://github.com/IavnFGV/busy-garden). Be
 
 How to build it is told in the [Russian README](README.md#разработка).
 
-License: [AGPL-3.0](LICENSE). How to start chats in the background was learned from [Mizar](https://github.com/Przemotar/mizar) and [CodeShellManager](https://github.com/umage-ai/CodeShellManager). Third-party libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+License: [AGPL-3.0](LICENSE). How to start chats in the background was learned from [Mizar](https://github.com/Przemotar/mizar) and [CodeShellManager](https://github.com/umage-ai/CodeShellManager). The approach to terminals is taken from [VS Code](https://github.com/microsoft/vscode), and [xterm.js](https://github.com/xtermjs/xterm.js) draws them. Third-party libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).

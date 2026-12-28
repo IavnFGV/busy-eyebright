@@ -15,6 +15,11 @@ dotnet publish src/BusyEyebright -c Release -r win-x64 --self-contained -o "$pay
 if ($LASTEXITCODE) { throw 'publish failed' }
 if (-not (Test-Path "$payload\app\licenses\Onest-OFL.txt")) { throw 'The licence of the font is missing' }
 
+# The keeper of terminals goes on while the program is replaced, so it is a program of its own. Its version is its own too: the same keeper is not copied anew.
+dotnet publish src/BusyEyebright.Keeper -c Release -r win-x64 -o "$payload\app\keeper" -nologo -v quiet | Out-Host
+if ($LASTEXITCODE) { throw 'publish of the keeper failed' }
+if ((Get-ChildItem "$payload\app\keeper").Name -join ' ' -ne 'BusyEyebright.Keeper.exe') { throw 'The keeper has to be one file' }
+
 # Beside the program: Python and the board with its skill, laid out as in the repository.
 $python = & ./installer/fetch-python.ps1 | Select-Object -Last 1
 Copy-Item (Split-Path $python) "$payload\app\python" -Recurse
@@ -26,7 +31,7 @@ foreach ($part in $parts | Where-Object { Test-Path -LiteralPath $_ }) {
     [void](New-Item (Split-Path $to) -ItemType Directory -Force)
     Copy-Item -LiteralPath $part $to
 }
-foreach ($file in 'bin\claude-board', 'board\page.html', 'board\markdown.js', 'board\birth.js', 'skills\board\SKILL.md', 'skills\board\mark.py') {
+foreach ($file in 'bin\claude-board', 'board\page.html', 'board\markdown.js', 'board\birth.js', 'board\terminal.js', 'board\xterm.js', 'board\xterm.css', 'skills\board\SKILL.md', 'skills\board\mark.py') {
     if (-not (Test-Path "$payload\app\service\$file")) { throw "The board is not whole: $file" }
 }
 # The page of the board is shown by WebView2; its licence comes with the package.

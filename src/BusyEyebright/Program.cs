@@ -11,6 +11,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] arguments)
     {
+        if (arguments is [Keepers.Argument, var pipe, var friend])
+        {
+            new Keeping.Keeper(pipe, path => string.Equals(path, friend, StringComparison.OrdinalIgnoreCase), TimeSpan.FromSeconds(20)).Live().Wait();
+            return 0;
+        }
         var (demo, rescue) = (arguments.Contains("--demo"), arguments.Contains(Crash.Argument));
         var stand = arguments is ["--stand", var place, ..] ? Stand.Read(AppFolder.Path = AppFolder.Usual = System.IO.Path.GetFullPath(place)) : null;
         if (demo) AppFolder.Path = AppFolder.Of("demo");

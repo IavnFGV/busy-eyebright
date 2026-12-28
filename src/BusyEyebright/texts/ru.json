@@ -75,6 +75,8 @@
   "trouble.stopped": "Чат остановился",
   "trouble.waits": "Чат давно ждёт вас",
   "view.animation": "Анимация",
+  "terminal.gone": "Этого терминала больше нет.",
+  "terminal.no-answer": "Очанка не смогла открыть терминал. Попробуйте ещё раз.",
   "view.as-windows": "Как в Windows",
   "view.dark": "Тёмный",
   "view.language": "Язык",

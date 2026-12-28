@@ -28,6 +28,12 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>For pictures: nobody waits.</summary>
     internal bool Quiet { get; set; }
 
+    /// <summary>For tests: what the terminal of any chat starts.</summary>
+    internal string[]? Starts { get; set; }
+
+    /// <summary>For tests: whether it is a look at a chat in the background.</summary>
+    internal bool Attach { get; set; }
+
     /// <summary>For tests: the chats come this much later than the page.</summary>
     internal TimeSpan Slow { get; set; }
 
@@ -102,7 +108,8 @@ internal sealed class BoardDemo : IBoardRun
         {
             "/" => ("text/html; charset=utf-8", Page() ?? Encoding.UTF8.GetBytes(Stub)),
             "/Onest.ttf" => ("font/ttf", File("Onest.ttf")),
-            "/markdown.js" or "/birth.js" => ("text/javascript; charset=utf-8", File(path[1..])),
+            "/xterm.css" => ("text/css; charset=utf-8", File("xterm.css")),
+            "/markdown.js" or "/birth.js" or "/terminal.js" or "/xterm.js" => ("text/javascript; charset=utf-8", File(path[1..])),
             "/api/board" => (json, Bytes(Chats())),
             "/api/state" => (json, Bytes(State())),
             "/api/feed" => (json, Bytes(Feed(address))),
@@ -121,6 +128,7 @@ internal sealed class BoardDemo : IBoardRun
             "/api/spending" => (json, Bytes(Spending())),
             "/api/attach" => (json, Bytes(new JsonObject { ["ok"] = true, ["file"] = "demo" })),
             "/api/reply" => (json, Bytes(new JsonObject { ["ok"] = true, ["state"] = "came" })),
+            "/api/terminal" when Starts != null => (json, Bytes(new JsonObject { ["start"] = new JsonArray([.. Starts.Select(word => (JsonNode)word)]), ["folder"] = null, ["environment"] = new JsonObject(), ["attach"] = Attach })),
             "/api/start" or "/api/run" => (json, Bytes(new JsonObject { ["session"] = $"demo-born-{born.Count}" })),
             _ when path.StartsWith("/api/") => (json, Bytes(new JsonObject { ["ok"] = true })),
             _ => ("text/plain", null),

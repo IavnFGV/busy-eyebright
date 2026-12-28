@@ -12,4 +12,8 @@
 
 Запуск чатов в фоне сделан по примеру [Mizar](https://github.com/Przemotar/mizar) и [CodeShellManager](https://github.com/umage-ai/CodeShellManager), лицензия у обоих MIT. Взяты подходы и список известных ловушек, кода из них здесь нет.
 
+Терминал чата рисует [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0 с дополнениями fit и unicode11, лицензия MIT, без изменений. Её текст стоит в начале файлов `app/service/board/xterm.js` и `xterm.css`.
+
+Подход к работе с терминалом взят из [VS Code](https://github.com/microsoft/vscode) и его библиотеки [node-pty](https://github.com/microsoft/node-pty), лицензия у обоих MIT: отдельный хранитель терминалов, повтор прошлого при новом подключении, ожидание медленной страницы и обход ловушек консоли Windows. Кода из них здесь нет, подробнее – в `docs/terminal.md`.
+
 Установщик собран программой [Inno Setup](https://jrsoftware.org/isinfo.php).

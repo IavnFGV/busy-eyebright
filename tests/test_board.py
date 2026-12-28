@@ -133,6 +133,26 @@ class Case(unittest.TestCase):
         self.assertEqual([self.ran(*w) for w in started[:-1]] + [started[-1][0]], [f"claude --resume {closed}", "claude attach 0a1b2c3d", ["claude", "stop", "0a1b2c3d"]])
         self.assertFalse([k for _, o in started for k in o["env"] if k.startswith("CLAUDE")])
 
+    def test_the_window_of_the_program_gets_what_to_run_in_its_terminal(self):
+        key = "0a1b2c3d-0000-4000-8000-00000000000{}"
+        closed, window, back = (key.format(n) for n in range(3))
+        for k in (closed, window, back):
+            self.chat(k, (9, "user", "делай"), (8, "agent", "Выпустить?"), cwd=str(self.home))
+        self.live(window, "idle")
+        (self.home / ".claude" / "sessions" / "b.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": back, "status": "idle", "kind": "bg", "jobId": "0a1b2c3d"}))
+        self.board.popen = lambda *a, **o: self.fail("the board itself starts nothing")
+        self.cards()
+        ask = lambda k: self.board.terminal({"session": k, "start": ["calc.exe"], "folder": "C:/"})
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            ways = {k: ask(k) for k in (closed, back)}
+            self.assertEqual(ask(closed), ways[closed])        # a look at it does not take the chat, so there is no waiting
+            for wrong in (window, "nobody"):
+                self.assertRaises(ValueError, ask, wrong)
+            self.assertRaises(KeyError, self.board.terminal, {})
+        self.assertEqual([(w["start"][1:], w["folder"], w["attach"]) for w in ways.values()], [(["--resume", closed], str(self.home), False), (["attach", "0a1b2c3d"], str(self.home), True)])
+        self.assertTrue(all("claude" in w["start"][0] for w in ways.values()))
+        self.assertFalse([k for w in ways.values() for k, v in w["environment"].items() if os.environ.get(k) == v])
+
     # New chats from the board.
 
     def project(self, name="garden", git=True):
@@ -1750,6 +1770,11 @@ class Case(unittest.TestCase):
         self.assertNotIn("%TEXTS%", ask("/")[1].decode())
         self.assertIn(b"function words(", ask("/markdown.js")[1])
         self.assertIn(b"const BIRTH=", ask("/birth.js")[1])
+        self.assertIn(b"const TERMINALS=", ask("/terminal.js")[1])
+        self.assertIn(b"The xterm.js authors", ask("/xterm.js")[1])
+        self.assertIn(b".xterm", ask("/xterm.css")[1])
+        self.assertEqual(ask("/api/terminal", {"session": "a"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
+        self.assertEqual(ask("/api/terminal", {"session": "nobody"}, Content_Type="application/json")[0], 400)
         self.assertEqual(ask("/page.html")[0], 404)
         self.assertEqual(json.loads(ask("/api/board")[1])["cards"][0]["col"], "ask")
         self.assertEqual(ask("/api/state", Origin="https://evil.example")[0], 403)
@@ -2768,8 +2793,10 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         page = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         self.assertNotRegex(page, "[А-Яа-яЁё]")
         self.assertEqual(page.count('"%TEXTS%"'), 1)
+        named = re.findall(r"^(?:async )?(?:function |const |let )(\w+)", page, re.M)
+        self.assertEqual([n for n in set(named) if named.count(n) > 1], [])      # a second function of the same name would silently take the place of the first
         called = set(re.findall(r"""data-[ta]="([\w.]+)\"""", page))
-        for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page):
+        for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page + (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
         for start, ends in (("reply_", "busy wait closed limit"), ("sent_", "sending came queued unknown"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
