@@ -64,6 +64,7 @@ DAY = 86400
 KEEP = 7 * DAY          # older chats are not read
 HOLD = 900              # seconds a Linux started from here is kept from falling asleep
 BIRTH = 15              # a chat begun from here is there within this time
+TRUSTED = 120           # seconds: so long the last list of running Linux systems is good when Windows does not answer
 SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
@@ -903,13 +904,17 @@ class Place:
 
 
 def linux_places():
-    """Only Linux systems that already run: looking into a stopped one would start it."""
+    """Only Linux systems that already run: looking into a stopped one would start it. None: Windows did not answer in time."""
     if not WIN:
         return []
     try:
-        with journal.asked("wsl", often=True):
-            out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=10, creationflags=0x08000000).stdout
-    except (OSError, subprocess.TimeoutExpired):
+        with journal.asked("wsl", often=True) as fact:
+            try:
+                out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=10, creationflags=0x08000000).stdout
+            except subprocess.TimeoutExpired:       # a busy computer: the board goes on with what it knew, so this is no failure
+                fact["late"] = True
+                return None
+    except OSError:
         return []
     places = []
     for name in out.decode("utf-16-le", "ignore").replace("\0", "").split():
@@ -935,6 +940,13 @@ def linux_installed():
     return [name for name in names if not re.match("docker-desktop|rancher-desktop|podman-", name)]
 
 
+def unseen(why):
+    """The refusal "no such chat" that tells the journal which way it was missed, see docs/journal.md."""
+    error = texts.Refusal("board.no_chat")
+    error.facts["why"] = why
+    return error
+
+
 class Board:
     def __init__(self, places=None, cache=None, folder=None):
         self.fixed = places
@@ -944,7 +956,7 @@ class Board:
         self.asker = asking.Asker(folder)
         self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
         self.sources, self.undo, self.recent = {}, [], []       # recent: what was written while the marks were being read
-        self.places, self.opened = {}, {}
+        self.places, self.opened, self.linux_at = {}, {}, 0      # linux_at: when Windows last told which Linux systems run
         self.installed_linux = linux_installed if places is None else lambda: []
         self.finding, self.waking, self.kept_awake = threading.Lock(), threading.Lock(), {}      # kept_awake: what holds each Linux that was started from here
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
@@ -993,7 +1005,14 @@ class Board:
     def look_around(self):
         """The places that can be read now."""
         with self.finding:          # a Linux that has just been started must not be lost to a look that began before it
-            places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
+            places = self.fixed
+            if not places:
+                linux, now = linux_places(), time.time()
+                if linux is not None:
+                    self.linux_at = now
+                elif now - self.linux_at < TRUSTED:     # its chats must not leave the board because Windows is slow
+                    linux = [place for place in self.places.values() if place.proc]
+                places = [Place("Windows" if WIN else "Linux", Path.home()), *(linux or [])]
             self.places = {place.name: place for place in places}
         return places
 
@@ -1462,7 +1481,7 @@ class Board:
         """The person has the chat open: all its words so far are seen."""
         with self.lock:
             if not any(c.get("session") == session for c in self.data.get("cards", [])):
-                raise texts.Refusal("board.no_chat")
+                raise unseen("card")
             now = time.time()
             chats = {k: at for k, at in {**self.looked["chats"], session: now}.items() if at > now - 2 * KEEP}
             self.keep_looked({**self.looked, "chats": chats})
@@ -1746,11 +1765,11 @@ class Board:
         info = self.about.get(session)
         place = self.places.get(self.where.get(path))
         if not chat or not info or not place:
-            raise texts.Refusal("board.no_chat")
+            raise unseen("place" if chat and info else "log")
         try:
             items, first = projects.tail(path, chat.agent_name, chat.home), projects.first(path, chat.agent_name, chat.home)
         except OSError:
-            raise texts.Refusal("board.no_chat") from None
+            raise unseen("read") from None
         who = {"claude": "Claude", **{k: k.capitalize() for k in starting.OTHERS}}[chat.agent_name] + (f" ({info['account']})" if info["account"] else "")
         return {"text": projects.brief(items, first, lang, info["title"], who, chat.home, info["branch"], None if place.proc else path)}
 
@@ -2105,7 +2124,7 @@ class Board:
                     chat.home = live["cwd"]
                     return place, chat, live, place.config(live["folder"])
         if not path or not place or not re.fullmatch(r"[0-9a-f-]{36}", session):
-            raise texts.Refusal("board.no_chat")
+            raise unseen("number" if not re.fullmatch(r"[0-9a-f-]{36}", session) else "place" if path else "begun" if session in self.begun else "log")
         chat = self.chats[path]
         if chat.agent_name == "codex":
             chat.update()
@@ -2138,7 +2157,7 @@ class Board:
         try:
             return feed.read(path, chat.agent_name, chat.home, before, after)
         except OSError:
-            raise texts.Refusal("board.no_chat") from None
+            raise unseen("read") from None
 
     def way(self, session):
         """How to open a chat in a terminal: (place, arguments, folder, settings, program), or a refusal. One that is open in a window stays there: two windows spoil its transcript."""
