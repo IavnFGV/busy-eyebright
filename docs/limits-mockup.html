@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Очанка: остатки лимитов</title>
-<meta name="claude:search" content="Макет остатков лимитов для доски агентов Очанка. Сверху нынешний вид и новый: цельная плашка с ползунком, штриховкой и крупным остатком, время сброса под ней, рядом на одних и тех же числах. Ниже пробная доска и окно новой задачи: выбранный вид виден сразу в обоих, а галочки в списке «Лимиты» убирают ненужные остатки. При наведении на плашку открывается подробная карточка. Данные выдуманы.">
+<meta name="claude:search" content="Макет остатков лимитов для доски агентов Очанка. Сверху нынешний вид и два новых со светящейся полосой, ползунком ровного расхода и крупным остатком. Ниже пробная доска, вкладка «Лимиты» с галочками «Показывать на доске» и окно новой задачи. При наведении на плашку открывается подробная карточка. Данные выдуманы.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap">
 <style>
 :root{color-scheme:light dark;--surface:light-dark(#FBFAF8,#1D1C1B);--raised:light-dark(#fff,#2A2827);--ink:light-dark(#171513,#F6F3EF);--muted:light-dark(#635D57,#B3ABA3);--line:light-dark(#17151322,#FFFFFF24);--accent:light-dark(#2B46C4,#9DB0FF);--on:light-dark(#fff,#0C1433);--tint:light-dark(#2B46C414,#9DB0FF24);--warn:light-dark(#A22830,#FF9B9B);--late:light-dark(#8A5200,#FFC766);
---claude:light-dark(#C65F3E,#E8916F);--codex:light-dark(#0B8577,#2CC7B4);--antigravity:light-dark(#4766D8,#8FA6FF);--fast:light-dark(#D98200,#FFB83D);--low:light-dark(#E0303C,#FF5F68);--calm:light-dark(#8B847D,#8F8881);--track:light-dark(#1715131c,#FFFFFF1f);--a1:light-dark(#7440C9,#C3A2FF);--a2:light-dark(#1F6FD1,#84BBFF);--a3:light-dark(#00808C,#5FD6DC);--onb:light-dark(#fff,#17151F)}
+--claude:light-dark(#C65F3E,#E8916F);--codex:light-dark(#0B8577,#2CC7B4);--antigravity:light-dark(#4766D8,#8FA6FF);--fast:light-dark(#D98200,#FFB83D);--low:light-dark(#E0303C,#FF5F68);--full:light-dark(#00A37A,#1FE0AC);--calm:light-dark(#8B847D,#8F8881);--track:light-dark(#1715131c,#FFFFFF1f);--a1:light-dark(#7440C9,#C3A2FF);--a2:light-dark(#1F6FD1,#84BBFF);--a3:light-dark(#00808C,#5FD6DC);--onb:light-dark(#fff,#17151F)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -40,7 +40,16 @@ button{font:inherit;color:inherit;background:none;border:1px solid var(--line);b
 .xl .n>span{display:block}.xl .n b{font-size:21px;line-height:1;letter-spacing:-.02em}.xl .n>span:last-child b{font-size:24px}.xl .n b small{font-size:13px;font-weight:600;margin:0 3px 0 1px;color:inherit;letter-spacing:0}.xl .n b small:last-child{margin-right:0}.xl .n.bad>span:first-of-type b{color:var(--ink)}
 .xl .cap{display:flex;justify-content:space-between;gap:6px;padding:4px 9px 0;font-size:15px;line-height:19px;white-space:nowrap}.xl .cap span:last-child{color:var(--muted)}
 .pick .pair.xl .n{border-radius:7px}.pick .pair.xl .n>i{border-radius:6px 0 0 6px}
-/* карточка при/* карточка при/* карточка при наведении */
+/* свечение, как на вкладке «Лимиты» */
+.xl .n{--c:var(--full)}.xl .n.fast{--c:var(--fast)}.xl .n.bad{--c:var(--low)}
+.g1 .n{padding-bottom:6px}.g1 .n::before{content:'';position:absolute;inset:auto 0 0 0;height:6px;background:color-mix(in srgb,var(--c) 22%,transparent)}.g1 .n>i{top:auto;height:6px;background:var(--c);border-radius:0 3px 3px 0!important;box-shadow:0 0 9px color-mix(in srgb,var(--c) 65%,transparent)}.g1 .n>s{top:auto;height:6px;background:repeating-linear-gradient(135deg,var(--c) 0 2px,transparent 2px 5px)}
+.lim.g1 .w:last-child .n::before{border-radius:0 0 8px 0}.pick .g1 .n::before{border-radius:0 0 6px 6px}
+.g2 .n>i{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 22%,transparent),color-mix(in srgb,var(--c) 48%,transparent));box-shadow:inset -2px 0 var(--c),0 0 12px color-mix(in srgb,var(--c) 38%,transparent)}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line)}nav button{border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}nav [aria-selected=true]{color:var(--ink);font-weight:600;border-color:var(--accent)}
+.each{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}.each>div{display:grid;gap:14px;align-content:start;background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:14px 16px}.each .who{background:none;padding:0;font-size:17px;line-height:22px}
+.each label{display:flex;gap:10px;align-items:center;min-height:40px;border-top:1px solid var(--line);padding-top:8px;cursor:pointer}.each input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--accent)}.each>div.off>:not(label){opacity:.5}
+.big{--c:var(--full)!important}.big.fast{--c:var(--fast)!important}.big.bad{--c:var(--low)!important}.big .bar{height:14px;border-radius:7px;overflow:visible;background:color-mix(in srgb,var(--c) 22%,transparent)}.big .bar i{border-radius:7px;box-shadow:0 0 9px color-mix(in srgb,var(--c) 60%,transparent)}.big .bar u{top:-4px;bottom:-4px;box-shadow:0 0 0 1px var(--raised)}
+/* карточка при наведении */
 .lim>p{cursor:default}.lim>p:hover,.lim>p:focus-visible{border-color:var(--accent)}
 #pop{position:fixed;z-index:5;width:min(420px,calc(100vw - 24px));background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;box-shadow:0 14px 40px #0006;display:grid;gap:16px;pointer-events:none}#pop>.who{background:none;padding:0;font-size:16px}
 .big{--c:var(--calm);display:grid;gap:6px;font-size:14px;line-height:20px}.big.fast{--c:var(--fast)}.big.bad{--c:var(--low)}.big>div:first-child{display:flex;justify-content:space-between;align-items:baseline}.big>div>b{font-size:28px;line-height:32px}.big.bad>div>b{color:var(--warn)}
@@ -48,8 +57,6 @@ button{font:inherit;color:inherit;background:none;border:1px solid var(--line);b
 .big strong{font-weight:600}.big.fast strong{color:var(--late)}.big.bad strong{color:var(--warn)}
 /* проба */
 .try{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;margin-top:14px;align-items:start}.win{border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:12px}
-.filters{position:relative;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.fake{border:1px solid var(--line);border-radius:9px;padding:8px 14px;color:var(--muted)}
-#list{position:absolute;z-index:2;top:46px;left:0;width:min(330px,100%);background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 10px 30px #0004}#list label{display:flex;gap:10px;align-items:center;min-height:42px;padding:2px 6px;border-radius:9px;cursor:pointer}#list label:hover{background:var(--track)}#list input{width:18px;height:18px;accent-color:var(--accent);margin:0}#list .who{background:none;padding:0;flex:1}#list .note{padding:4px 6px}
 .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.cols>div{background:var(--track);border-radius:14px;padding:10px;display:grid;gap:8px;align-content:start}.cols p{background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:14px;line-height:20px}
 .pick{display:grid;gap:8px}.pick button{text-align:left;padding:6px 4px;background:var(--raised)}.pick button[aria-pressed=true]{border-color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}.pick .who{background:none}.pick .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 8px 8px}.pick .pair:not(.xl) .n{border:1px solid var(--line);border-radius:6px}.pick .old{padding:0 8px;font-size:13px;line-height:18px;color:var(--muted)}.pick .old.bad{color:var(--warn);font-weight:600}
 @media(max-width:900px){.try{grid-template-columns:minmax(0,1fr)}}
@@ -57,9 +64,8 @@ button{font:inherit;color:inherit;background:none;border:1px solid var(--line);b
 </style></head><body><main>
 <h1>Остатки лимитов</h1><p class="note">Крупно – сколько времени осталось до сброса, под плашкой – когда сброс. Ползунок показывает, сколько осталось бы при ровном расходе: заливка до него не достаёт – тратите быстрее. Числа выдуманы, на часах понедельник, 15:40.</p>
 <div id="kinds"></div>
-<h2>Убрать ненужные</h2><p class="note">Кнопка «Лимиты» открывает список с галочками. Снятая галочка убирает остаток и с доски, и из новой задачи. Попробуйте: сейчас скрыты «Школа» и Gemini.</p>
-<div class="try"><div class="win"><h3>Доска</h3><div class="filters"><span class="fake">Все проекты</span><button id="lf" aria-expanded="false" aria-controls="list"></button><div id="list" hidden></div></div><div id="now"></div>
-<div class="cols"><div><b>Ждёт ответа</b><p>Прогноз на неделю</p><p>Карта для велосипеда</p></div><div><b>В работе</b><p>Список покупок</p></div><div><b>Готово</b><p>Значки дождя и снега</p></div></div></div>
+<h2>Доска, вкладка «Лимиты» и новая задача</h2><p class="note">Лишних кнопок на доске нет. Галочка «Показывать на доске» стоит на вкладке «Лимиты» у каждого аккаунта. Сейчас «Школа» и Gemini сняты.</p><div class="try"><div class="win"><nav role="tablist"><button role="tab" id="tb" aria-controls="vb">Доска</button><button role="tab" id="tl" aria-controls="vl">Лимиты</button></nav><div id="vl" role="tabpanel" class="each"></div><div id="vb" role="tabpanel" style="display:grid;gap:12px"><div id="now"></div>
+<div class="cols"><div><b>Ждёт ответа</b><p>Прогноз на неделю</p><p>Карта для велосипеда</p></div><div><b>В работе</b><p>Список покупок</p></div><div><b>Готово</b><p>Значки дождя и снега</p></div></div></div></div>
 <div class="win"><h3>Новая задача</h3><p class="note">Аккаунт и остаток лимита</p><div class="pick" id="acc"></div><button class="quiet" id="more"></button></div></div>
 </main><div id="pop" role="tooltip" hidden></div><script>
 {
@@ -79,24 +85,21 @@ const unit=t=>t.replace(/(\d+) (\S+)/g,'$1<small>$2</small>').replace(/> /g,'>')
 const large=(p,h)=>`<span class="w"><span class="n${p.cls}"><i style="width:${p.left}%"></i>${gap(p)}${u(p,'top')}${u(p,'tri')}<span><b>${unit(rest(h))}</b></span><span><b>${p.left}<small>%</small></b></span></span><span class="cap"><span>${at(p.to)}</span><span>${p.short}</span></span></span>`;
 const V=[
 ['Сейчас','Чёрточки теряются среди букв.',p=>`<span class="half${p.cls}"><i style="width:${p.left}%"></i><u style="left:${p.time}%"></u><span><span>${p.short}</span><b>${p.left} %</b></span><span>${at(p.to)}</span></span>`],
-['Новый вид','Плашка цельная, процент чуть крупнее времени. Когда сброс – под плашкой, снаружи.',large]];
+['А. Светится полоса','Понизу плашки – та же яркая полоса с ореолом, что на вкладке «Лимиты». Цифры на чистом фоне.',large],
+['Б. Светится вся заливка','Цветная вся заливка, ярче к краю, и край светится.',large]];
 const two=(l,v)=>V[v][2](parts(5,l[4],l[5]),l[5])+V[v][2](parts(168,l[6],l[7]),l[7]);
-const plaques=(all,v)=>`<div class="lim${v?' new':''}${v?' xl':''}">${all.map(l=>`<p style="--of:var(--${l[1]})" tabindex="0" data-l="${l[0]}" aria-describedby="pop">${who(l)}${two(l,v)}</p>`).join('')}</div>`;
-let kind=1,off=new Set(['Школа','Gemini']),open=false,me='Студия';
+const plaques=(all,v)=>`<div class="lim${v?' new':''}${v?' xl g'+v:''}">${all.map(l=>`<p style="--of:var(--${l[1]})" tabindex="0" data-l="${l[0]}" aria-describedby="pop">${who(l)}${two(l,v)}</p>`).join('')}</div>`;
+let kind=1,off=new Set(['Школа','Gemini']),open=false,limits=false,me='Студия';
 $('#kinds').innerHTML=V.map(([h,n],v)=>`<section class="kind"><div><div><h3>${h}</h3><p class="note">${n}</p></div><button data-v="${v}">Примерить</button></div>${plaques(L.slice(0,3),v)}</section>`).join('');
-$('#list').innerHTML=L.map((l,i)=>`<label><input type="checkbox" id="l${i}" data-n="${l[0]}">${who(l)}</label>`).join('')+'<button class="quiet" id="all"></button><p class="note">Скрытые аккаунты работают как раньше.</p>';
 function draw(){
  document.querySelectorAll('.kind').forEach((s,v)=>{s.classList.toggle('on',v==kind);const b=s.querySelector('button');b.textContent=v==kind?'Показан внизу':'Примерить';b.setAttribute('aria-pressed',v==kind)});
- const seen=L.filter(l=>!off.has(l[0]));$('#now').innerHTML=plaques(seen,kind);$('#now').hidden=!seen.length;$('#lf').textContent='Лимиты'+(off.size?' · скрыто '+off.size:'');
- document.querySelectorAll('#list input').forEach(i=>i.checked=!off.has(i.dataset.n));$('#all').textContent=off.size?'Показать все':'Скрыть все';
+ const seen=L.filter(l=>!off.has(l[0]));$('#now').innerHTML=plaques(seen,kind);$('#now').hidden=!seen.length;$('#vl').hidden=!limits;$('#vb').hidden=limits;$('#tb').setAttribute('aria-selected',!limits);$('#tl').setAttribute('aria-selected',limits);document.querySelectorAll('#vl input').forEach(i=>{i.checked=!off.has(i.dataset.n);i.closest('div').classList.toggle('off',!i.checked)});
  const C=L.filter(l=>l[1]=='claude'),hid=C.filter(l=>off.has(l[0])),shown=C.filter(l=>open||!off.has(l[0])||l[0]==me&&hid.length==C.length);
- $('#acc').innerHTML=shown.map(l=>`<button data-n="${l[0]}" data-l="${l[0]}" aria-pressed="${l[0]==me}">${who(l)}${kind?`<span class="pair${kind?' xl':''}">${two(l,kind)}</span>`:[['5 часов',l[4]],['Неделя',l[6]]].map(([n,x])=>`<div class="old${x<10?' bad':''}">${n}: осталось ${x} %</div>`).join('')}</button>`).join('');
+ $('#acc').innerHTML=shown.map(l=>`<button data-n="${l[0]}" data-l="${l[0]}" aria-pressed="${l[0]==me}">${who(l)}${kind?`<span class="pair${kind?' xl g'+kind:''}">${two(l,kind)}</span>`:[['5 часов',l[4]],['Неделя',l[6]]].map(([n,x])=>`<div class="old${x<10?' bad':''}">${n}: осталось ${x} %</div>`).join('')}</button>`).join('');
  $('#more').hidden=!hid.length;$('#more').textContent=open?'Убрать скрытые':'Показать скрытые: '+hid.length}
 $('#kinds').onclick=e=>{const b=e.target.closest('button');if(b){kind=+b.dataset.v;draw()}};
-const list=on=>{$('#list').hidden=!on;$('#lf').setAttribute('aria-expanded',on)};
-$('#lf').onclick=()=>list($('#list').hidden);document.addEventListener('click',e=>{if(!e.target.closest('.filters'))list(false)});document.addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('#list').hidden){list(false);$('#lf').focus()}});
-$('#list').onchange=e=>{const n=e.target.dataset.n;e.target.checked?off.delete(n):off.add(n);if(off.has(me))me=(L.find(l=>l[1]=='claude'&&!off.has(l[0]))||[me])[0];draw()};
-$('#all').onclick=()=>{off=new Set(off.size?[]:L.map(l=>l[0]));draw()};
+$('#tb').onclick=()=>{limits=false;draw()};$('#tl').onclick=()=>{limits=true;draw()};
+$('#vl').onchange=e=>{const n=e.target.dataset.n;e.target.checked?off.delete(n):off.add(n);if(off.has(me))me=(L.find(l=>l[1]=='claude'&&!off.has(l[0]))||[me])[0];draw()};
 $('#more').onclick=()=>{open=!open;draw()};$('#acc').onclick=e=>{const b=e.target.closest('button');if(b){me=b.dataset.n;draw();document.querySelector(`#acc [data-n="${me}"]`).focus()}};
 // Подробная карточка: черта на полосе показывает, сколько было бы при ровном расходе.
 const big=(m,left,h)=>{const p=parts(m,left,h),right=p.time>50;return`<div class="big${p.cls}"><div>${p.name}<b>${left} %</b></div><div><span class="bar"><i style="width:${left}%"></i>${p.fast?`<s style="left:${left}%;width:${p.time-left}%"></s>`:''}<u style="left:${p.time}%"></u></span><div class="even"><span style="${right?'right:'+(100-p.time):'left:'+p.time}%">ровно: ${p.time} %</span></div></div><div>${p.fast?`<strong>Кончится через ${rest((p.end-now)/H)}</strong><br>`:''}Сброс через ${rest(h)}, ${at(p.to)}</div></div>`};
@@ -104,6 +107,7 @@ let wait,over;const pop=$('#pop'),hide=()=>{clearTimeout(wait);over=null;pop.hid
 function tell(b){const l=L.find(l=>l[0]==b.dataset.l),r=b.getBoundingClientRect();pop.innerHTML=who(l)+big(5,l[4],l[5])+big(168,l[6],l[7]);pop.hidden=false;const h=pop.offsetHeight,w=pop.offsetWidth;pop.style.left=Math.max(12,Math.min(r.left,document.documentElement.clientWidth-w-12))+'px';pop.style.top=Math.max(8,r.bottom+8+h>innerHeight&&r.top-h-8>0?r.top-h-8:r.bottom+8)+'px'}
 document.addEventListener('mouseover',e=>{const b=e.target.closest('[data-l]');if(b==over)return;hide();over=b;if(b)wait=setTimeout(()=>b.isConnected&&tell(b),250)});
 document.addEventListener('focusin',e=>{const b=e.target.closest('[data-l]');if(b&&b.matches('p,:focus-visible'))tell(b)});document.addEventListener('focusout',hide);addEventListener('scroll',hide,true);document.addEventListener('keydown',e=>e.key=='Escape'&&hide());
+$('#vl').innerHTML=L.map((l,i)=>`<div>${who(l)}${big(5,l[4],l[5])}${big(168,l[6],l[7])}<label><input type="checkbox" id="l${i}" data-n="${l[0]}">Показывать на доске</label></div>`).join('');
 draw();
 }
 </script></body></html>
