@@ -4,6 +4,7 @@ Only words and numbers named in the code go there: no names of chats, projects, 
 Without the program nobody listens, and nothing is written.
 """
 import json
+import subprocess
 import threading
 import time
 import traceback
@@ -51,6 +52,10 @@ def asked(did, **fields):
         if problem in ORDINARY:
             problem = None
             fields.update(refused=error.key, **error.facts)
+        elif getattr(error, "key", None):
+            fields.update(error.facts)
+        else:
+            fields.update({"at": place(error), **({"limit": error.timeout} if isinstance(error, subprocess.TimeoutExpired) else {})})
         raise
     finally:
         long.cancel()
