@@ -269,7 +269,10 @@ internal sealed class BoardDemo : IBoardRun
         {
             ["folder"] = @"C:\demo\" + folder, ["project"] = (string)name!, ["key"] = (string)name!, ["git"] = true, ["linked"] = folder != (string)name!,
         })]),
-    });
+    }, Asleep());
+
+    /// <summary>A Linux that does not run.</summary>
+    private static JsonObject Asleep() => new() { ["place"] = "Ubuntu", ["linux"] = true, ["asleep"] = true, ["projects"] = new JsonArray(), ["accounts"] = new JsonArray(), ["agents"] = new JsonArray() };
 
     /// <summary>The same projects for their own tab: who has worked there and the last chats.</summary>
     private JsonObject Projects()
@@ -298,7 +301,7 @@ internal sealed class BoardDemo : IBoardRun
         });
         return new()
         {
-            ["places"] = new JsonArray(new JsonObject { ["place"] = "Windows", ["accounts"] = place["accounts"]!.DeepClone(), ["agents"] = place["agents"]!.DeepClone() }),
+            ["places"] = new JsonArray(new JsonObject { ["place"] = "Windows", ["accounts"] = place["accounts"]!.DeepClone(), ["agents"] = place["agents"]!.DeepClone() }, Asleep()),
             ["projects"] = new JsonArray([.. all.OrderByDescending(project => (bool)project["works"]!).ThenByDescending(project => (double)project["at"]!)]),
         };
     }

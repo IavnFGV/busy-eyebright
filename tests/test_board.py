@@ -472,6 +472,65 @@ class Case(unittest.TestCase):
         card = next(c for c in self.board.data["cards"] if c.get("session") == full)
         self.assertEqual((card["place"], card["project"], card["account"], card["col"]), ("Ubuntu", "Tea", "bob", "now"))
 
+    def sleeping_linux(self):
+        """A Linux with a project that runs only after it was started: (its place, what was run)."""
+        home, runs, calls = self.home / "home" / "a", [], []
+        (home / ".claude").mkdir(parents=True)
+        (home / "projects" / "Tea" / ".git").mkdir(parents=True)
+        (home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": "u2", "emailAddress": "bob@example.com"}, "projects": {"/home/a/projects/Tea": {"hasTrustDialogAccepted": True}}}))
+        linux = board.Place("Ubuntu", home, str(self.home / "proc"))
+        self.board.installed_linux = lambda: ["Ubuntu"]
+        self.board.look_around = lambda: self.board.places.update({"Ubuntu": linux} if runs else {})
+
+        def run(args, **o):
+            calls.append(args)
+            if args[-1] == "true":
+                runs.append(1)
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        self.board.run = run
+        self.board.popen = lambda args, **o: calls.append(args) or unittest.mock.Mock(poll=lambda: None)
+        return linux, calls
+
+    def test_a_linux_that_sleeps_is_offered_and_started_only_when_chosen(self):
+        self.project()
+        _, calls = self.sleeping_linux()
+        here, there = self.board.offered()
+        self.assertEqual((here["linux"], there), (False, {"place": "Ubuntu", "linux": True, "asleep": True, "projects": [], "accounts": {}, "agents": []}))
+        self.assertTrue(self.board.projects()["places"][1]["asleep"])
+        self.assertEqual(calls, [])
+        self.assertEqual(self.refusal(self.board.wake, "Debian"), "board.unknown_folder")
+        self.assertEqual(self.refusal(self.board.wake, self.places()), "board.unknown_folder")      # Windows is no Linux
+        self.assertEqual(calls, [])
+        self.board.wake("Ubuntu")
+        there = self.board.offered()[1]
+        self.assertEqual(([p["folder"] for p in there["projects"]], "asleep" in there), (["/home/a/projects/Tea"], False))
+        self.assertEqual([c[:4] for c in calls], [["wsl.exe", "-d", "Ubuntu", "-e"]] * 2)
+        self.assertEqual(calls[1][4], "sleep")      # or it would stop before the task is written
+        held = self.board.kept_awake["Ubuntu"]
+        self.board.wake("Ubuntu")
+        held.terminate.assert_called_once()
+
+    def test_a_linux_that_does_not_start_tells_why(self):
+        _, calls = self.sleeping_linux()
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 1, "Нет диска".encode("utf-8"), b"")
+        self.assertEqual(self.refusal(self.board.wake, "Ubuntu"), "board.linux_not_started")
+        self.board.run = unittest.mock.Mock(side_effect=subprocess.TimeoutExpired("wsl.exe", 90))
+        self.assertEqual(self.refusal(self.board.wake, "Ubuntu"), "board.linux_not_started")
+        self.assertEqual(calls, [])
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+        with unittest.mock.patch.object(board.time, "time", unittest.mock.Mock(side_effect=range(0, 10000, 10))):
+            self.assertEqual(self.refusal(self.board.wake, "Ubuntu"), "board.linux_empty")
+
+    def test_a_task_and_a_new_project_wake_their_linux(self):
+        linux, calls = self.sleeping_linux()
+        self.assertRaises(texts.Refusal, self.board.start, {"key": "press-0001", "place": "Ubuntu", "folder": "/home/a/projects/none", "agent": "claude", "account": "bob@example.com", "text": "чай"})
+        self.assertEqual(calls[0][-1], "true")
+        self.assertIn("Ubuntu", self.board.places)
+        self.assertEqual(next(p for p in self.board.projects()["places"] if p["place"] == "Ubuntu")["base"], "/home/a/projects/")
+        told = self.board.shape({"what": "new", "place": "Ubuntu", "path": "/home/a/projects/coffee", "name": "Кофе"})
+        self.assertEqual(told, {"place": "Ubuntu", "folder": "/home/a/projects/coffee"})
+        self.assertTrue((linux.home / "projects" / "coffee").is_dir())
+
     def test_computer_stays_awake_only_while_a_chat_works(self):
         asked = []
         self.board.awake = lambda: asked.append(1)

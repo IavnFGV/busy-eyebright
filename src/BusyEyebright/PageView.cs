@@ -276,9 +276,15 @@ internal sealed partial class PageView : Border
     /// <summary>The written folder or the closest one above it that is there. Only on a disk of this computer: another one may keep the window waiting.</summary>
     internal static string Near(string path)
     {
+        if (path.StartsWith(@"\\wsl.localhost\", StringComparison.OrdinalIgnoreCase)) return Above(path); // A Linux of this computer. The page asks only for one that already runs.
         if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] is not ('\\' or '/')) return "";
         if (new DriveInfo(path[..1]).DriveType is not (DriveType.Fixed or DriveType.Removable)) return "";
-        for (var folder = path.Replace('/', '\\'); !string.IsNullOrEmpty(folder); folder = Path.GetDirectoryName(folder))
+        return Above(path.Replace('/', '\\'));
+    }
+
+    private static string Above(string path)
+    {
+        for (var folder = path; !string.IsNullOrEmpty(folder); folder = Path.GetDirectoryName(folder))
             if (Directory.Exists(folder)) return folder;
         return "";
     }
