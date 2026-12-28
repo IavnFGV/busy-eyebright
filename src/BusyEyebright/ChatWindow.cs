@@ -7,7 +7,7 @@ namespace BusyEyebright;
 /// <summary>Chats taken off the board: one or several, side by side. Closing it stops no chat.</summary>
 internal sealed class ChatWindow : Window
 {
-    private const double Column = 520, Step = 32;
+    private const double Column = 1080, Step = 32; // 120 letters of a terminal in a row.
     private readonly App app;
     private readonly PageView page = new();
     private readonly List<string> keys;
@@ -16,7 +16,7 @@ internal sealed class ChatWindow : Window
     internal ChatWindow(App app, string key, int before)
     {
         (this.app, keys) = (app, [key]);
-        (Width, Height, MinWidth, MinHeight) = (Column, Math.Min(780, SystemParameters.WorkArea.Height * .9), 340, 320);
+        (Width, Height, MinWidth, MinHeight) = (Math.Min(Column, SystemParameters.WorkArea.Width * .9), Math.Min(780, SystemParameters.WorkArea.Height * .9), 340, 320);
         (WindowStartupLocation, UseLayoutRounding) = (WindowStartupLocation.CenterScreen, true);
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
@@ -32,6 +32,7 @@ internal sealed class ChatWindow : Window
 
         page.Tab = Tab();
         page.Asked += app.Ask;
+        app.Terminals.Serve(page);
         page.Titled += title => Title = title;
         page.Changed += ShowState;
         page.Failed += error => app.Diary.Failed("page", error);
@@ -46,6 +47,7 @@ internal sealed class ChatWindow : Window
             app.Theme.Changed -= ShowState;
             Speech.Changed -= ShowState;
             page.Stop();
+            app.Terminals.Leave(page);
         };
         Title = Phrases.Name;
         ShowState();

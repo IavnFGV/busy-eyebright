@@ -14,6 +14,11 @@
     <Company>IavnFGV</Company>
   </PropertyGroup>
 
+  <!-- The keeper of terminals speaks the same words, and from the sources this program plays its part. -->
+  <ItemGroup>
+    <Compile Include="..\BusyEyebright.Keeper\*.cs" Exclude="..\BusyEyebright.Keeper\Program.cs" LinkBase="Keeping" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="texts\*.json" LogicalName="texts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="demo\*.json" LogicalName="demo/%(Filename)%(Extension)" />

@@ -254,7 +254,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 2 + 4 * (14 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (15 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
     }
 
     [Theory]
@@ -464,6 +464,18 @@ public sealed class Tests
         await board.Page.Run("(q=>{q.value='';q.oninput()})($('#feed textarea'))");
         await board.Page.Run("hide()");
         Assert.Equal(await board.Page.Run("tr('new_task')"), await board.Page.Run(main));
+
+        // A chat in the background is seen in its terminal, and what is typed there goes to it; Escape belongs to the terminal, not to the panel.
+        await board.Page.Run("show(find('demo-4'))");
+        await Shows("!!document.querySelector('#feed .xterm-rows')?.textContent.includes('❯')&&!$('#feed .fl').checkVisibility()");
+        await board.Page.Run("(t=>{const d=new DataTransfer();d.setData('text/plain','Privet');t.focus();t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));t.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:27,bubbles:true}))})(document.querySelector('#feed .xterm-helper-textarea'))");
+        await Shows("document.querySelector('#feed .xterm-rows').textContent.includes('Privet')");
+        await board.Page.Run("show(find('demo-1'))"); // A closed one has none until it is opened.
+        await Shows("!document.querySelector('#feed .scr')&&document.querySelectorAll('#feed .fl .it').length>0");
+        await board.Page.Run("document.querySelector('#feed .does [data-k=open]').click()");
+        await Shows("!!document.querySelector('#feed .xterm-rows')?.textContent.includes('❯')");
+        await board.Page.Run("hide()");
+        await Shows("!document.querySelector('.scr')");
 
         // The page takes the pair of colors the person chooses.
         const string accent = "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()";

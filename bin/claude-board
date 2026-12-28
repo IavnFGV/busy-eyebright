@@ -1905,13 +1905,17 @@ class Board:
             time.sleep(0.2)
         return None
 
-    def window(self, place, args, cwd, config, program="claude"):
-        if not WIN:
-            raise texts.Refusal("board.no_windows")
+    def command(self, place, args, cwd, config, program="claude"):
+        """What to start for a terminal, and the options of Popen."""
         start, options = place.claude(args, cwd, config, True, program)
         if not place.proc:
             start[:1] = starting.direct(program, self.program) or [self.program(program) or program]
-        self.show(start, options)
+        return start, options
+
+    def window(self, place, args, cwd, config, program="claude"):
+        if not WIN:
+            raise texts.Refusal("board.no_windows")
+        self.show(*self.command(place, args, cwd, config, program))
 
     def limits(self, now):
         """What is left of every service. Codex also writes it into its logs: of the two words the newer is right."""
@@ -2049,8 +2053,8 @@ class Board:
         except OSError:
             raise texts.Refusal("board.no_chat") from None
 
-    def open(self, session):
-        """Open the chat in a new terminal window. One that is open in a window stays there: two windows spoil its transcript."""
+    def way(self, session):
+        """How to open a chat in a terminal: (place, arguments, folder, settings, program), or a refusal. One that is open in a window stays there: two windows spoil its transcript."""
         place, chat, live, config = self.find(session)
         if not WIN:
             raise texts.Refusal("board.no_windows")
@@ -2063,13 +2067,26 @@ class Board:
             raise texts.Refusal("board.is_opening")
         if not place.proc and chat.home and not os.path.isdir(chat.home):
             raise texts.Refusal("board.no_folder", folder=chat.home)
-        self.opened[session] = time.time()
         if codex:
-            self.window(place, ["resume", *self.alone(place), session], chat.home, None, "codex")
+            way = place, ["resume", *self.alone(place), session], chat.home, None, "codex"
         elif chat.agent_name == "antigravity":
-            self.window(place, ["--conversation", session], chat.home, None, "agy")
+            way = place, ["--conversation", session], chat.home, None, "agy"
         else:
-            self.window(place, ["attach", live["job"]] if live else ["--resume", session], chat.home, config)
+            way = place, ["attach", live["job"]] if live else ["--resume", session], chat.home, config, "claude"
+        return way
+
+    def open(self, session):
+        """Open the chat in a new terminal window."""
+        way = self.way(session)
+        self.opened[session] = time.time()
+        self.window(*way)
+
+    def terminal(self, given):
+        """The same for the window of the program: it runs this in a terminal of its own. The page never sees or gives a command, only the number of a chat."""
+        place, args, cwd, config, program = self.way(str(given["session"]))
+        start, options = self.command(place, args, cwd, config, program)
+        # Beside the environment of the program, which it already has. A new one is read from what was changed.
+        return {"start": start, "folder": options.get("cwd"), "environment": {k: v for k, v in options["env"].items() if os.environ.get(k) != v}, "attach": args[0] == "attach"}
 
     def facts(self, given):
         """What the journal may know about a press of a button: which program, and not which chat."""
@@ -2245,8 +2262,10 @@ def handler(board, port):
                 self.send(200, page(), "text/html; charset=utf-8")
             elif path == "/Onest.ttf":
                 self.send(200, (KIT / "board" / "Onest.ttf").read_bytes(), "font/ttf")
-            elif path in ("/markdown.js", "/birth.js"):
+            elif path in ("/markdown.js", "/birth.js", "/terminal.js", "/xterm.js"):
                 self.send(200, (KIT / "board" / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
+            elif path == "/xterm.css":
+                self.send(200, (KIT / "board" / "xterm.css").read_bytes(), "text/css; charset=utf-8")
             else:
                 self.send(404, {"error": "not found"})
 
@@ -2299,7 +2318,7 @@ def handler(board, port):
             if not self.allowed():
                 return
             path, _, lang = self.asked()
-            told, does = {}, {"/api/start": "chat_start", "/api/run": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
+            told, does = {}, {"/api/start": "chat_start", "/api/run": "chat_start", "/api/reply": "chat_reply", "/api/open": "chat_open", "/api/terminal": "chat_terminal", "/api/stop": "chat_stop", "/api/look": "file_open"}.get(path)
             try:
                 if size > LONGEST:
                     raise texts.Refusal("board.too_long")
@@ -2339,7 +2358,7 @@ def handler(board, port):
                 elif does:
                     with journal.asked(does, **board.facts(given)) as fact:
                         given["lang"] = lang
-                        told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/open": lambda given: board.open(str(given["session"])),
+                        told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/terminal": board.terminal, "/api/open": lambda given: board.open(str(given["session"])),
                                 "/api/stop": lambda given: board.stop(str(given["session"]))}[path](given) or {}
                         fact.update(state=told.get("state"), often=bool(told.get("waits")))      # the page asks again and again until the person has answered Claude
                 elif path == "/api/quit":

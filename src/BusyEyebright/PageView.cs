@@ -76,6 +76,12 @@ internal sealed partial class PageView : Border
 
     internal event Action<string, string>? Asked;
     internal event Action? Throws;
+
+    /// <summary>What the page asks about the terminal of a chat.</summary>
+    internal event Action<TerminalAsk>? Terminal;
+
+    /// <summary>The page has gone or fallen asleep: nobody looks at its terminals. It asks for them again when it is back.</summary>
+    internal event Action? Emptied;
     internal event Action<string>? Titled;
     internal event Action? Changed;
     internal event Action<Exception>? Failed;
@@ -106,6 +112,13 @@ internal sealed partial class PageView : Border
         Follow();
     }
 
+    /// <summary>Tells the page something as an object of JSON. A page that is not there does not hear it.</summary>
+    internal void Post(string json)
+    {
+        try { core?.PostWebMessageAsJson(json); }
+        catch (Exception error) when (error is COMException or InvalidOperationException) { }
+    }
+
     /// <summary>In a hidden window the page sleeps: no timers and almost no memory.</summary>
     internal async void Wake(bool on)
     {
@@ -118,6 +131,7 @@ internal sealed partial class PageView : Border
         Place();
         Watch();
         Follow();
+        if (!on) Emptied?.Invoke();
         if (core is not { } page) return;
         try
         {
@@ -292,7 +306,9 @@ internal sealed partial class PageView : Border
         core.NavigationStarting += (_, e) =>
         {
             e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
-            if (!e.Cancel) (opening, opened) = (e.NavigationId, e.Uri);
+            if (e.Cancel) return;
+            (opening, opened) = (e.NavigationId, e.Uri);
+            Emptied?.Invoke();
         };
         core.FrameNavigationStarting += (_, e) => e.Cancel = Refuse(e.Uri, e.IsUserInitiated);
         core.NewWindowRequested += (_, e) =>
@@ -314,6 +330,7 @@ internal sealed partial class PageView : Border
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
             else if (e.WebMessageAsJson == Throwing) Dispatcher.BeginInvoke(() => Throws?.Invoke());
+            else if (TerminalAsk.Read(e.WebMessageAsJson) is { } ask) Dispatcher.BeginInvoke(() => Terminal?.Invoke(ask));
             else if (Wanted(e.WebMessageAsJson) is { } near) Dispatcher.BeginInvoke(() => Choose(near));
             else if (Request().Match(e.WebMessageAsJson) is { Success: true } asked) Dispatcher.BeginInvoke(() => Asked?.Invoke(asked.Groups[1].Value, asked.Groups[2].Value)); // Not from inside its own event: the window may close.
         };
@@ -369,6 +386,7 @@ internal sealed partial class PageView : Border
 
     private void Forget()
     {
+        Emptied?.Invoke();
         Child = null;
         view?.Dispose();
         (view, core, going, ready, Loading, stale) = (null, null, null, false, false, false);

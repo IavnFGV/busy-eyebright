@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Очанка: лента и терминал</title>
+<meta name="claude:search" content="Макет панели чата на доске агентов: вкладки «Лента» и «Терминал». Можно переключать вкладки, ширину панели, тему и пять состояний терминала. Данные выдуманные.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf) format("truetype"),url(Onest.ttf) format("truetype");font-weight:100 900}
+:root{--surface:#FBFAF8;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#AD1457;--on:#fff;--tint:#AD145714;--word:#AD1457;--warn:#A22830;--warnt:#D1242F14;--full:#00A37A;--claude:#C65F3E;--codex:#0B8577;--a1:#7440C9;--onb:#fff;color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#FF8FB8;--on:#33071A;--tint:#FF8FB824;--word:#FF8FB8;--warn:#FF9B9B;--warnt:#FF6B6B24;--full:#1FE0AC;--claude:#E8916F;--codex:#2CC7B4;--a1:#C3A2FF;--onb:#17151F}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+p,h1,h2{margin:0}h1{font-size:17px;line-height:23px}h2{font-size:17px;line-height:23px}
+.note{font-size:13px;line-height:18px;color:var(--muted)}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 14px;cursor:pointer}button:hover{background:var(--line)}
+button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}button.quiet{border-color:transparent;color:var(--muted);font-size:13px;padding:6px 8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.desk{flex:none;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 20px;border-bottom:2px dashed var(--line)}.set{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.set button{min-height:32px;padding:4px 10px;font-size:13px}.set [aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
+main{flex:1;min-height:0;display:flex}
+.board{flex:1;overflow:auto;padding:16px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-content:start}
+.col{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px;align-content:start}.col h2 span{font-weight:400;color:var(--muted)}
+.card{display:grid;gap:4px;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:10px 12px}.card.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.card .bad{font-size:13px;line-height:18px}.bad{color:var(--warn)}
+.side{flex:none;width:560px;border-left:1px solid var(--line);box-shadow:-12px 0 32px #0002;display:flex;flex-direction:column;background:var(--surface);position:relative}.wide .side.term{width:min(880px,66%)}
+.fh{padding:14px 20px 0;display:grid;gap:8px;flex:none}.top{display:flex;justify-content:space-between;align-items:center;gap:8px}.top>span{display:flex;gap:4px;flex:none}.acts{display:flex;flex-wrap:wrap;gap:8px}
+.plate{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;padding:3px 12px 3px 7px;background:color-mix(in srgb,var(--claude) 14%,var(--raised));font-weight:600;font-size:17px;line-height:20px;flex:none}.plate i{font-style:normal;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--a1);color:var(--onb);font-size:13px}.plate small{display:block;font-size:14px;line-height:17px;font-weight:400;color:var(--muted)}
+.state{font-weight:600;font-size:13px}.state.now::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--full);margin-right:6px}
+.tabs{display:flex;gap:4px;margin:0 -20px;padding:0 16px;border-bottom:1px solid var(--line)}.tabs button{border:0;border-bottom:2px solid transparent;border-radius:9px 9px 0 0;color:var(--muted);min-height:40px}.tabs [aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+.feed{flex:1;min-height:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:12px}.me{align-self:flex-end;max-width:85%;background:var(--tint);border-radius:14px 14px 4px 14px;padding:8px 14px}
+.re{border-top:1px solid var(--line);padding:10px 20px 14px;display:flex;gap:8px}.re span{flex:1;border:1px solid var(--line);border-radius:9px;background:var(--raised);color:var(--muted);padding:8px 12px}
+/* The screen of a terminal is dark in both themes: agents choose their colors for a dark one. */
+.scr{flex:1;min-height:0;background:#151413;color:#E9E5E0;overflow:auto;padding:10px 12px;font:14px/19px "Cascadia Mono",Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;outline-offset:-3px}.scr .g{color:#8F8983}.scr .o{color:#E8916F}.scr .y{color:#1FE0AC}.scr .u{background:#33302E;display:block}.scr .bx{display:block;border:solid #6B655F;border-width:1px 0;margin:10px 0 4px;padding:3px 0}.scr .cur{background:#E9E5E0;color:#151413}
+.bar{flex:none;border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-height:54px}
+.stop{background:var(--warnt);color:var(--warn);padding:10px 20px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex:none}.stop button{color:var(--ink);background:var(--raised);flex:none}
+.mid{flex:1;display:grid;place-content:center;justify-items:center;gap:12px;padding:20px;text-align:center}.mid p{max-width:44ch}.mid .big{font-weight:600;font-size:17px;line-height:23px}
+[hidden]{display:none!important}
+@media(max-width:1000px){.board{display:none}.side,.wide .side.term{width:100%;border:0}}
+</style></head>
+<body data-theme="">
+<div class="desk"><h1>Лента и терминал</h1><span class="set" id="wide"></span><span class="set" id="how"></span><span class="set" id="theme"></span><span class="note">Макет, данные выдуманные</span></div>
+<main id="main"><div class="board" id="board"></div>
+<aside class="side" id="side"><div class="fh"><div class="top"><h2>Рецепты</h2><span><button class="quiet">Открепить</button><button class="quiet">Закрыть</button></span></div>
+<div class="top"><div><p>Список покупок</p><p class="state" id="state"></p></div><div class="plate"><i>An</i><span>anna<small>Claude</small></span></div></div>
+<div class="acts" id="acts"><button>Открыть чат</button><button>Остановить</button><button>Скопировать команду</button><button>Готово</button><button>Отложить</button></div>
+<div class="tabs" role="tablist" id="tabs"></div></div><div id="body" style="display:contents"></div></aside></main>
+<script>{
+const $=s=>document.querySelector(s),now={wide:'wide',how:'works',theme:'dark',tab:'term'};
+const sets={wide:[['same','1. Ширина как у ленты'],['wide','2. Терминал шире']],how:[['works','Работает'],['opens','Подключается'],['ended','Упал'],['closed','Чат закрыт'],['other','Открыт в другом окне']],theme:[['light','Светлая'],['dark','Тёмная']]};
+const screen=`<span class="o">✻</span> <b>Claude Code</b>
+<span class="g">  D:\\projects\\recipes</span>
+
+<span class="u">❯ Собери список покупок из трёх рецептов</span>
+<span class="y">●</span> Прочитаю рецепты и сложу одинаковые продукты.
+
+<span class="y">●</span> <b>Read</b>(recipes\\borsch.md)
+<span class="g">  ⎿  Прочитано 42 строки</span>
+
+<span class="y">●</span> <b>Bash</b>(python -m unittest)
+<span class="g">  ⎿  Ran 12 tests in 0.4s
+     OK</span>
+
+<span class="y">●</span> Тесты прошли. Складываю одинаковые продукты: помидоры
+  встретились в трёх рецептах, сметана в двух.
+
+<span class="o">✽ Раскладываю по отделам… (18s · esc to interrupt)</span>
+<span class="bx">❯ <span class="cur"> </span></span><span class="g">  ⏵⏵ auto mode on (shift+tab to cycle)</span>`;
+const mid=(a,b,c)=>`<div class="mid"><p class="big">${a}</p><p class="note">${b}</p>${c}</div>`;
+const views={
+ works:()=>`<div class="scr" tabindex="0">${screen}</div><div class="bar"><span class="note">Чат работает в фоне. Панель можно закрыть, он продолжит.</span><button class="quiet">Открыть в окне терминала</button></div>`,
+ opens:()=>mid('Подключаюсь к чату…','Обычно это две-три секунды.',''),
+ ended:()=>`<div class="stop" role="alert"><span><b>Терминал закрылся, код 1.</b> Последние строки остались ниже.</span><button>Открыть снова</button></div><div class="scr">${screen.replace(/<span class="o">✽[^]*$/,'Error: connection lost\n')}</div>`,
+ closed:()=>mid('Этот чат закрыт','Терминал продолжит его с того же места. Без вашего сообщения агент ничего не начнёт.','<button class="primary">Продолжить в терминале</button>'),
+ other:()=>mid('Чат уже открыт в другом окне','Второе окно испортило бы его запись, поэтому здесь терминала нет. Лента работает как обычно.','<button data-tab="feed">Перейти к ленте</button>')};
+const feed=()=>`<div class="feed"><p class="me">Собери список покупок из трёх рецептов</p><p class="note">Прочитал файл, запустил тесты: 2 действия</p><p><b>Тесты прошли.</b> Складываю одинаковые продукты из трёх рецептов.</p></div><div class="re"><span>Ответить чату</span><button class="primary">Отправить</button></div>`;
+const states={works:['В работе','now'],opens:['В работе','now'],ended:['Терминал закрылся','bad'],closed:['Готово',''],other:['В работе','now']};
+function draw(){document.documentElement.dataset.theme=now.theme;$('#main').className=now.wide;$('#side').classList.toggle('term',now.tab=='term');
+ for(const k in sets)$('#'+k).innerHTML=sets[k].map(([v,t])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${now[k]==v}">${t}</button>`).join('');
+ $('#tabs').innerHTML=[['feed','Лента'],['term','Терминал']].map(([v,t])=>`<button role="tab" data-tab="${v}" aria-selected="${now.tab==v}">${t}</button>`).join('');
+ const [t,c]=states[now.how];$('#state').textContent=t;$('#state').className='state '+c;$('#acts').hidden=now.tab=='term';
+ $('#body').innerHTML=now.tab=='term'?views[now.how]():feed();
+ const card=(p,t,on,x='')=>`<div class="card ${on?'on':''}"><b>${p}</b><span>${t}</span>${x}</div>`;
+ $('#board').innerHTML=`<div class="col"><h2>В работе <span>2</span></h2>${card('Рецепты','Список покупок',1,now.how=='ended'?'<span class="bad">Терминал закрылся, код 1</span>':'')}${card('Погода','Прогноз на неделю')}</div><div class="col"><h2>Ждёт ответа <span>1</span></h2>${card('Сад','Когда сажать укроп?')}</div><div class="col"><h2>Готово <span>1</span></h2>${card('Музыка','Плейлист для уборки')}</div>`}
+addEventListener('click',e=>{const b=e.target.closest('[data-k],[data-tab]');if(!b)return;if(b.dataset.tab)now.tab=b.dataset.tab;else{now[b.dataset.k]=b.dataset.v;if(b.dataset.k!='theme')now.tab='term'}draw()});
+for(const p of location.hash.slice(1).split('-'))for(const k in sets)if(sets[k].some(([v])=>v==p))now[k]=p;if(/feed/.test(location.hash))now.tab='feed';
+draw()}</script></body></html>

@@ -89,9 +89,13 @@ internal static class Pictures
             await Paged("board-task");
             await board.Page.Run("TF.files=[];document.querySelector('#tq').value='';document.querySelector('#task').close()");
             await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
-            for (var i = 0; i < 50 && await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2"; i++) await Task.Delay(100);
-            if (await board.Page.Run("document.querySelectorAll('#feed .fl .did').length") != "2") throw new InvalidOperationException("The chat beside the board is empty: " + await board.Page.Run("[document.hidden,beside.cur?.id,$('#feed').hidden,$('#feed .fl').innerText,$('#lost').hidden,location.search,Math.round(performance.now())].join(' | ')"));
+            await Shown("document.querySelector('#feed .xterm-rows')?.textContent.includes('Claude Code')", "The terminal of a chat is empty.");
+            await Paged("board-terminal");
+            await board.Page.Run("show(D.cards.find(c=>c.id=='demo-1'))"); // It is closed, so there is only what was said.
+            await Shown("document.querySelectorAll('#feed .fl .it').length>0&&!document.querySelector('#feed .scr')", "The chat beside the board is empty.");
             await Paged("board-chat");
+            await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
+            await Shown("!!document.querySelector('#feed .scr')", "The terminal has not come back.");
             await board.Page.Run("document.querySelector('#feed .top button').click()"); // Off the board, into a window of its own.
             var chat = await Chat(1);
             await board.Page.Run("tell('add','demo-1')");
@@ -160,7 +164,7 @@ internal static class Pictures
         {
             for (var i = 0; i < 300; i++)
             {
-                if (app.LastChat is { Page: { Ready: true, Loading: false } } chat && await chat.Page.Run("document.querySelectorAll('#chats .fl .it').length>0&&cols.length") == $"{count}"
+                if (app.LastChat is { Page: { Ready: true, Loading: false } } chat && await chat.Page.Run("document.querySelectorAll('#chats .xterm-rows').length>0&&cols.length") == $"{count}"
                     && await board.Page.Run("document.querySelectorAll('.card.on').length") == $"{count}") return chat;
                 await Task.Delay(100);
             }

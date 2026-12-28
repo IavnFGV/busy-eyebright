@@ -26,6 +26,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     internal Services Services { get; private set; } = null!;
     internal Theme Theme { get; private set; } = null!;
     internal Eyes Eyes { get; private set; } = null!;
+    internal Terminals Terminals { get; private set; } = null!;
     internal bool Demo => demo;
     internal Diary Diary => diary;
     private bool Apart => demo || stand != null || Still;
@@ -35,6 +36,9 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
 
     /// <summary>What the board has said about the old data: why they did not come, or what to look at when they did.</summary>
     internal string Problem { get; private set; } = "";
+
+    /// <summary>For tests: terminals of a made-up board are not made up.</summary>
+    internal bool RealTerminals { get; init; }
 
     /// <summary>Only pictures are needed: no icon near the clock.</summary>
     internal bool Still { get; init; }
@@ -129,6 +133,8 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         Theme = Theme.Attach(this, "eyebright", pair, AppSettings.Choice<ThemeChoice>(Settings.Theme));
         Services = new Services(diary, Apart, () => Settings.CheckUpdates, stand);
         Eyes = new Eyes(Theme.Flower);
+        var keepers = new Keepers(Path.Combine(AppContext.BaseDirectory, "keeper", "BusyEyebright.Keeper.exe"), AppFolder.Path);
+        Terminals = new Terminals(() => State.Address, keepers, Still ? null : diary, (demo || Still) && !RealTerminals ? TerminalDemo.Make : null);
     }
 
     private static string LogFile => AppFolder.Of("board.log");

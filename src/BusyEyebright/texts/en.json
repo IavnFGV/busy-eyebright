@@ -75,6 +75,8 @@
   "trouble.stopped": "A chat has stopped",
   "trouble.waits": "A chat has been waiting for you for a long time",
   "view.animation": "Animation",
+  "terminal.gone": "This terminal is gone.",
+  "terminal.no-answer": "Busy Eyebright could not open the terminal. Try again.",
   "view.as-windows": "As in Windows",
   "view.dark": "Dark",
   "view.language": "Language",
