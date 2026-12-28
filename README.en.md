@@ -100,7 +100,7 @@ While a Claude agent is starting, a flower charges in its new card: a flame from
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">
-  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, who works, an account with what is left of its limit, the text and an attached picture" width="792">
+  <img src="docs/images/task-light-en.png" alt="The window of a new task: Windows or WSL, a project, its folder, who works, an account with what is left of its limit" width="792">
 </picture>
 
 - A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" shows its terminal beside the board at once; later a click on the card does it.
