@@ -30,6 +30,7 @@
 | `terminal_open` | открыт терминал чата | вид ошибки, `ms`; отказ доски – в `board_chat_terminal` |
 | `board_program` | раз за запуск, по строке на `claude`, `codex`, `agy` | найдена ли, версия |
 | `board_read` | чтение чатов | `ms`, сколько примерно чатов, карточек, аккаунтов, Linux |
+| `board_linux_wake` | человек выбрал WSL, который не запущен | итог, `ms` |
 | `board_place` | Linux не дал себя прочитать | вид ошибки, место |
 | `board_limits` | вопрос об остатке | `service`, `account` – номер по порядку, `ms` |
 | `board_prices`, `board_wsl`, `board_spending` | цены, список Linux, расходы | итог, `ms` |

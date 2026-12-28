@@ -2,7 +2,7 @@
 <h1 align="center">Busy Eyebright</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
-Busy Eyebright starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left to do. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in running WSL. It used to be called `claude-board`.
+Busy Eyebright starts chats of AI agents and watches over them: which one waits for your answer, which one is stuck, which one works, and what is left to do. A Windows program that lives as a flower near the clock. It sees Claude Code chats of all accounts, Codex and Antigravity chats, in Windows and in WSL. It used to be called `claude-board`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark-en.png">
@@ -100,17 +100,18 @@ While a Claude agent is starting, a flower charges in its new card: a flame from
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">
-  <img src="docs/images/task-light-en.png" alt="The window of a new task: a project, who works, an account with what is left of its limit, the text and an attached picture" width="792">
+  <img src="docs/images/task-light-en.png" alt="The window of a new task: Windows or WSL, a project, its folder, who works, an account with what is left of its limit" width="792">
 </picture>
 
 - A Claude chat works in the background, no terminal is needed: its window and Eyebright itself may be closed. "Start and open" shows its terminal beside the board at once; later a click on the card does it.
 - **A picture or a file can go with the task:** paste a screenshot with `Ctrl+V`, drop a file on the window or press "Attach". Up to 10 files, 30 MB each. The chat gets them with its first message.
 - **A task can be prepared beforehand:** "Plan" puts it into the "Planned" column with all its settings and files. Later "Start" on the card begins the chat without filling anything in again, and "Change" opens the same window. If the start fails, the task stays and its card tells why.
 - **“Release a version when everything is ready”** allows the release in advance: one phrase is added to the task, and you see it in the chat. Several things in one task make one release. Without the tick there is no phrase.
+- **Windows or WSL:** when the computer has WSL, there is a switch "Where" above the list of projects. Eyebright never wakes WSL by itself, because it takes memory. Choose it, and it starts in a few seconds. The same happens when the project chosen on the board lies in a WSL that sleeps.
 - The account with the most left of its limit is chosen for you. For things from "Left to do" it is the one they were worked on under.
 - When a chat already works in the project, Eyebright suggests a separate copy for Claude (a git worktree), so that they do not change the same files.
 - If the account has not worked in the folder yet, Eyebright opens a Claude window with the question about trust. Agree, the window closes, and the chat starts.
-- The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. Those in WSL too, where a start takes up to a minute. A new folder is added on the [Projects](#projects) tab.
+- The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. A new folder is added on the [Projects](#projects) tab.
 - **A project has moved or lies in several folders:** in the same window "Change the path" tells the new place, and "Add a folder" one more working folder, outside `projects` too. The chats and the spending of the old folder stay in the project. Eyebright moves and deletes nothing on the disk. A new chat begins in the folder you added or chose last: it is written next to the button that starts it.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
 - New Codex and Antigravity chats begin in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card, now in the terminal of Eyebright. In a new folder the program first asks whether to trust it.
@@ -123,11 +124,12 @@ The Projects tab shows where every project lies, who has already worked in it an
   <img src="docs/images/projects-light-en.png" alt="The Projects tab: the list on the left, on the right the folders of a project, who can work and the last chats" width="792">
 </picture>
 
-- **"New project":** "Choose a folder…" opens the usual window of Windows, and the name is filled in by itself. For a brand new project write the path of a folder that is not there yet: Eyebright makes it.
+- **"New project":** "Choose a folder…" opens the usual window of Windows, and the name is filled in by itself. For a brand new project write the path of a folder that is not there yet: Eyebright makes it. For a project in WSL there is the same switch "Where", and the path begins in the home folder of Linux.
 - **"Chat in a folder without a project"** starts a chat in any folder on the disk. On the board it is among "General chats", and a project can take the folder later.
 - **A project may have several folders,** outside `projects` too: add one, take it out, change the path, start a chat in the one you need. Eyebright moves and deletes nothing on the disk.
 - **Everyone who can work is there:** what is left of the limit, how many chats they had in this project and whether they will ask to trust the folder.
 - **"Continue with another"** helps when an account has run out of its limit. A new chat begins, and its task already has extracts from the old one: how it began, the last messages, the changed files. You see them and can edit them. The old chat stays as it is.
+- **WSL is not running** – a line above the list says that its projects are not seen, with a button to start it.
 - "Rename" changes only the name on the board.
 - **"Archive"** takes a project you do not need off the list and out of "New task". The folder, the chats and the spending stay. Bring it back from "Archive" at the end of the list; it also comes back by itself when you write in a chat of this project again.
 

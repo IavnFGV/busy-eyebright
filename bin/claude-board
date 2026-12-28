@@ -31,6 +31,7 @@ import time
 import urllib.parse
 import urllib.request
 import webbrowser
+from contextlib import suppress
 from datetime import datetime
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +62,7 @@ import watching  # noqa: E402
 WIN = os.name == "nt"
 DAY = 86400
 KEEP = 7 * DAY          # older chats are not read
+HOLD = 900              # seconds a Linux started from here is kept from falling asleep
 BIRTH = 15              # a chat begun from here is there within this time
 SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
@@ -918,6 +920,21 @@ def linux_places():
     return places
 
 
+def linux_installed():
+    """Every Linux of this computer, by the word of Windows: asking does not start them. Those that only serve containers are not for chats."""
+    names = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss") as every:
+            for i in range(winreg.QueryInfoKey(every)[0]):
+                with suppress(OSError), winreg.OpenKey(every, winreg.EnumKey(every, i)) as one:
+                    if winreg.QueryValueEx(one, "State")[0] == 1:
+                        names.append(str(winreg.QueryValueEx(one, "DistributionName")[0]))
+    except (ImportError, OSError):
+        pass
+    return [name for name in names if not re.match("docker-desktop|rancher-desktop|podman-", name)]
+
+
 class Board:
     def __init__(self, places=None, cache=None, folder=None):
         self.fixed = places
@@ -928,6 +945,8 @@ class Board:
         self.chats, self.where, self.lives, self.names, self.items = {}, {}, {}, {}, {}
         self.sources, self.undo, self.recent = {}, [], []       # recent: what was written while the marks were being read
         self.places, self.opened = {}, {}
+        self.installed_linux = linux_installed if places is None else lambda: []
+        self.finding, self.waking, self.kept_awake = threading.Lock(), threading.Lock(), {}      # kept_awake: what holds each Linux that was started from here
         self.walked, self.codex_names = {}, {}      # when the folders of Codex were looked through; the names of its chats
         self.told = {}          # what Antigravity says about its chats, by the places
         self.popen, self.run = subprocess.Popen, subprocess.run
@@ -971,13 +990,53 @@ class Board:
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
+    def look_around(self):
+        """The places that can be read now."""
+        with self.finding:          # a Linux that has just been started must not be lost to a look that began before it
+            places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
+            self.places = {place.name: place for place in places}
+        return places
+
+    def asleep(self):
+        """Each Linux whose chats and folders are not seen now, because it does not run."""
+        return [name for name in self.installed_linux() if name not in self.places]
+
+    def wake(self, name):
+        """Start a Linux, only by the word of the person: it takes memory. It is held for a while, or it would stop before a chat is written."""
+        with self.waking:
+            if name in self.places and not self.places[name].proc or name not in self.places and name not in self.asleep():
+                raise texts.Refusal("board.unknown_folder")
+            hidden = {"creationflags": 0x08000000} if WIN else {}
+            with journal.asked("linux_wake"):
+                try:
+                    done = self.run(["wsl.exe", "-d", name, "-e", "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=90, **hidden)
+                except (OSError, subprocess.SubprocessError) as error:
+                    raise texts.Refusal("board.linux_not_started", name=name, error=type(error).__name__) from None
+                if done.returncode:
+                    said = " ".join((done.stdout + done.stderr).replace(b"\0", b"").decode("utf-8", "replace").split())
+                    raise texts.Refusal("board.linux_not_started", name=name, error=said[:300] or done.returncode)
+                old, self.kept_awake[name] = self.kept_awake.get(name), self.popen(["wsl.exe", "-d", name, "-e", "sleep", str(HOLD)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **hidden)
+                if old and old.poll() is None:
+                    old.terminate()
+                end = time.time() + 5       # its folders come a little later than its first program
+                while name not in self.places:
+                    self.look_around()
+                    if name not in self.places:
+                        if time.time() > end:
+                            raise texts.Refusal("board.linux_empty", name=name)
+                        time.sleep(0.3)
+
+    def at_hand(self, name):
+        """What the person begins now may lie in a Linux that has fallen asleep since."""
+        if isinstance(name, str) and name in self.asleep():
+            self.wake(name)
+
     def refresh(self):
         now = time.time()
         self.clock.tick(now)
-        places = self.fixed or [Place("Windows" if WIN else "Linux", Path.home()), *linux_places()]
+        places = self.look_around()
         self.lives = {}
         items, sources = {}, {}         # they take their place when all is read: a press meanwhile must find its mark
-        self.places = {place.name: place for place in places}
         fresh, held = set(), set()          # held: chats with open marks, their logs are read however old
         for index, place in enumerate(places):
             try:
@@ -1526,7 +1585,7 @@ class Board:
                     gone.append({**about, "git": False, "gone": True})
             # A project that has moved is still named, so that the person can tell where it is now. One that lies somewhere else too has moved already.
             projects += [p for p in gone if p.get("linked") or all(p["key"] != other["key"] for other in projects)]
-            found.append({"place": place.name, "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
+            found.append({"place": place.name, "linux": bool(place.proc), "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
         return found
 
     @staticmethod
@@ -1571,7 +1630,10 @@ class Board:
     def offered(self):
         """choices() for the page: without the hidden projects, unless a planned task needs them."""
         hidden, planned = self.hidden(), {(task["place"], linking.flat(task["folder"])) for task in self.plans.all}
-        return [{**c, "projects": [p for p in c["projects"] if p["key"] not in hidden or (c["place"], linking.flat(p["folder"])) in planned]} for c in self.choices()]
+        return [{**c, "projects": [p for p in c["projects"] if p["key"] not in hidden or (c["place"], linking.flat(p["folder"])) in planned]} for c in self.choices()] + self.sleeping()
+
+    def sleeping(self):
+        return [{"place": name, "linux": True, "asleep": True, "projects": [], "accounts": {}, "agents": []} for name in self.asleep()]
 
     def projects(self):
         """All projects for their tab, the last used first: where they lie, who has worked there, the last chats."""
@@ -1580,7 +1642,7 @@ class Board:
             place = self.places.get(c["place"])
             for file, _ in place.settings() if place else ():
                 trust.setdefault((c["place"], place.owner(file)), []).extend(map(linking.flat, starting.trusted(file)))
-            places.append({"place": c["place"], "accounts": list(c["accounts"]), "agents": c["agents"]})
+            places.append({"place": c["place"], "linux": c["linux"], "accounts": list(c["accounts"]), "agents": c["agents"], **({"base": self.base(place)} if place and place.proc else {})})
             for p in c["projects"]:
                 asks = [email for email in c["accounts"] if not linking.flat(p["folder"]).startswith(tuple(trust.get((c["place"], email), ())))]
                 one = found.setdefault(p["key"], {"key": p["key"], "name": p["project"], "folders": [], "been": [], "chats": [], "at": 0, "works": False, "hidden": p["key"] in hidden})
@@ -1599,7 +1661,17 @@ class Board:
                 one["works"] = one["works"] or bool(card and card["works"])
                 if len(one["chats"]) < projects.SHOWN:
                     one["chats"].append({**{k: info.get(k) for k in ("session", "title", "agent", "account", "email", "place", "cwd")}, "at": info["user"], "col": card["col"] if card else None})
-        return {"places": places, "projects": sorted(found.values(), key=lambda p: (-p["works"], -p["at"], p["name"].lower()))}
+        return {"places": places + [{**c, "accounts": []} for c in self.sleeping()], "projects": sorted(found.values(), key=lambda p: (-p["works"], -p["at"], p["name"].lower()))}
+
+    @staticmethod
+    def base(place):
+        """Where a new project of a Linux most likely lies."""
+        folder = place.linux_home() + "/projects/"
+        return folder if os.path.isdir(place.real(folder)) else place.linux_home() + "/"
+
+    def nearest(self, name):
+        """All places, the one the person has chosen first: two of them may have the same path."""
+        return sorted(self.places.values(), key=lambda place: place.name != name)
 
     def shape(self, given):
         """Name a project, make a new one or let chats begin in a folder without a project. No folder is ever moved or deleted; only a new one may be made."""
@@ -1607,6 +1679,7 @@ class Board:
         if what not in ("name", "new", "free", "hide", "show", "use") or not isinstance(name, str):
             raise ValueError("wrong request")
         name = " ".join(name.split())[:60]
+        self.at_hand(given.get("place"))
         with self.links.lock:
             hidden = self.hidden()
             known = [(c["place"], p) for c in self.choices() for p in c["projects"]]
@@ -1637,7 +1710,7 @@ class Board:
                         raise texts.Refusal("board.no_name")
                     free(None)
                     self.titled(strict=True)        # before anything is made
-                place, folder = linking.settle(path, list(self.places.values()), make=what == "new")
+                place, folder = linking.settle(path, self.nearest(given.get("place")), make=what == "new")
                 old = next((p for at, p in known if at == place.name and linking.flat(p["folder"]) == linking.flat(folder)), None)
                 if what == "free":
                     key = old["key"] if old else self.links.whose(place.name, folder, mark.folder(folder))
@@ -1684,6 +1757,7 @@ class Board:
     def link(self, given):
         """Link a folder to a project, move the project to another one or take a folder away. Only the board remembers it: the disk stays as it is."""
         what, path = given["what"], given.get("path")
+        self.at_hand(given["place"])
         with self.links.lock:
             projects = next((c["projects"] for c in self.choices() if c["place"] == given["place"]), [])
             old = self.named(given["folder"], projects)
@@ -1695,7 +1769,7 @@ class Board:
                 self.links.drop(old["key"], given["place"], old["folder"])
                 told = {}
             elif what in ("add", "move") and isinstance(path, str):
-                place, folder = linking.settle(path, list(self.places.values()))
+                place, folder = linking.settle(path, self.nearest(given["place"]))
                 self.links.add(old["key"], place.name, folder, (given["place"], old["folder"]) if what == "move" else None, self.project)
                 if what == "move":
                     self.plans.move((given["place"], old["folder"]), (place.name, folder))
@@ -1764,6 +1838,7 @@ class Board:
         with self.starting:         # the second press waits here and gets the chat of the first one
             if key in self.made:
                 return self.made[key]
+            self.at_hand(given["place"])
             here = next((c for c in self.choices() if c["place"] == given["place"]), None)
             project = self.named(given["folder"], here["projects"]) if here else None
             if not project:
@@ -1856,6 +1931,7 @@ class Board:
             raise ValueError("wrong request")
         if key in self.made:
             raise texts.Refusal("board.no_card")
+        self.at_hand(what["place"])
         here = next((c for c in self.choices() if c["place"] == what["place"]), None)
         project = self.named(what["folder"], here["projects"]) if here else None
         if not project:
@@ -2066,6 +2142,7 @@ class Board:
 
     def way(self, session):
         """How to open a chat in a terminal: (place, arguments, folder, settings, program), or a refusal. One that is open in a window stays there: two windows spoil its transcript."""
+        self.at_hand(next((self.where.get(p) for p, c in list(self.chats.items()) if c.session == session and not c.helper), None))
         place, chat, live, config = self.find(session)
         if not WIN:
             raise texts.Refusal("board.no_windows")
@@ -2364,6 +2441,8 @@ def handler(board, port):
                     board.show_limit(given["key"], given["on"])
                 elif path == "/api/folders":
                     told = board.link(given)
+                elif path == "/api/wake":
+                    board.wake(given["place"])
                 elif path == "/api/project":
                     told = board.shape(given)
                 elif path == "/api/night":

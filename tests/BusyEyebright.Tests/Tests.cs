@@ -433,6 +433,13 @@ public sealed class Tests
         // The folder is seen next to the button that starts the chat.
         await board.Page.Run("$('#tp').selectedIndex=0;$('#tp').onchange();$('#tf').selectedIndex=1;$('#tf').onchange()");
         Assert.Equal("true", await board.Page.Run("$('#tf').options.length==2&&!$('#twhere').hidden&&$('#twhere code').textContent==$('#tf').selectedOptions[0].text&&$('#twhere code').textContent.endsWith(' 2')"));
+        // A Linux that sleeps is offered beside Windows. It has no projects here even after its start, and the way back is one press.
+        Assert.Equal("[2,\"true\",true]", await board.Page.Run("[$('#tl').children.length,$('#tl').children[0].getAttribute('aria-pressed'),$('#tl').children[1].textContent.includes('Ubuntu')]"));
+        await board.Page.Run("$('#tl').children[1].click()");
+        for (var i = 0; i < 100 && await board.Page.Run("$('#tnote').textContent==tr('where_empty')") != "true"; i++) await Task.Delay(50);
+        Assert.Equal("[0,true,false]", await board.Page.Run("[$('#tp').options.length,$('#go').disabled,$('#tnote').hidden]"));
+        await board.Page.Run("$('#tl').children[0].click()");
+        Assert.Equal("[true,false,true]", await board.Page.Run("[$('#tp').options.length>1,$('#go').disabled,$('#tnote').hidden]"));
         await board.Page.Run("$('#task').close()");
 
         // A chat goes to a window of its own and back. Nothing but the few known words is heard.

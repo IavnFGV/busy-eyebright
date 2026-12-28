@@ -86,6 +86,7 @@ internal static class Pictures
             // A sketch of a list, given as Ctrl+V gives it.
             await board.Page.Run("(()=>{const c=document.createElement('canvas'),g=c.getContext('2d');c.width=220;c.height=140;g.fillStyle='#fff';g.fillRect(0,0,220,140);for(let i=0;i<4;i++){g.fillStyle=['#2f9e6e','#d9822b','#4a62d8','#b8478f'][i];g.fillRect(18,18+i*29,18,18);g.fillStyle='#9a9a9a';g.fillRect(50,23+i*29,[130,90,150,110][i],8)}c.toBlob(b=>{const d=new DataTransfer();d.items.add(new File([b],'list.png',{type:'image/png'}));document.querySelector('#tq').dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})})()");
             await Shown("document.querySelector('#tgot img')?.naturalWidth==220", "A pasted picture is not in the window of a new task.");
+            await board.Page.Run("document.querySelector('#task').scrollTop=0"); // A pasted picture moves the window down, away from the project.
             await Paged("board-task");
             await board.Page.Run("TF.files=[];document.querySelector('#tq').value='';document.querySelector('#task').close()");
             await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
