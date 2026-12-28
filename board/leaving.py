@@ -34,6 +34,12 @@ def holder(x, cards, now):
     return True if now - given["at"] < BEGINS else None
 
 
+def born(key, x):
+    """When a mark has come to the list. The mark of a chat itself comes and goes with it: there only the last move counts."""
+    first = x.get("born")
+    return first if isinstance(first, (int, float)) and not key.startswith("s:") else x["at"]
+
+
 def listed(items, cards, project, now):
     """All that is left, the newest first. project: how the board calls the project of a mark. Cards of the chats that hold marks learn how many of them are done."""
     found, chats = [], {c["session"]: c for c in cards if c.get("session")}
@@ -42,7 +48,7 @@ def listed(items, cards, project, now):
         if holder(x, cards, now):
             return
         given = x.get("given") if isinstance(x.get("given"), dict) else {}
-        found.append({"id": key, "project": name, "kind": KINDS[x["col"]], "title": x["title"], "at": x["at"], "chat": bool(card and not card.get("lost")), "session": x.get("session"),
+        found.append({"id": key, "project": name, "kind": KINDS[x["col"]], "title": x["title"], "at": born(key, x), "chat": bool(card and not card.get("lost")), "session": x.get("session"),
                       "note": x.get("note") or " ".join(x.get("q") or []) or None, "again": given.get("at"),
                       **{k: x.get(k) for k in ("why", "link", "bug")}, "wait": bool(x.get("wait")), "planned": x.get("planned") or None})
     for key, x in items.items():

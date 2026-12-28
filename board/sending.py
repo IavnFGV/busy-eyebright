@@ -85,8 +85,9 @@ def kind(file):
 class Files:
     """What the person has attached, in the folder of the board. The page knows only a number, never a path."""
 
-    def __init__(self, folder):
-        self.folder = Path(folder) / feed.ATTACHED
+    def __init__(self, folder, held=lambda: ()):
+        """held: the numbers that tasks still waiting for their start need."""
+        self.folder, self.held = Path(folder) / feed.ATTACHED, held
 
     def put(self, name, body, size):
         """body(n) gives the next bytes. Kept in pieces: the memory does not hold a whole file."""
@@ -125,9 +126,9 @@ class Files:
             (self.folder / (file.parent.name + ".sent")).touch()
 
     def sweep(self, now=None):
-        now = now or time.time()
+        now, held = now or time.time(), set(self.held())
         try:
-            homes = [h for h in self.folder.iterdir() if re.fullmatch(r"[0-9a-f]{32}", h.name)]
+            homes = [h for h in self.folder.iterdir() if re.fullmatch(r"[0-9a-f]{32}", h.name) and h.name not in held]
         except OSError:
             return
         for home in homes:
@@ -469,9 +470,24 @@ class Log:
             time.sleep(0.25)
 
 
+def readable(files):
+    """What is inside every file, or a refusal: a chat must not begin with what it cannot read."""
+    kinds = {}
+    for file in files:
+        kinds[file] = kind(file)
+        if not kinds[file]:
+            raise texts.Refusal("board.file_kind", name=file.name)
+    return kinds
+
+
+def signed(agent, text, paths):
+    """The words of the person and under them the files, as each agent takes them."""
+    return "\n".join([*([text] if text else []), *(f'{"@" if agent == "claude" else ""}"{path}"' for path in paths)])
+
+
 class Sender:
-    def __init__(self, board, folder):
-        self.board, self.files, self.console, self.programs = board, Files(folder), Console, programs
+    def __init__(self, board, folder, held=lambda: ()):
+        self.board, self.files, self.console, self.programs = board, Files(folder, held), Console, programs
         self.lock, self.busy = threading.Lock(), set()          # chats that are being written to
         self.letters = {}       # by the key of the press: a second press gets the end of the first one
         self.running = {}       # programs that a chat answers in: a second one beside would split it
@@ -559,14 +575,9 @@ class Sender:
         _, why = self.way(place, chat, live, held)
         if why:
             raise texts.Refusal(why)
-        kinds = {}
-        for file in files:
-            kinds[file] = kind(file)
-            if not kinds[file]:
-                raise texts.Refusal("board.file_kind", name=file.name)
+        kinds = readable(files)
         seen = {file: self.seen(place, chat.agent_name, file) for file in files}
-        sign = "@" if chat.agent_name == "claude" else ""
-        text = "\n".join([*([text] if text else []), *(f'{sign}"{path}"' for path in seen.values())])
+        text = signed(chat.agent_name, text, seen.values())
         most = TYPED if live else LONGEST
         if len(text) > most:
             raise texts.Refusal("board.long_reply", most=most)
@@ -581,6 +592,13 @@ class Sender:
             state = self.antigravity(letter, place, chat, text, log)
         self.files.sent(files)
         return state
+
+    def first(self, place, agent, text, keys):
+        """Files for a chat that begins now: (its task with them, pictures as the chat reaches them, what to call when it has begun)."""
+        files = [self.files.get(key) for key in dict.fromkeys(keys)]
+        kinds = readable(files)
+        seen = {file: self.seen(place, agent, file) for file in files}
+        return signed(agent, text, seen.values()), [path for file, path in seen.items() if kinds[file] == "picture"], lambda: self.files.sent(files)
 
     def log(self, place, chat):
         if chat.agent_name == "antigravity":
