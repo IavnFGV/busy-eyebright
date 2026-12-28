@@ -79,8 +79,6 @@ internal sealed class BoardWindow : Window
         page.Changed += TellAway;
         page.Asked += app.Ask;
         page.Leave = Leave;
-        page.Folded = () => app.Settings.LimitsFolded;
-        page.Folding += folded => { app.Settings.LimitsFolded = folded; app.Keep(); };
         page.Failed += error => app.Diary.Failed("page", error);
         page.Did += (what, problem, took) => app.Diary.Often($"{what}|board", what, problem, took, ("window", "board"));
         app.Theme.Changed += ShowState;

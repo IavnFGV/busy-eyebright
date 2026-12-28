@@ -329,19 +329,19 @@ public sealed class Tests
             Assert.Equal("\"yes\"", await board.Page.Run("window.mine"));
         }
 
-        // The limits are folded with a button, and the next page knows it.
-        const string seen = "!document.querySelector('#lnow').hidden";
-        Assert.Equal("true", await board.Page.Run(seen));
-        await board.Page.Run("document.querySelector('#lf').click()");
-        await Until(() => app.Settings.LimitsFolded);
-        board.Page.Stop();
-        app.Pretend(new(BoardStage.Starting));
-        app.Pretend(works);
-        await Until(() => board.Page.Ready);
-        await Pictures.Settle();
-        Assert.Equal("false", await board.Page.Run(seen));
-        await board.Page.Run("document.querySelector('#lf').click()");
-        await Until(() => !app.Settings.LimitsFolded);
+        // A tick on the tab of the limits takes one off the board and out of a new task, and its card opens under the mouse.
+        const string plates = "document.querySelectorAll('#lnow p').length", first = "document.querySelector('#leach input')";
+        Assert.Equal("4", await board.Page.Run(plates));
+        await board.Page.Run("document.querySelector('#lnow').lastChild.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))");
+        await Shows("!$('#pop').hidden");
+        Assert.Equal("true", await board.Page.Run("(c=>{const t=$('#leach').lastChild.cloneNode(true);t.querySelector('.tick').remove();return c.innerHTML==t.innerHTML})($('#pop').firstChild)"));
+        await board.Page.Run("document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))");
+        Assert.Equal("true", await board.Page.Run("$('#pop').hidden"));
+        await board.Page.Run(first + ".click()");
+        await Shows(plates + "==3");
+        Assert.Equal("[4,false]", await board.Page.Run($"[document.querySelectorAll('#leach input').length,{first}.checked]"));
+        await board.Page.Run(first + ".click()");
+        await Shows(plates + "==4");
 
         // One chat is one card with its marks inside, also when an older board names it by a mark. What is new has a sign until the chat is opened.
         const string signs = "[...document.querySelectorAll('.card')].filter(b=>b.querySelector('.pill')).map(b=>b.of.id).sort().join()";
@@ -358,15 +358,15 @@ public sealed class Tests
         await board.Page.Run("hide()");
 
         // In the open window of a new task only what is left changes, together with the board: not the text, the choice, the focus or the place.
-        const string task = "JSON.stringify([$('#tq').value,$('#tp').selectedIndex,account,document.activeElement==window.picked&&picked.isConnected,$('#task').scrollTop,picked.children[1].textContent,$('#thow').textContent.split(':')[0],$('#go').disabled,[...document.querySelectorAll('#lnow p')].some(p=>p.textContent.includes('Studio')&&p.textContent.includes(parseInt(picked.children[1].textContent.split(':')[1])+' %'))])";
+        const string task = "JSON.stringify([$('#tq').value,$('#tp').selectedIndex,account,document.activeElement==window.picked&&picked.isConnected,$('#task').scrollTop,picked.querySelector('.ind b:last-child').textContent,$('#thow').textContent.split(':')[0],$('#go').disabled,[...document.querySelectorAll('#lnow p')].some(p=>p.textContent.includes('Studio')&&p.textContent.includes(picked.querySelector('.ind b:last-child').textContent))])";
         await board.Page.Run("$('#new').click()");
         for (var i = 0; i < 100 && await board.Page.Run("$('#tp').options.length>1") != "true"; i++) await Task.Delay(50);
         await board.Page.Run("$('#tp').selectedIndex=1;chosen();$('#tq').value='Half a thought';$('#task').style.maxHeight='300px';window.picked=$('#ta [aria-pressed=true]');picked.focus();$('#task').scrollTop=60");
-        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 70% left\",\"The chat keeps working even when its window or Busy Eyebright is closed.\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
+        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"70%\",\"The chat keeps working even when its window or Busy Eyebright is closed.\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
         demo.Spent = 100;
         await board.Page.Run("load()");
-        for (var i = 0; i < 100 && await board.Page.Run("[...document.querySelectorAll('#lnow b')].some(b=>b.textContent=='0 %')") != "true"; i++) await Task.Delay(50);
-        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"5 hours: 0% left\",\"Studio has nothing left\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
+        for (var i = 0; i < 100 && await board.Page.Run("[...document.querySelectorAll('#lnow b')].some(b=>b.textContent=='0%')") != "true"; i++) await Task.Delay(50);
+        Assert.Equal("[\"Half a thought\",1,\"studio@example.com\",true,60,\"0%\",\"Studio has nothing left\",false,true]", JsonSerializer.Deserialize<string>(await board.Page.Run(task)));
         await board.Page.Run("$('#tq').value='';$('#task').close()");
 
         // A folder is chosen in the window of Windows, opened where the person already is. A change of mind leaves all as it was.
@@ -463,6 +463,12 @@ public sealed class Tests
 
         void Press(string name) => Parts<Button>(settings).Single(button => button.IsVisible && button.Content as string == name)
             .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        async Task Shows(string what)
+        {
+            for (var i = 0; i < 200 && await board.Page.Run(what) != "true"; i++) await Task.Delay(50);
+            Assert.Equal("true", await board.Page.Run(what));
+        }
 
         static async Task Until(Func<bool> done)
         {

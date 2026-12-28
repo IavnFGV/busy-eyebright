@@ -101,9 +101,10 @@ internal static class Pictures
             await board.Page.Run("tab('limits')");
             await Paged("board-limits");
             await board.Page.Run("tab('now')");
-            await board.Page.Run("document.querySelector('#lf').click()");
-            await Paged("board-folded");
-            await board.Page.Run("document.querySelector('#lf').click()");
+            await board.Page.Run("document.querySelector('#lnow').lastChild.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))");
+            await Shown("!document.querySelector('#pop').hidden", "A limit does not open its card.");
+            await Paged("board-limit");
+            await board.Page.Run("document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))");
             (board.Width, board.Height) = (board.MinWidth, board.MinHeight);
             await Paged("board-narrow");
             (board.Width, board.Height) = (1240, 820);

@@ -119,7 +119,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     private void Chosen() => diary.Changed("state",
         ("with_windows", WithWindows), ("check_updates", Settings.CheckUpdates), ("theme", Theme.Choice.ToString()), ("pair", Theme.Pair.Id), ("language", Speech.Choice.ToString()),
         ("shown_in", Speech.Russian ? "ru" : "en"), ("animation", Settings.Animation), ("tell_troubles", Settings.TellTroubles), ("board_maximized", Settings.BoardMaximized), ("board_place", Settings.BoardPlace != null),
-        ("chat_place", Settings.ChatPlace != null), ("limits_folded", Settings.LimitsFolded), ("adopted", Settings.Adopted), ("settings", Settings.Source));
+        ("chat_place", Settings.ChatPlace != null), ("adopted", Settings.Adopted), ("settings", Settings.Source));
 
     private void Prepare()
     {
