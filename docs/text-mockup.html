@@ -1,0 +1,46 @@
+<!doctype html><html lang="ru" data-theme="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Макет: дата дела и аккаунт чата</title>
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf) format("truetype");font-weight:100 900}
+:root{color-scheme:light;--surface:#FBFAF8;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#2B46C4;--on:#fff;--tint:#2B46C414;--claude:#C65F3E;--codex:#0B8577;--full:#00A37A;--a1:#7440C9;--a2:#1F6FD1;--onb:#fff}
+[data-theme=dark]{color-scheme:dark;--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#9DB0FF;--on:#0C1433;--tint:#9DB0FF24;--claude:#E8916F;--codex:#2CC7B4;--full:#1FE0AC;--a1:#C3A2FF;--a2:#84BBFF;--onb:#17151F}
+*{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1500px;margin:0 auto;padding:20px 20px 60px}p,h1,h2,h3{margin:0}h1{font-size:20px;line-height:27px}h2{font-size:17px;line-height:23px}h3{font-size:15px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 14px;cursor:pointer}button.primary{background:var(--accent);color:var(--on)}button.quiet{border-color:transparent;color:var(--muted);padding:6px 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.top{display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.part{margin-top:36px;font-size:20px;line-height:27px}.v{margin:22px 0 8px;font-size:17px;font-weight:600}.v b{color:var(--accent)}.muted{color:var(--muted)}.was,.was button.quiet{font-size:13px;line-height:18px;color:var(--muted)}
+.lp{background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:12px 16px}.lp h3{margin:10px 0 6px}.lp h3 span{font-weight:400;color:var(--muted)}
+.halves{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:0 32px}
+.piece{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 20px;overflow-wrap:anywhere}.piece.a{grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px}.piece strong{font-weight:600}.piece input{width:18px;height:18px;margin:2px 0 0}
+.piece .row{margin-top:6px;gap:4px}.piece:not(.a) .row{grid-column:1/-1}
+.at{text-align:right;white-space:nowrap}.at b{display:block;font-size:17px;line-height:22px;font-weight:600}.at span{color:var(--muted)}.at button{margin-right:-8px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px}.chat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 20px;display:grid;gap:8px;align-content:start}
+.badge{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--me);color:var(--onb);font-size:17px;font-weight:700}.badge.s{width:28px;height:28px;border-radius:8px;font-size:14px}
+.who{display:flex;align-items:center;gap:10px;min-width:0}.who>span:last-child{min-width:0}.who b{display:block;font-size:20px;line-height:25px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who small{display:block;font-size:15px;line-height:20px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plate{border:1px solid var(--line);border-radius:9px;padding:8px 12px;background:color-mix(in srgb,var(--of) 12%,var(--raised))}
+.line b{font-size:17px;line-height:23px}.state{font-weight:600}.state::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--full);margin-right:6px}.gap{gap:4px 14px}
+</style>
+<main><div class="top"><h1>Дата дела и аккаунт чата</h1><button id="theme">Светлая тема</button></div>
+<p class="muted">Все данные выдуманные. Размеры настоящие, как на доске.</p>
+<h2 class="part">1. «Осталось сделать»: дата справа</h2>
+<div id="lefts"></div>
+<h2 class="part">2. Чат справа: чей аккаунт</h2>
+<div id="chats"></div></main>
+<script>
+const $=q=>document.querySelector(q);
+$('#theme').onclick=()=>{const h=document.documentElement,d=h.dataset.theme=='dark';h.dataset.theme=d?'light':'dark';$('#theme').textContent=d?'Тёмная тема':'Светлая тема'};
+const T=[['25 декабря, 08:19','3 дня назад'],['сегодня, 11:40','2 часа назад'],['15 декабря, 03:22','13 дней назад']];
+const at=(i,v,x='')=>`<div class="at"><b>${T[i][v]}</b><span>${T[i][1-v]}</span>${x}</div>`;
+const acts='<div class="row"><button>Сделано</button><button>Не работает</button><button>Запланировать</button><button class="quiet">Чат</button><button class="quiet">Не нужно</button></div>';
+const hand=(i,t,n,v)=>v<0?`<div class="piece"><div><strong>${t}</strong><div class="was">${n}</div><div class="was">Появилось 25 декабря в 08:19, 3 дн назад</div></div>${acts}</div>`:`<div class="piece"><div><strong>${t}</strong><div class="muted">${n}</div></div>${at(i,v)}${acts}</div>`;
+const agent=(i,t,n,v)=>`<div class="piece a"><input type="checkbox" aria-label="${t}"><div><strong>${t}</strong><div class="muted">${n}</div></div>${at(i,v,'<br><button class="quiet">Не нужно</button>')}</div>`;
+const one=v=>`<div class="lp"><h2>Рецепты</h2><h3>Нужны ваши руки <span>1</span></h3>${hand(0,'Чат остановился ночью, продолжить','Замеры дошли до чата, итог не записан: он стоял на записи в память',v)}</div>`;
+const many=v=>`<div class="lp" style="margin-top:12px"><div class="top"><h2>Маршруты</h2><div class="row"><label class="row"><input type="checkbox"> Выбрать всё</label><button class="primary">Поручить агенту</button><button>Запланировать</button></div></div><div class="halves"><div><h3>Может агент <span>2</span></h3>${agent(2,'Подъёмы на карте','Проверяли: на мосту показан подъём',v)}${agent(1,'Подписи к остановкам','Не видно на мелком масштабе',v)}</div><div><h3>Нужны ваши руки <span>1</span></h3>${hand(0,'Проехать новый маршрут','Совпадает ли длина с картой',v)}</div></div></div>`;
+$('#lefts').innerHTML=`<p class="v">Сейчас</p>${one(-1)}<p class="v"><b>Вариант А.</b> Крупно дата, под ней сколько прошло. Советую: вы просили дату</p>${one(0)}${many(0)}<p class="v"><b>Вариант Б.</b> Крупно сколько прошло, под ним дата</p>${one(1)}${many(1)}`;
+const sun='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--codex)" stroke-width="2.4" aria-hidden="true"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/></svg>';
+const W=[['An','--a1','anna','Claude · anna@example.com','--claude'],['Ст','--a2','Студия','Claude · studio@example.com','--claude'],[sun,'','Codex','OpenAI','--codex']];
+const who=(i,k)=>{const w=W[i];return `<div class="who ${k}" style="--of:var(${w[4]});--me:var(${w[1]})">${w[1]?`<span class="badge ${k=='line'?'s':''}">${w[0]}</span>`:w[0]}<span><b>${w[2]}</b>${k=='line'?'':`<small>${w[3]}</small>`}</span></div>`};
+const bar='<div class="row"><button class="primary">Открыть чат</button><button>Остановить</button><button>Отложить</button></div>',out='<span class="row" style="gap:4px"><button class="quiet">Открепить</button><button class="quiet">Закрыть</button></span>';
+const foot='<div class="row gap"><span class="state">В работе</span><span class="muted">5 мин назад</span><span class="muted">Windows</span></div>';
+const chat=(i,k)=>`<div class="chat"><div class="top"><h2>Рецепты</h2>${out}</div>${k=='was'?'':who(i,k)}<p>Список покупок</p>${bar}${k=='was'?'<div class="row was gap"><span class="state" style="color:var(--ink)">В работе</span><span>Claude · anna</span><span>5 мин назад</span><span>Windows</span></div>':foot}</div>`;
+$('#chats').innerHTML=`<p class="v">Сейчас</p><div class="two">${chat(0,'was')}<div></div></div><p class="v"><b>Вариант 1.</b> Плашка, как у лимитов: знак, имя и почта. Советую</p><div class="two">${[0,1,2].map(i=>chat(i,'plate')).join('')}</div><p class="v"><b>Вариант 2.</b> Без плашки, одной строкой: знак и имя</p><div class="two">${[0,1,2].map(i=>chat(i,'line')).join('')}</div>`;
+</script></html>
