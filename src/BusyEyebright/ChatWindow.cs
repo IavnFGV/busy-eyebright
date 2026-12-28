@@ -56,7 +56,7 @@ internal sealed class ChatWindow : Window
 
     internal void ShowState()
     {
-        page.Show(app.State is { Stage: BoardStage.Works, Reading: false, Address: { } address } ? Links.Chats(address, Speech.Russian, app.Theme.Dark) : null);
+        page.Show(app.State is { Stage: BoardStage.Works, Reading: false, Address: { } address } ? Links.Chats(address, Speech.Russian, app.Theme.Dark, app.Theme.Pair.Id) : null);
         words.Text = page.Unable ? Speech.Text("page.unable") : page.Late ? Speech.Text("page.late") : Speech.Text("board.starting");
         words.Visibility = page.Ready ? Visibility.Collapsed : Visibility.Visible;
     }
