@@ -27,6 +27,7 @@ internal static class Flash
             (window.Left, window.Top, window.Topmost) = (40, 30, true);
         }
         await Pictures.Settle();
+        for (var i = 0; i < 120 && White() >= .02; i++) await Task.Delay(500); // A message of Windows may lie over everything, it goes away by itself.
         Assert.True(White() < .02, $"Something else is on the screen, {White():P1} of it is white");
 
         board.Page.Stop(); // As at the first start: the browser is made anew.
