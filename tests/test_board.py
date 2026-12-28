@@ -91,6 +91,31 @@ class Case(unittest.TestCase):
         self.assertEqual(cards["asks"]["q"], ["Выпустить 0.6.0?"])
         self.assertEqual((cards["asks"]["account"], cards["asks"]["project"]), ("anna", "garden"))
 
+    def test_a_chat_that_waits_for_its_command_works(self):
+        """Claude Code calls a chat "shell" when its turn is over and a command in the background goes on."""
+        self.chat("builds", (9, "user", "делай"), (8, "agent", "Проверка идёт, допишу после неё."))
+        self.chat("asks", (9, "user", "делай"), (8, "agent", "Проверка идёт.\n\nВыпустить 0.6.0?"))
+        self.live("builds", "shell")
+        self.live("asks", "shell")
+        cards = self.cards()
+        self.assertEqual({k: (c["col"], c["works"]) for k, c in cards.items()}, {"builds": ("now", True), "asks": ("ask", False)})
+        job = self.home / ".claude" / "jobs" / "0a1b2c3d"
+        job.mkdir(parents=True)
+        (job / "timeline.jsonl").write_text("")
+        (self.home / ".claude" / "sessions" / "builds.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "builds", "status": "shell", "kind": "bg", "jobId": "0a1b2c3d"}))
+        for told, column in (("working", "now"), ("done", "ok")):       # done: only a server is left running
+            (job / "state.json").write_text(json.dumps({"state": told, "updatedAt": "2026-12-28T22:09:25.196Z"}))
+            self.assertEqual(self.cards()["builds"]["col"], column)
+
+    def test_nobody_has_said_the_words_of_a_quiet_turn(self):
+        self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустить?"))
+        row = {"type": "assistant", "timestamp": datetime.fromtimestamp(self.now - 60, timezone.utc).isoformat().replace("+00:00", "Z"), "uuid": "q", "entrypoint": "cli",
+               "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "No response requested."}]}}
+        with open(self.home / ".claude" / "projects" / "p" / "a.jsonl", "a", encoding="utf-8") as out:
+            out.write(json.dumps(row) + "\n")
+        self.assertEqual((self.cards()["a"]["col"], self.cards()["a"]["q"]), ("ask", ["Выпустить?"]))
+        self.assertEqual([i["what"] for i in self.board.feed("a")["items"]], ["делай", "Выпустить?"])
+
     def test_question_tool_of_a_live_chat(self):
         self.chat("tool", (9, "user", "делай"), (8, "tool", {"name": "AskUserQuestion", "input": {"questions": [{"question": "Какой цвет?"}]}}))
         self.live("tool", "busy")
@@ -152,6 +177,25 @@ class Case(unittest.TestCase):
         self.assertEqual([(w["start"][1:], w["folder"], w["attach"]) for w in ways.values()], [(["--resume", closed], str(self.home), False), (["attach", "0a1b2c3d"], str(self.home), True)])
         self.assertTrue(all("claude" in w["start"][0] for w in ways.values()))
         self.assertFalse([k for w in ways.values() for k, v in w["environment"].items() if os.environ.get(k) == v])
+
+    def test_the_terminal_waits_for_a_chat_that_is_being_born(self):
+        """Claude tells the number of a new chat about a second before the chat itself is there."""
+        key, naps = "0a1b2c3d-0000-4000-8000-000000000001", []
+        self.board.refresh()
+        self.board.begun[key] = {"job": "0a1b2c3d", "at": time.time(), "text": "Полей", "cwd": str(self.home), "place": self.board.fixed[0].name, "account": self.home / ".claude", "email": None}
+
+        def nap(seconds):
+            naps.append(seconds)
+            if len(naps) == 3:
+                (self.home / ".claude" / "sessions" / "a.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": key, "status": "busy", "kind": "bg", "jobId": "0a1b2c3d", "cwd": str(self.home)}))
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True), unittest.mock.patch.object(board.time, "sleep", nap):
+            self.assertEqual(self.board.terminal({"session": key})["start"][1:], ["attach", "0a1b2c3d"])
+            self.assertEqual(len(naps), 3)
+            self.assertRaises(ValueError, self.board.terminal, {"session": key[:-1] + "2"})        # nobody has begun it
+            self.assertEqual(len(naps), 3)
+            (self.home / ".claude" / "sessions" / "a.json").unlink()
+            with unittest.mock.patch.object(board, "BIRTH", 0.05):
+                self.assertRaises(ValueError, self.board.terminal, {"session": key})      # it has not come
 
     # New chats from the board.
 
@@ -2442,6 +2486,10 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertRegex(cards[0], r"5 hours\|5 %\|+evenly: 5%\|Renews in 15\u00a0m, [^|]+\|Week\|renewed\|+Show on the board$")
         self.assertRegex(cards[3], r"evenly: 75%\|Runs out in 1\u00a0h 53\u00a0m\|Renews in 3\u00a0h 45\u00a0m, ")     # 40% went in 75 minutes
         self.assertRegex(spoken[3], r"^Antigravity · Gemini\. 5 hours: 60% left\. Runs out in 1\u00a0h 53\u00a0m Renews in ")
+
+    def test_a_long_account_does_not_widen_its_card(self):
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        self.assertRegex(source, r"\.each>div\{display:grid;grid-template-columns:minmax\(0,1fr\)")
 
     def test_a_limit_leaves_the_board(self):
         """A tick on the tab hides a limit, and the choice stays. It is asked about as before."""
