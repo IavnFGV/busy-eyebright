@@ -2458,6 +2458,38 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
             board.short(t)
             self.assertLess(time.time() - began, 5, t[:9])
 
+    def test_a_limit_has_the_colour_of_the_pair_and_trouble_is_seen(self):
+        """The usual bar follows the chosen colours and is never like the amber and the red ones (#113)."""
+        css = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        rules = [(selector, dict(re.findall(r"--([\w-]+):([^;}]+)", body))) for selector, body in re.findall(r"((?::root|\[data-theme=dark\])[^{}]*)\{(--[^}]*|color-scheme[^}]*)\}", css)]
+
+        def value(name, pair, dark):
+            found = None
+            for weight in (1, 2, 3):        # the more exact rule wins, of equals the last one
+                for selector, given in rules:
+                    pairs = re.findall(r"data-pair=(\w+)", selector)
+                    if name in given and (not pairs or pair in pairs) and (dark or "dark" not in selector) and weight == selector.startswith(":root") + bool(pairs) + ("dark" in selector):
+                        found = given[name]
+            return value(found[6:-1], pair, dark) if found.startswith("var(") else found
+
+        def linear(color):
+            return [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))]
+
+        def seen(color):        # OKLab: equal distances look equally far
+            r, g, b = linear(color)
+            a, m, s = (.41222 * r + .53633 * g + .05145 * b) ** (1 / 3), (.2119 * r + .6807 * g + .1074 * b) ** (1 / 3), (.0883 * r + .28172 * g + .62998 * b) ** (1 / 3)
+            return .21045 * a + .79362 * m - .00407 * s, 1.978 * a - 2.42859 * m + .45059 * s, .0259 * a + .78277 * m - .80868 * s
+        usual = set()
+        for pair in ("berry", "ink", "sea", "old", "iris"):
+            for dark in (False, True):
+                own, paper = value("full", pair, dark), value("raised", pair, dark)
+                usual.add(own)
+                shine = sorted(sum(k * c for k, c in zip((.2126, .7152, .0722), linear(x if len(x) == 7 else "#FFFFFF"))) for x in (own, paper))
+                self.assertGreater((shine[1] + .05) / (shine[0] + .05), 4.5, (pair, dark))
+                for trouble in ("fast", "low"):
+                    self.assertGreater(sum((a - b) ** 2 for a, b in zip(seen(own), seen(value(trouble, pair, dark)))) ** .5, .1, (pair, dark, trouble))
+        self.assertEqual(len(usual), 10)
+
     def test_the_flower_of_a_new_chat_knows_the_garden(self):
         """The page cannot read the data of the garden: the times and the drawing are compared here."""
         source, garden = (ROOT / "board" / "birth.js").read_text(encoding="utf-8"), ROOT / "busy-garden" / "data"
