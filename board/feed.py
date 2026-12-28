@@ -73,6 +73,11 @@ def ran(command):
     return "\n".join(text if key == "q" or "://" in text else f"`{text}`" for key, text in sorted(said, key=lambda x: x[0] == "link"))
 
 
+def quiet(d):
+    """Claude Code itself closes a turn in which nothing was to be said: nobody has said these words."""
+    return (d.get("message") or {}).get("model") == "<synthetic>" and written(d["message"].get("content")).strip() == "No response requested."
+
+
 def between(d):
     """The words of the person that came while the agent worked: they are not a turn of their own."""
     given = d.get("attachment") if d.get("type") == "attachment" else None
@@ -99,6 +104,8 @@ def claude(d, home):
         return
     if d.get("isApiErrorMessage"):
         yield "stop", line(text, 500)
+        return
+    if quiet(d):
         return
     for x in content if isinstance(content, list) else [{"type": "text", "text": content}]:
         if not isinstance(x, dict):

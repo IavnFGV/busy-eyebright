@@ -61,6 +61,7 @@ import watching  # noqa: E402
 WIN = os.name == "nt"
 DAY = 86400
 KEEP = 7 * DAY          # older chats are not read
+BIRTH = 15              # a chat begun from here is there within this time
 SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
@@ -276,6 +277,8 @@ class Chat:
             self.error = short(text)
             return
         self.error = None
+        if feed.quiet(d) and self.reply and self.reply["at"] > self.user:
+            return              # the last words of the chat stay the last
         if (message.get("model") or "<")[0] != "<":
             self.model = message["model"]
         if text:
@@ -590,6 +593,8 @@ def state(chat, live, now, quiet=None):
         if now - chat.last > SILENT if quiet is None else quiet:
             return "stuck", {"note": texts.say("board.silent") if quiet is None else None, "at": chat.last}
         return "now", {"note": short(reply["text"]) if reply["at"] >= chat.user else texts.say("board.reads"), "at": chat.last}
+    if live == "shell" and not (reply["at"] > chat.user and questions(reply["text"])):     # the turn is over, but a command in the background goes on and will wake the chat
+        return "now", {"note": short(reply["text"]) if reply["at"] >= chat.user else texts.say("board.reads"), "at": chat.last}
     if not live and (chat.tool or chat.user > reply["at"]):
         return "stuck", {"note": texts.say("board.cut"), "at": chat.last}
     if reply["at"] > chat.user:
@@ -722,6 +727,11 @@ class Place:
                 except (OSError, ValueError, KeyError):
                     continue
         return found
+
+    def status(self, live):
+        """What a chat is doing. "shell": it is silent while its command goes on in the background; one that Claude itself holds for done only has something left running, a server perhaps."""
+        told = self.job(live) if live["status"] == "shell" and live["job"] else None
+        return "idle" if told and told["done"] else live["status"]
 
     def job(self, live):
         """What Claude itself keeps about a chat in the background: a chat may work for hours and have no log. None when it says nothing."""
@@ -1235,7 +1245,8 @@ class Board:
             if place:
                 info["reply"] = self.sender.how(place, chat, live if claude else None, held)
             info.update(self.busy(chat, live, helping.get(key, [])))
-            info["watch"] = self.watch(chat, info, place, now) if codex and chat.turn and (held or place and place.proc) or claude and live and live["status"] == "busy" else False
+            status = claude and live and (place.status(live) if place else live["status"])
+            info["watch"] = self.watch(chat, info, place, now) if codex and chat.turn and (held or place and place.proc) or status in ("busy", "shell") else False
             quiet = None if info["watch"] is False else bool(info["watch"]) and info["watch"]["level"] == "stuck"
             info["watch"] = info["watch"] or None
             about[key] = info
@@ -1244,7 +1255,7 @@ class Board:
             if chat.last > now - DAY:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
-            found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, live and live["status"], now, quiet)
+            found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, status, now, quiet)
             if not found or found[0] not in ("now", "stuck") or chat.error:
                 info["watch"] = None
             info["begins"] = claude and bool(found) and found[0] == "now" and not chat.model        # its agent has not said a word yet
@@ -1445,10 +1456,10 @@ class Board:
                 if told["done"] and live["status"] != "busy" and told["at"] >= info["user"]:
                     yield key, info, self.ended(told), told["text"]
                     continue
-                if live["status"] == "busy" and told["note"]:
+                if live["status"] in ("busy", "shell") and told["note"]:
                     yield key, info, {"col": "now", "note": told["note"], "at": told["at"]}, ""
                     continue
-            busy = text or live and live["status"] == "busy"
+            busy = text or live and live["status"] in ("busy", "shell")
             yield key, info, {"col": "now", "note": texts.say("board.begins"), "at": at} if busy else {"col": "ask", "q": [texts.say("board.no_task")], "at": at}, ""
         over = {}
         for place in self.places.values():
@@ -2083,7 +2094,15 @@ class Board:
 
     def terminal(self, given):
         """The same for the window of the program: it runs this in a terminal of its own. The page never sees or gives a command, only the number of a chat."""
-        place, args, cwd, config, program = self.way(str(given["session"]))
+        session, end = str(given["session"]), time.time() + BIRTH
+        while True:
+            try:
+                place, args, cwd, config, program = self.way(session)
+                break
+            except texts.Refusal as error:      # a chat begun from here a moment ago: Claude has given its number and has not started it yet
+                if error.key != "board.no_chat" or session not in self.begun or time.time() > end:
+                    raise
+            time.sleep(0.2)
         start, options = self.command(place, args, cwd, config, program)
         # Beside the environment of the program, which it already has. A new one is read from what was changed.
         return {"start": start, "folder": options.get("cwd"), "environment": {k: v for k, v in options["env"].items() if os.environ.get(k) != v}, "attach": args[0] == "attach"}
