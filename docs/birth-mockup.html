@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Очанка создаёт агента: макет</title>
-<meta name="claude:search" content="Интерактивный макет анимации на доске чатов: цветок закрывает глаз и создаёт нового агента. Три варианта рядом, у каждого кнопка «Начать чат». Можно менять время ответа, показать сбой, замедлить и выключить анимацию.">
+<meta name="claude:search" content="Интерактивный макет анимации на доске чатов: цветок закрывает глаз и создаёт нового агента. Огонь летит в карточку, и там заряжается второй цветок. Два размера рядом, у каждого кнопка «Начать чат». Можно менять время ответа, показать сбой, замедлить и выключить анимацию.">
 <!-- Макет, не часть программы. Рисунок цветка – из docs/eyebright-mockup.html, времена – из data/timings.json Делового сада. Чаты выдуманные. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600&display=swap">
 <style>
@@ -15,83 +15,87 @@ button,select{font:inherit;color:inherit;background:var(--raised);border:1px sol
 button:hover{border-color:var(--accent)}button.main{background:var(--accent);color:var(--on);border-color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tools{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:20px 0}.tools label{display:flex;gap:8px;align-items:center;min-height:44px}input{width:20px;height:20px;accent-color:var(--accent)}
-.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:32px 24px;align-items:start}
-.three>section{display:grid;gap:10px}.about{min-height:96px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:32px 24px;align-items:start}
+.three>section{display:grid;gap:10px}.about{min-height:44px}
 .app{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;min-height:480px}
 .bar{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);height:86px}.bar b{flex:1;font-size:18px}
 .col{margin:12px;padding:12px 10px;border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,transparent);display:grid;gap:8px}
 .card{position:relative;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:grid;gap:4px}.card .note{font-size:13px;line-height:18px}
 .card.bad{border-color:var(--warn)}.card.bad .word{color:var(--warn)}
-.c .slot b{padding-right:30px}
+.c .slot b{padding-right:44px}
 .big{display:grid;justify-items:center;overflow:hidden}.small{position:absolute;right:8px;top:6px}
-.fly{position:absolute;left:0;top:0;width:18px;height:18px;margin:-9px;border-radius:50%;background:var(--gold);box-shadow:0 0 18px 8px color-mix(in srgb,var(--gold) 55%,transparent);pointer-events:none}
+.fly{position:absolute;left:0;top:0;width:20px;height:20px;margin:-10px;border-radius:50%;background:var(--gold);box-shadow:0 0 18px 8px color-mix(in srgb,var(--gold) 55%,transparent);pointer-events:none}.fly.tail{background:light-dark(#F07A1A,#FF9A3D);box-shadow:0 0 12px 4px color-mix(in srgb,#F07A1A 45%,transparent)}
 svg{display:block;overflow:visible}
 .frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px;margin-top:14px}.frames figure{margin:0;display:grid;justify-items:center;gap:8px;text-align:center}
 .under{margin-top:44px;display:grid;gap:6px}
 </style></head><body><main>
 <h1>Очанка создаёт агента силой мысли</h1>
-<p class="lead">Карточка появляется сразу и открывается в любой момент: запуск анимацию не ждёт. Нажмите «Начать чат» и сравните три варианта.</p>
-<div class="tools"><button class="main" id="all">Начать во всех трёх</button>
+<p class="lead">Карточка появляется сразу и открывается в любой момент: запуск анимацию не ждёт. Цветок в шапке бросает огонь, цветок в карточке загорается от него и заряжается, пока агент не ответит.</p>
+<div class="tools"><button class="main" id="all">Начать в обоих</button>
 <label>Агент ответит <select id="wait"><option value="1">через секунду</option><option value="4" selected>через 4 секунды</option><option value="12">через 12 секунд</option><option value="-3">не запустится</option></select></label>
 <label>Скорость <select id="speed"><option value="1">обычная</option><option value=".3">втрое медленнее</option></select></label>
 <label><input type="checkbox" id="still">Без анимации</label></div>
 <div class="three" id="three"></div>
-<div class="under"><h2>По кадрам</h2><p class="note">Пока агент молчит, повторяются второй и третий кадры. Глаз открывает не таймер, а первое слово агента.</p><div class="frames" id="frames"></div></div>
+<div class="under"><h2>По кадрам</h2><p class="note">Верхние – цветок в шапке, нижние – в карточке. Заряд растёт всё медленнее и до ответа полным не бывает: сколько ждать, заранее неизвестно. Глаз открывает первое слово агента.</p><div class="frames" id="frames"></div><div class="frames" id="frames2"></div></div>
 </main><script>{
 const $ = id => document.getElementById(id), mix = (a, b, t) => a + (b - a) * t, sat = t => Math.min(1, Math.max(0, t)), smooth = t => (t = sat(t), t * t * (3 - 2 * t)), TAU = Math.PI * 2;
 // Имена и секунды – из data/timings.json сада.
-const T = { hover: .6, run: 1.2, flight: .42, lap: 2.4, hold: 1.6, fade: .35, shake: .4 };
+const T = { hover: .6, run: 1.2, flight: .42, kindle: .6, lap: 2.4, hold: 1.6, fade: .35, shake: .4 };
 const EDGE = ['M100 50Q97 20 79 25Q57 31 61 62Q36 45 19 63Q5 82 29 93Q3 106 20 126Q39 143 67 119Q49 152 66 173Q87 193 100 162'];
 const VEINS = ['M93 60C92 52 91 45 90 38', 'M86 62C84 52 81 43 79 35', 'M78 66C75 57 72 48 70 41', 'M65 77C54 69 44 66 35 65', 'M61 84C48 77 34 73 22 74', 'M59 92C52 92 46 92 40 93', 'M60 100C48 104 34 108 20 112', 'M64 107C54 114 42 121 31 125', 'M92 126C91 142 89 158 86 172', 'M84 123C79 137 74 151 71 163', 'M78 121C73 130 69 138 66 146'];
 const both = d => `<path d="${d}"/><path d="${d}" transform="matrix(-1 0 0 1 200 0)"/>`;
 let n = 0;
 // open – веко, x – взгляд, glow – сияние мысли, wave – где свет на жилках (0 у глаза, 1 у края), tilt – вздрагивание.
-const flower = (size, { open = 1, x = 0, glow = 0, wave = -1, tilt = 0 } = {}) => {
+const flower = (size, { open = 1, x = 0, glow = 0, wave = -1, tilt = 0, charge = 0 } = {}) => {
   const id = 'f' + n++, small = size < 50, edge = 36 * open * (1 - open), peak = mix(24, -22, open), y = 93, lid = `M66 ${y + edge}Q100 ${y + 2 * peak - edge} 134 ${y + edge}`;
   const light = wave < 0 ? '' : `<g fill="none" stroke="var(--gold)" stroke-width="5" stroke-linecap="round" stroke-dasharray=".45 2" stroke-dashoffset="${mix(.45, -1, wave)}" opacity="${Math.min(1, 4 * wave, 4 * (1 - wave))}">${VEINS.map(d => both(d).replaceAll('<path', '<path pathLength="1"')).join('')}</g>`;
+  const full = charge <= 0 ? '' : `<g fill="none" stroke="var(--gold)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${charge} 2">${VEINS.map(d => both(d).replaceAll('<path', '<path pathLength="1"')).join('')}</g>`;
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="8 14 184 184"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="180" y2="0"><stop style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--other)"/></linearGradient><radialGradient id="${id}g"><stop style="stop-color:var(--gold)" stop-opacity=".75"/><stop offset="1" style="stop-color:var(--gold)" stop-opacity="0"/></radialGradient><clipPath id="${id}c"><path d="${lid}V160H66Z"/></clipPath></defs>
-<g transform="rotate(${tilt} 100 100)">${glow > 0 ? `<circle cx="100" cy="93" r="${mix(50, 96, glow)}" fill="url(#${id}g)" opacity="${glow}"/>` : ''}<g fill="none" stroke="url(#${id})" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="${small ? 12 : 5}">${both(EDGE[0])}</g>${small ? '' : `<g stroke-width="2.6">${VEINS.map(both).join('')}</g>`}</g>${small ? '' : light}
+<g transform="rotate(${tilt} 100 100)">${glow > 0 ? `<circle cx="100" cy="93" r="${mix(50, 96, glow)}" fill="url(#${id}g)" opacity="${glow}"/>` : ''}<g fill="none" stroke="url(#${id})" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="${small ? 12 : 5}">${both(EDGE[0])}</g>${small ? '' : `<g stroke-width="2.6">${VEINS.map(both).join('')}</g>`}</g>${small ? '' : full + light}
 <g clip-path="url(#${id}c)"><circle cx="${100 + 3 * x}" cy="${y}" r="23" fill="var(--gold)"/><circle cx="${100 + 13 * x}" cy="${y}" r="10" fill="#171513"/></g><path d="${lid}" fill="none" stroke="url(#${id})" stroke-width="${small ? 13 : 6}" stroke-linecap="round"/></g></svg>`; };
 
 const KINDS = [
-  { id: 'a', name: '1. Мысль летит', about: 'Цветок в шапке закрывает глаз, собирает свет, и мысль летит к карточке. Занимает около трёх секунд, сколько бы агент ни запускался.' },
-  { id: 'b', name: '2. Думает в карточке (советую)', about: 'Цветок сидит в самой новой карточке. Глаз закрыт, пока агент запускается. Первое слово агента – глаз открылся, посмотрел на вас, и осталась обычная карточка.' },
-  { id: 'c', name: '3. Маленький знак', about: 'То же самое, но тихо: маленький цветок в углу карточки, места он не добавляет.' }];
+  { id: 'b', size: 132, name: 'Большой цветок в карточке (советую)', about: 'Заряд хорошо виден. Пока агент запускается, карточка выше, потом становится обычной.' },
+  { id: 'c', size: 40, name: 'Маленький цветок в углу', about: 'Карточка не меняет высоту, заряд виден по сиянию.' }];
 let clock = 0, last = 0, running = false;
 const setting = { wait: 4, speed: 1, still: matchMedia('(prefers-reduced-motion:reduce)').matches };
 $('still').checked = setting.still;
 class Scene {
   constructor(kind) { this.kind = kind; const s = this.el = document.createElement('section'); s.className = kind.id;
-    s.innerHTML = `<h2>${kind.name}</h2><p class="note about">${kind.about}</p><button class="go">Начать чат</button><div class="app"><div class="bar"><span class="sign"></span><b>Очанка</b></div><div class="col"><h3>В работе <span class="count">2</span></h3><div class="card"><b>Погода: показать ветер</b><span class="note">Пишет код</span></div><div class="card"><b>Рецепты: поиск по составу</b><span class="note">Проверяет</span></div><div class="slot"></div></div><i class="fly" hidden></i></div>`;
+    s.innerHTML = `<h2>${kind.name}</h2><p class="note about">${kind.about}</p><button class="go">Начать чат</button><div class="app"><div class="bar"><span class="sign"></span><b>Очанка</b></div><div class="col"><h3>В работе <span class="count">2</span></h3><div class="card"><b>Погода: показать ветер</b><span class="note">Пишет код</span></div><div class="card"><b>Рецепты: поиск по составу</b><span class="note">Проверяет</span></div><div class="slot"></div></div>${'<i class="fly tail" hidden></i>'.repeat(5)}<i class="fly" hidden></i></div>`;
     this.q = c => s.querySelector(c); this.q('.go').onclick = () => this.start(); $('three').append(s); this.header({}); }
   header(pose) { this.q('.sign').innerHTML = flower(64, pose); }
   start() { const w = setting.wait; this.t0 = clock; this.fails = w < 0; this.end = Math.abs(w); this.word = ''; this.on = true;
     this.q('.slot').innerHTML = '<div class="card"><b>Огород: напоминать о поливе</b><span class="note word" role="status"></span><div class="art"></div></div>'; this.q('.count').textContent = 3; wake(); }
   say(text) { if (text !== this.word) this.q('.word').textContent = this.word = text; }
-  // Поза, пока агент запускается, и после. t – с начала, e – с настоящего события; раньше load-hold вид не меняется, чтобы не мелькал.
-  pose(t, e) { if (e < 0) { const u = t - T.hover, wave = u < 0 ? -1 : u % T.lap / T.run; return { open: 1 - smooth(t / T.hover), glow: smooth(u / T.hover) * (.65 + .35 * Math.sin(u * TAU / T.lap)), wave: wave < 1 ? wave : -1 }; }
-    return { open: smooth(e / (this.fails ? T.shake : T.hover)), glow: this.fails ? 0 : 1 - smooth(e / T.hover), tilt: this.fails && e < T.shake ? Math.sin(e / T.shake * TAU * 2) * (1 - e / T.shake) * 9 : 0 }; }
+  // Шапка: закрыла глаз, собрала свет, бросила огонь, открыла глаз. Дальше она свободна.
+  thrower(t, fire, land) { return t < fire ? { open: 1 - smooth(t / T.hover), glow: smooth((t - T.hover) / T.hover), wave: t < T.hover ? -1 : sat((t - T.hover) / T.run) } : { open: smooth((t - land) / T.hover), glow: 1 - smooth((t - fire) / T.flight) }; }
+  // Карточка: c – с попадания огня, e – с настоящего ответа.
+  charger(c, e) { const lit = smooth(c / T.kindle), level = c < 0 ? 0 : .9 * (1 - Math.exp(-c / 3)), pulse = .85 + .15 * Math.cos(c * TAU / T.lap), wave = c < 0 ? -1 : c % T.lap / T.run;
+    if (e < 0) return { open: 0, charge: level, glow: lit * pulse * mix(.35, 1, level), wave: wave < 1 ? wave : -1 };
+    if (this.fails) return { open: smooth(e / T.shake), charge: level * (1 - smooth(e / T.shake)), glow: .5 * (1 - smooth(e / T.shake)), tilt: e < T.shake ? Math.sin(e / T.shake * TAU * 2) * (1 - e / T.shake) * 9 : 0 };
+    return { open: smooth(e / T.hover), charge: mix(level, 1, smooth(e / T.fade)), glow: mix(level, 1, smooth(e / T.fade)) }; }
   tick(now) { if (!this.on) return false;
-    const t = now - this.t0, real = t - this.end, shown = Math.max(this.end, T.hold), e = t - shown, k = this.kind.id, still = setting.still, card = this.q('.slot .card'), art = this.q('.art'), fly = this.q('.fly');
+    const still = setting.still, t = now - this.t0, real = t - this.end, fire = T.hover + T.run, land = fire + T.flight, e = t - Math.max(this.end, land + T.hold), card = this.q('.slot .card'), art = this.q('.art'), { id, size } = this.kind;
     // Слова всегда идут за настоящим событием, рисунок их не держит.
     this.say(real < 0 ? 'Запускается' + (t > 5 ? `, уже ${Math.floor(t)} с` : '') : this.fails ? 'Не запустился: нет связи с Claude' : 'Читает задачу'); card.classList.toggle('bad', real >= 0 && this.fails);
-    if (k === 'a') { const fire = T.hover + T.run, land = fire + T.flight;
-      if (still) this.header({}); else if (t < fire) this.header({ ...this.pose(t, -1), wave: t < T.hover ? -1 : sat((t - T.hover) / T.run) }); else this.header({ open: smooth((t - land) / T.hover), glow: 1 - smooth((t - fire) / T.flight) });
-      const flying = !still && t >= fire && t < land; fly.hidden = !flying;
-      if (flying) { const p = smooth((t - fire) / T.flight), box = this.q('.app').getBoundingClientRect(), a = this.q('.sign').getBoundingClientRect(), b = card.getBoundingClientRect(), x = mix(a.left + a.width / 2, b.left + b.width / 2, p) - box.left, y = mix(a.top + a.height / 2, b.top + b.height / 2, p) - box.top;
-        fly.style.transform = `translate(${x + Math.sin(p * Math.PI) * 60}px,${y}px)`; }
-      const hit = still ? 0 : t < land ? 0 : 1 - smooth((t - land) / T.hover); card.style.boxShadow = hit ? `0 0 ${24 * hit}px ${6 * hit}px color-mix(in srgb,var(--gold) ${Math.round(70 * hit)}%,transparent)` : '';
-      this.on = still ? real < 0 : t < land + T.hover || real < 0; }
-    else { const size = k === 'b' ? 132 : 30, stay = this.fails ? T.shake + T.hover : T.hover + .5, gone = still ? real >= 0 ? 1 : 0 : smooth((e - stay) / T.fade);
-      art.className = 'art ' + (k === 'b' ? 'big' : 'small'); if (k === 'b') art.style.height = 140 * (1 - gone) + 'px'; art.style.opacity = 1 - gone;
-      art.innerHTML = gone === 1 ? '' : flower(size, still ? { open: 0 } : this.pose(t, e)); this.on = gone < 1; }
-    return this.on; }
+    const gone = still ? +(real >= 0) : smooth((e - T.hover - .5) / T.fade), lit = still ? 1 : smooth((t - land) / T.kindle);
+    art.className = 'art ' + (id === 'b' ? 'big' : 'small'); if (id === 'b') art.style.height = 140 * (1 - gone) + 'px';
+    art.style.opacity = (1 - gone) * mix(.35, 1, lit); art.style.filter = lit < 1 ? `grayscale(${1 - lit})` : '';
+    art.innerHTML = gone === 1 ? '' : flower(size, still ? { open: 0 } : this.charger(t - land, e));
+    this.header(still ? {} : this.thrower(t, fire, land));
+    const flies = [...this.el.querySelectorAll('.fly')], box = this.q('.app').getBoundingClientRect(), a = this.q('.sign').getBoundingClientRect(), b = art.getBoundingClientRect();
+    flies.forEach((f, i) => { const back = flies.length - 1 - i, u = (t - fire - back * .025) / T.flight, p = smooth(u); f.hidden = still || u < 0 || u >= 1; if (f.hidden) return;
+      const x = mix(a.left + a.width / 2, b.left + b.width / 2, p) - box.left + Math.sin(p * Math.PI) * 60, y = mix(a.top + a.height / 2, b.top + b.height / 2, p) - box.top; f.style.transform = `translate(${x}px,${y}px) scale(${1 - back * .15})`; });
+    return this.on = gone < 1 || !still && t < land + T.hover; }
 }
 const scenes = KINDS.map(k => new Scene(k));
 const loop = now => { clock += Math.min(.1, Math.max(0, now - last) / 1000) * setting.speed; last = now; let busy = false; for (const s of scenes) busy = s.tick(clock) || busy; running = busy; if (busy) requestAnimationFrame(loop); };
 const wake = () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(loop); } };
 $('all').onclick = () => scenes.forEach(s => s.start());
 $('wait').onchange = e => setting.wait = +e.target.value; $('speed').onchange = e => setting.speed = +e.target.value; $('still').onchange = e => setting.still = e.target.checked;
-$('frames').innerHTML = [['Нажали «Начать»', {}], ['Глаз закрылся', { open: 0, glow: .3 }], ['Мысль бежит по жилкам', { open: 0, glow: .9, wave: .5 }], ['Агент сказал первое слово', { open: .55, glow: .4 }], ['Готово', {}], ['Не запустился: вздрогнул', { tilt: 9 }]].map(([t, p]) => `<figure>${flower(120, p)}<figcaption class="note">${t}</figcaption></figure>`).join('');
+const strip = (id, list) => $(id).innerHTML = list.map(([t, p, off]) => `<figure><span${off ? ' style="opacity:.35;filter:grayscale(1)"' : ''}>${flower(120, p)}</span><figcaption class="note">${t}</figcaption></figure>`).join('');
+strip('frames', [['Нажали «Начать»', {}], ['Глаз закрылся', { open: 0, glow: .3 }], ['Собирает свет', { open: 0, glow: 1, wave: .5 }], ['Бросила огонь', { open: 0, glow: .15 }], ['Снова смотрит', {}]]);
+strip('frames2', [['Спит, ждёт огня', { open: 0 }, true], ['Загорелся', { open: 0, glow: .4, charge: .12 }], ['Заряжается', { open: 0, glow: .75, charge: .6 }], ['Агент ответил', { charge: 1, glow: 1 }], ['Не запустился: погас', { tilt: 9 }]]);
 if (!setting.still) scenes.forEach(s => s.start());
 }</script></body></html>
