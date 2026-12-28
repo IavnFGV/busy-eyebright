@@ -178,6 +178,25 @@ class Case(unittest.TestCase):
         self.assertTrue(all("claude" in w["start"][0] for w in ways.values()))
         self.assertFalse([k for w in ways.values() for k, v in w["environment"].items() if os.environ.get(k) == v])
 
+    def test_the_terminal_waits_for_a_chat_that_is_being_born(self):
+        """Claude tells the number of a new chat about a second before the chat itself is there."""
+        key, naps = "0a1b2c3d-0000-4000-8000-000000000001", []
+        self.board.refresh()
+        self.board.begun[key] = {"job": "0a1b2c3d", "at": time.time(), "text": "Полей", "cwd": str(self.home), "place": self.board.fixed[0].name, "account": self.home / ".claude", "email": None}
+
+        def nap(seconds):
+            naps.append(seconds)
+            if len(naps) == 3:
+                (self.home / ".claude" / "sessions" / "a.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": key, "status": "busy", "kind": "bg", "jobId": "0a1b2c3d", "cwd": str(self.home)}))
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True), unittest.mock.patch.object(board.time, "sleep", nap):
+            self.assertEqual(self.board.terminal({"session": key})["start"][1:], ["attach", "0a1b2c3d"])
+            self.assertEqual(len(naps), 3)
+            self.assertRaises(ValueError, self.board.terminal, {"session": key[:-1] + "2"})        # nobody has begun it
+            self.assertEqual(len(naps), 3)
+            (self.home / ".claude" / "sessions" / "a.json").unlink()
+            with unittest.mock.patch.object(board, "BIRTH", 0.05):
+                self.assertRaises(ValueError, self.board.terminal, {"session": key})      # it has not come
+
     # New chats from the board.
 
     def project(self, name="garden", git=True):

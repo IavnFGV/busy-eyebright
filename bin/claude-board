@@ -61,6 +61,7 @@ import watching  # noqa: E402
 WIN = os.name == "nt"
 DAY = 86400
 KEEP = 7 * DAY          # older chats are not read
+BIRTH = 15              # a chat begun from here is there within this time
 SILENT = 20 * 60        # a busy chat that writes nothing for so long is stuck
 GAP = 600               # a pause that splits the activity line
 SAVE = 300              # the cache is written no more often
@@ -2093,7 +2094,15 @@ class Board:
 
     def terminal(self, given):
         """The same for the window of the program: it runs this in a terminal of its own. The page never sees or gives a command, only the number of a chat."""
-        place, args, cwd, config, program = self.way(str(given["session"]))
+        session, end = str(given["session"]), time.time() + BIRTH
+        while True:
+            try:
+                place, args, cwd, config, program = self.way(session)
+                break
+            except texts.Refusal as error:      # a chat begun from here a moment ago: Claude has given its number and has not started it yet
+                if error.key != "board.no_chat" or session not in self.begun or time.time() > end:
+                    raise
+            time.sleep(0.2)
         start, options = self.command(place, args, cwd, config, program)
         # Beside the environment of the program, which it already has. A new one is read from what was changed.
         return {"start": start, "folder": options.get("cwd"), "environment": {k: v for k, v in options["env"].items() if os.environ.get(k) != v}, "attach": args[0] == "attach"}
