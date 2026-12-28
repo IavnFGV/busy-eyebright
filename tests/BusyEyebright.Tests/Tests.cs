@@ -125,9 +125,9 @@ public sealed class Tests
     public void PageKnowsTheLanguageAndTheTheme()
     {
         var board = new Uri("http://127.0.0.1:9000/");
-        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=ru&theme=dark", Links.Page(board, true, true).AbsoluteUri);
-        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light", Links.Page(board, false, false).AbsoluteUri);
-        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light&chats=1", Links.Chats(board, false, false).AbsoluteUri);
+        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=ru&theme=dark&pair=sea", Links.Page(board, true, true, "sea").AbsoluteUri);
+        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light&pair=berry", Links.Page(board, false, false, "berry").AbsoluteUri);
+        Assert.Equal("http://127.0.0.1:9000/?app=1&lang=en&theme=light&pair=berry&chats=1", Links.Chats(board, false, false, "berry").AbsoluteUri);
     }
 
     /// <summary>Every key of the code is in both dictionaries, and nothing there is left over.</summary>
@@ -152,6 +152,29 @@ public sealed class Tests
         var page = File.ReadAllText(Path.Combine(Home(), "..", "..", "board", "page.html"));
         Assert.Contains($"const HINT={BusyGarden.Motion.Data.Timings.Get("hint").Seconds * 1000};", page);
         Assert.DoesNotMatch(@"transition:(?!none)|animation:|@keyframes|behavior:", page);
+    }
+
+    /// <summary>The page has the colors of every pair a person can choose. Without a pair, as in a browser, it has those of the flower.</summary>
+    [Fact]
+    public void PageHasTheColorsOfTheGarden()
+    {
+        var page = File.ReadAllText(Path.Combine(Home(), "..", "..", "board", "page.html"));
+        using var colors = JsonDocument.Parse(File.ReadAllText(Path.Combine(Home(), "..", "..", "busy-garden", "data", "colors.json")));
+        var own = BusyGarden.Motion.Data.Flower.Get("eyebright").Pair;
+        var pairs = colors.RootElement.GetProperty("pairs").EnumerateArray().Where(pair => !pair.TryGetProperty("only", out _)).ToArray();
+        Assert.Contains(pairs, pair => pair.GetProperty("id").GetString() == own);
+        foreach (var pair in pairs)
+        {
+            var id = pair.GetProperty("id").GetString();
+            string In(string theme) => string.Join(';', new[] { ("accent", "accent"), ("on", "onAccent"), ("tint", "tint"), ("word", "accentText") }
+                .Select(name => $"--{name.Item1}:{pair.GetProperty(theme).GetProperty(name.Item2).GetString()}"));
+            if (id == own)
+            {
+                Assert.Matches(@"(?m)^:root\{[^}]*" + In("light"), page);
+                Assert.Matches(@":root\[data-theme=dark\]\{[^}]*" + In("dark"), page);
+            }
+            else Assert.Contains($":root[data-pair={id}]{{{In("light")}}}:root[data-pair={id}][data-theme=dark]{{{In("dark")}}}", page);
+        }
     }
 
     /// <summary>A copy that does not answer must not look as if all is well. A build that cannot answer is believed.</summary>
@@ -426,6 +449,23 @@ public sealed class Tests
         await Until(() => app.LastChat == null);
         for (var i = 0; i < 100 && await board.Page.Run("beside.cur?.id") != "\"demo-2\""; i++) await Task.Delay(50);
         Assert.Equal("\"demo-2\"", await board.Page.Run("beside.cur?.id"));
+        // One main button at a time: none beside an open chat until there is something to send, and the usual one without it.
+        const string main = "(a=>[...document.querySelectorAll('button,a.btn')].filter(b=>b.checkVisibility()&&getComputedStyle(b).backgroundColor==a).map(b=>b.textContent).join())((d=>{d.style.background='var(--accent)';document.body.append(d);const c=getComputedStyle(d).backgroundColor;d.remove();return c})(document.createElement('i')))";
+        Assert.Equal("\"\"", await board.Page.Run(main));
+        await board.Page.Run("(q=>{q.value='yes';q.oninput()})($('#feed textarea'))");
+        Assert.Equal(await board.Page.Run("tr('send')"), await board.Page.Run(main));
+        await board.Page.Run("(q=>{q.value='';q.oninput()})($('#feed textarea'))");
+        await board.Page.Run("hide()");
+        Assert.Equal(await board.Page.Run("tr('new_task')"), await board.Page.Run(main));
+
+        // The page takes the pair of colors the person chooses.
+        const string accent = "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()";
+        var pair = app.Theme.Pair.Id;
+        app.Theme.ChoosePair("sea");
+        await Shows($"['#006D66','#5FD6C5'].includes({accent})");
+        app.Theme.ChoosePair(pair);
+        await Shows($"!['#006D66','#5FD6C5'].includes({accent})");
+        await Until(() => board.Page.Ready && !board.Page.Loading);
         await board.Page.Run("tell('detach','demo-1')"); // It is still open at the exit.
         await Until(() => app.LastChat?.Page.Ready == true);
 
