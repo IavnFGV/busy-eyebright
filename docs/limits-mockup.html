@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Очанка: остатки лимитов</title>
-<meta name="claude:search" content="Макет остатков лимитов для доски агентов Очанка. Сверху нынешний вид и три новых: выбранный с ползунком и штриховкой и два с крупным остатком времени, рядом на одних и тех же числах. Ниже пробная доска и окно новой задачи: выбранный вид виден сразу в обоих, а галочки в списке «Лимиты» убирают ненужные остатки. При наведении на плашку открывается подробная карточка. Данные выдуманы.">
+<meta name="claude:search" content="Макет остатков лимитов для доски агентов Очанка. Сверху нынешний вид и три новых: выбранный с ползунком и штриховкой и два с крупным остатком времени в одной плашке, рядом на одних и тех же числах. Ниже пробная доска и окно новой задачи: выбранный вид виден сразу в обоих, а галочки в списке «Лимиты» убирают ненужные остатки. При наведении на плашку открывается подробная карточка. Данные выдуманы.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap">
 <style>
 :root{color-scheme:light dark;--surface:light-dark(#FBFAF8,#1D1C1B);--raised:light-dark(#fff,#2A2827);--ink:light-dark(#171513,#F6F3EF);--muted:light-dark(#635D57,#B3ABA3);--line:light-dark(#17151322,#FFFFFF24);--accent:light-dark(#2B46C4,#9DB0FF);--on:light-dark(#fff,#0C1433);--tint:light-dark(#2B46C414,#9DB0FF24);--warn:light-dark(#A22830,#FF9B9B);--late:light-dark(#8A5200,#FFC766);
@@ -32,13 +32,15 @@ button{font:inherit;color:inherit;background:none;border:1px solid var(--line);b
 .n>.rail{position:absolute;left:0;right:0;top:-7px;height:4px;border-radius:2px;background:var(--track)}.n>u.knob{top:-10px;width:10px;height:10px;margin-left:-5px;border-radius:50%;box-shadow:0 0 0 2px var(--surface)}
 .lim.new{gap:18px 10px;padding:8px 0 6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr))}.lim.new>p{overflow:visible;grid-template-columns:minmax(0,1.1fr) repeat(2,minmax(0,1fr))}.lim.new .who{border-radius:8px 0 0 8px}.lim.new>p>.n:last-child>i{border-radius:0}
 .bar{position:relative;display:block;border-radius:5px;background:var(--track);overflow:hidden}.bar i{position:absolute;inset:0 auto 0 0;background:var(--c)}.bar s{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,var(--c) 0 3px,transparent 3px 7px);opacity:.75}
-/* крупно: в индикаторе остаток, под ним сброс */
-.lim.xl{--big:21px;--tall:42px;gap:14px 14px;padding-top:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,372px),1fr))}.xl.k3{--big:27px;--tall:50px}.lim.xl.k3{grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr))}
-.lim.xl>p{display:grid;grid-template-columns:minmax(0,.8fr) repeat(2,minmax(0,1fr));gap:0 5px;border:0;background:none;overflow:visible;align-items:start}.lim.xl .who{height:var(--tall);border-radius:9px;border:1px solid var(--line);padding:2px 7px}.lim.xl>p:hover .who,.lim.xl>p:hover .n{border-color:var(--accent)}
-.xl .n{min-height:0;height:var(--tall);padding:0 8px;border:1px solid var(--line)!important;border-radius:9px;background:var(--raised)}.xl .n>i{border-radius:8px 0 0 8px}.xl .n b{font-size:var(--big);line-height:1;font-weight:700;letter-spacing:-.02em}.xl .n b small{font-size:13px;font-weight:600;margin:0 3px 0 1px;color:inherit;letter-spacing:0}.xl .n b small:last-child{margin-right:0}.xl .n.bad b:first-child{color:inherit}.xl .n>span{display:block}.xl .n.bad>span:last-child b{color:var(--warn)}.xl .n.bad>span:first-of-type b{color:var(--ink)}
-.xl .cap{display:flex;justify-content:space-between;gap:6px;padding:5px 9px 0;font-size:13px;line-height:17px;color:var(--muted);white-space:nowrap}
-.pick .pair.xl{--big:21px;--tall:42px}.pick .pair.xl.k3{--big:27px;--tall:50px}
-/* карточка при наведении */
+/* крупно: в индикаторе остаток, под ним сброс, всё одной плашкой */
+.lim.xl{gap:16px 12px;padding-top:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,372px),1fr))}
+.lim.xl>p{grid-template-columns:minmax(0,.8fr) repeat(2,minmax(0,1fr));overflow:visible}
+.xl .n{min-height:0;height:40px;padding:0 8px;border:0}.xl .n b{font-size:21px;line-height:1;letter-spacing:-.02em}.xl .n b small{font-size:13px;font-weight:600;margin:0 3px 0 1px;color:inherit;letter-spacing:0}.xl .n b small:last-child{margin-right:0}.xl .n>span{display:block}.xl .n.bad>span:first-of-type b{color:var(--ink)}
+.xl .cap{display:flex;justify-content:space-between;gap:6px;padding:2px 8px 3px;font-size:13px;line-height:17px;color:var(--muted);white-space:nowrap}
+.k2 .w{border-left:1px solid var(--line)}.k2 .cap{border-top:1px solid var(--line)}
+.lim.k3{gap:10px 12px;padding-top:0}.lim.k3>p{gap:0 6px;padding:11px 7px 3px 0;border:2px solid color-mix(in srgb,var(--of) 60%,transparent);border-radius:12px;background:color-mix(in srgb,var(--of) 12%,var(--raised))}.lim.k3 .who{background:none}.k3 .n{border-radius:7px;background:var(--raised);box-shadow:0 0 0 1px var(--line)}.lim.k3 .n{border:0}.k3 .n>i{border-radius:7px 0 0 7px}
+.pick .pair.k2 .w{border:1px solid var(--line);border-radius:6px}
+/* карточка при/* карточка при наведении */
 .lim>p{cursor:default}.lim>p:hover,.lim>p:focus-visible{border-color:var(--accent)}
 #pop{position:fixed;z-index:5;width:min(420px,calc(100vw - 24px));background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;box-shadow:0 14px 40px #0006;display:grid;gap:16px;pointer-events:none}#pop>.who{background:none;padding:0;font-size:16px}
 .big{--c:var(--calm);display:grid;gap:6px;font-size:14px;line-height:20px}.big.fast{--c:var(--fast)}.big.bad{--c:var(--low)}.big>div:first-child{display:flex;justify-content:space-between;align-items:baseline}.big>div>b{font-size:28px;line-height:32px}.big.bad>div>b{color:var(--warn)}
@@ -78,10 +80,10 @@ const large=(p,h)=>`<span class="w"><span class="n${p.cls}"><i style="width:${p.
 const V=[
 ['Сейчас','Чёрточки теряются среди букв.',p=>`<span class="half${p.cls}"><i style="width:${p.left}%"></i><u style="left:${p.time}%"></u><span><span>${p.short}</span><b>${p.left} %</b></span><span>${at(p.to)}</span></span>`],
 ['2. Ползунок и штриховка','Этот вид вы выбрали. Остаток времени мелкий.',cell(p=>gap(p)+u(p,'top')+u(p,'tri')+u(p,'low'))],
-['2а. Крупно','В индикаторе только главное: сколько времени до сброса и сколько процентов осталось. Когда сброс – под ним.',large],
-['2б. Очень крупно','То же ещё крупнее, чтобы читать издалека. На доске займёт больше места.',large]];
+['2а. Одна плашка','Как сейчас, единым целым: имя и оба лимита в одной рамке. Время сброса – нижней строкой внутри неё.',large],
+['2б. Рамка цвета сервиса','Имя и индикаторы на общем цветном поле: бирюзовое у Codex, рыжее у Claude, синее у Antigravity.',large]];
 const two=(l,v)=>V[v][2](parts(5,l[4],l[5]),l[5])+V[v][2](parts(168,l[6],l[7]),l[7]);
-const plaques=(all,v)=>`<div class="lim${v?' new':''}${v>1?' xl k'+v:''}">${all.map(l=>`<p tabindex="0" data-l="${l[0]}" aria-describedby="pop">${who(l)}${two(l,v)}</p>`).join('')}</div>`;
+const plaques=(all,v)=>`<div class="lim${v?' new':''}${v>1?' xl k'+v:''}">${all.map(l=>`<p style="--of:var(--${l[1]})" tabindex="0" data-l="${l[0]}" aria-describedby="pop">${who(l)}${two(l,v)}</p>`).join('')}</div>`;
 let kind=2,off=new Set(['Школа','Gemini']),open=false,me='Студия';
 $('#kinds').innerHTML=V.map(([h,n],v)=>`<section class="kind"><div><div><h3>${h}</h3><p class="note">${n}</p></div><button data-v="${v}">Примерить</button></div>${plaques(L.slice(0,3),v)}</section>`).join('');
 $('#list').innerHTML=L.map((l,i)=>`<label><input type="checkbox" id="l${i}" data-n="${l[0]}">${who(l)}</label>`).join('')+'<button class="quiet" id="all"></button><p class="note">Скрытые аккаунты работают как раньше.</p>';
