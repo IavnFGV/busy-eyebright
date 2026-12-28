@@ -190,7 +190,7 @@ internal sealed class BoardDemo : IBoardRun
         var piece = made!.DeepClone().AsObject();
         foreach (var (key, value) in new (string, JsonNode?)[]
         {
-            ("id", $"demo-left-{i}"), ("at", now - 3600 * (i + 1)), ("wait", (bool?)made["wait"] == true), ("planned", (bool?)made["planned"] == true ? now : null), ("chat", false),
+            ("id", $"demo-left-{i}"), ("at", now - 3600 * (1 + 5 * i * i)), ("wait", (bool?)made["wait"] == true), ("planned", (bool?)made["planned"] == true ? now : null), ("chat", false),
         }) piece[key] = value;
         return (JsonNode)piece;
     })]);

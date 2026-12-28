@@ -66,6 +66,8 @@ def read(path):
             item = items.setdefault(event["id"], {})
             if "col" in event:
                 item.pop("closed", None)        # it was about the last move
+                if event["col"] in ("hand", "later") and "at" in event:
+                    item.setdefault("born", event["at"])        # when it has come to what is left to do; later moves do not change it
             item.update(event)
         except (ValueError, KeyError, TypeError):
             continue

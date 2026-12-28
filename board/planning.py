@@ -4,10 +4,11 @@ import time
 
 import keeping
 import linking
+import sending
 import starting
 import texts
 
-FIELDS = ("place", "folder", "agent", "account", "text", "copy", "release")
+FIELDS = ("place", "folder", "agent", "account", "text", "copy", "release", "files")
 
 
 class Plans:
@@ -53,6 +54,10 @@ class Plans:
         if key in self.busy:
             raise texts.Refusal("board.is_starting")
 
+    def held(self):
+        """Numbers of the files that wait with their tasks."""
+        return [f["id"] for t in self.all for f in t.get("files") or [] if isinstance(f, dict) and "id" in f]
+
     def begin(self, key):
         with self.lock:
             task = self.find(key)
@@ -76,12 +81,22 @@ class Plans:
                 self.keep([{**t, "place": new[0], "folder": new[1]} if here(t) else t for t in self.all])
 
 
+def tidy(files):
+    """Files of a task: the number of each and what the page shows of it."""
+    if files is None:
+        return []
+    if not isinstance(files, list) or len(files) > sending.FILES or not all(isinstance(f, dict) and isinstance(f.get("id"), str) for f in files):
+        raise ValueError("wrong request")
+    return [{"id": f["id"], "name": str(f.get("name") or "")[:200], "type": str(f.get("type") or "")[:100], "size": f["size"] if isinstance(f.get("size"), int) else 0} for f in files]
+
+
 def checked(given):
     """What the page wants to keep, or a refusal: a task that could never start is told about now and not later."""
     what = {k: given.get(k) for k in FIELDS}
     if given["agent"] not in ("claude", *starting.OTHERS) or not all(isinstance(what[k], str) for k in ("place", "folder", "text")) or given["agent"] == "claude" and not isinstance(what["account"], str):
         raise ValueError("wrong request")
-    if not what["text"].strip():
+    what["files"] = tidy(given.get("files"))
+    if not what["text"].strip() and not what["files"]:
         raise texts.Refusal("board.plan_empty")
     if len(what["text"]) > starting.LONGEST or given["agent"] != "claude" and len(what["text"].encode("utf-16-le", "replace")) // 2 > starting.LINE:
         raise texts.Refusal("board.too_long")
