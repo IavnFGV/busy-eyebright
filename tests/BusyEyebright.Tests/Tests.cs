@@ -233,7 +233,7 @@ public sealed class Tests
         Assert.Equal(("The model has not answered for a long time", "garden: Beds"), Phrases.Warning([one]));
         Assert.Equal("garden: Beds\nAnd more chats: 2", Phrases.Warning([one, one, one]).More);
         Assert.Equal("The board has not been updated for a while", Phrases.Warning([new("board|1", "board", "", "")]).Words);
-        Assert.Equal(("The computer turns off in 5 minutes", "All chats are done. It can be stopped on the board."), Phrases.Warning([new("night|1|2", "night", "", "")]));
+        Assert.Equal(("The computer turns off in 5 minutes", "No chat works any more. It can be stopped on the board."), Phrases.Warning([new("night|1|2", "night", "", "")]));
         Assert.Equal("A chat has stopped", Phrases.Warning([one with { Why = "something new" }]).Words);
     }
 

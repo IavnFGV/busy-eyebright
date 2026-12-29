@@ -138,7 +138,7 @@ The Projects tab shows where every project lies, who has already worked in it an
 The button "Night watch" above the board is there while somebody works. Eyebright writes down how each chat ends, and in the morning "Summary of the night" stands in its place: who is done and with what report, who waits for an answer, who has stopped.
 
 - **Chats that have stopped can be continued.** After a hang or a break at most twice a chat, after a limit when it renews. A chat with a command or a helper still running and a chat in a terminal window of yours are left alone.
-- **The computer can be turned off when everything is done.** 5 minutes before that the board opens with the button "Keep it on". With a question, an error, a doubt or an unfinished command in the background the computer stays on. Programs with unsaved work are not closed by force.
+- **The computer can be turned off when nobody works any more.** Tick the box and leave. Questions, errors and a used-up limit do not keep it on: in the morning they are on the board and first in the summary. With a command still running in the background, a restart to come, a chat that is strangely quiet or not seen, the computer stays on. 5 minutes before it turns off the board opens with the button "Keep it on". Programs with unsaved work are not closed by force.
 - Eyebright never answers the questions of chats for you. Chats begun later are watched too.
 - The window may be closed, but do not exit Eyebright itself: the watch would break off. Then the chats that are not done have the button "Continue" in the summary.
 
