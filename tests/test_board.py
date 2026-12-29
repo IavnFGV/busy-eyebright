@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("board", str(ROOT / "bin" / "claude-board"))
 board = importlib.util.module_from_spec(importlib.util.spec_from_loader("board", loader))
 loader.exec_module(board)
-mark, moving, sending, showing, starting, texts = board.mark, board.moving, board.sending, board.showing, board.starting, board.texts
+mark, moving, opening, sending, showing, starting, texts = board.mark, board.moving, board.opening, board.sending, board.showing, board.starting, board.texts
 
 
 class Case(unittest.TestCase):
@@ -301,7 +301,8 @@ class Case(unittest.TestCase):
             self.assertEqual(self.board.choices()[0]["agents"], ["claude", "codex", "antigravity"])
             for n, (agent, words) in enumerate((("codex", text), ("antigravity", text), ("codex", "  "), ("antigravity", ""))):
                 press = {**given, "key": f"press-100{n}", "agent": agent, "account": None, "text": words}
-                self.assertEqual((self.board.start(press), self.board.start(press)), ({}, {}))          # pressed twice
+                begun = self.board.start(press)
+                self.assertEqual((self.board.start(press), list(begun)), (begun, ["session"]))          # pressed twice
             with self.assertRaises(texts.Refusal) as said:
                 self.board.start({**given, "agent": "codex", "text": "я" * (starting.LINE + 1)})
             self.assertEqual(said.exception.key, "board.too_long")
@@ -318,6 +319,70 @@ class Case(unittest.TestCase):
         self.assertFalse([a for a, _ in self.windows if "сразу" in " ".join(a)])
         self.assertEqual({(Path(o["cwd"]), o["creationflags"]) for _, o in self.windows}, {(Path(given["folder"]), 0x10)})
         self.assertFalse([k for _, o in self.windows for k in o["env"] if k.startswith(("CLAUDE", "CODEX_"))])
+
+    def test_others_start_inside_the_program(self):
+        """The card is there at once, and the chat found by its log takes its place under the same key."""
+        _, given = self.project()
+        node, script, agy = self.installed()
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+
+        def cards():
+            self.board.refresh()
+            return {c["term"]: c for c in self.board.data["cards"] if c.get("term")}
+
+        def begin(n, agent, text):
+            key = self.board.start({**given, "key": f"press-300{n}", "agent": agent, "account": None, "text": text, "here": True})["session"]
+            return key, self.board.terminal({"session": key})
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            one, way = begin(1, "codex", "Полей  помидоры\nи огурцы")
+            self.assertEqual((way["start"], way["folder"], way["attach"]), ([node, script, "--", "Полей  помидоры\nи огурцы"], given["folder"], False))
+            two, _ = begin(2, "codex", "Полей помидоры и перец")
+            three, _ = begin(3, "codex", "")
+            four, way = begin(4, "antigravity", "Полей помидоры")
+            self.assertEqual(way["start"], [agy, "--prompt-interactive", "Полей помидоры"])
+        self.assertEqual(self.windows, [])
+        new = cards()
+        self.assertEqual({k: (c["col"], c["begins"], c["opens"], c["project"]) for k, c in new.items()},
+                         {one: ("now", True, "here", "garden"), two: ("now", True, "here", "garden"), three: ("ask", False, "here", "garden"), four: ("now", True, "here", "garden")})
+        self.assertEqual(self.board.feed(one)["items"][0]["what"], "Полей  помидоры\nи огурцы")
+        self.assertEqual([self.board.feed(one, after=self.board.feed(one)["end"])["items"], self.board.feed(three)["items"]], [[], []])
+        # The second one has written first, and a chat of the person in a window of its own has the same folder.
+        now, folder = time.time(), given["folder"]
+        said = lambda n, text, at=now: self.codex(n, ((self.now - at) / 60, "user", text), cwd=folder)
+        ids = [said(1, "Полей помидоры и перец"), said(2, "Совсем другое"), said(3, "Полей помидоры и огурцы", now - 3600)]
+        new = cards()
+        self.assertEqual((new[two]["session"], new[two]["begins"], new[one]["session"], new[three]["session"]), (ids[0], True, one, three))
+        ids.append(said(4, "Полей помидоры и огурцы"))
+        # A chat without a task is known by the Enter in its terminal.
+        self.board.opening.tell(three, enters=[now + 30])
+        ids.append(said(5, "Привет", now + 31))
+        new = cards()
+        self.assertEqual([new[k]["session"] for k in (one, two, three, four)], [ids[3], ids[0], ids[4], four])
+        self.assertFalse(new[one].get("opens"))
+        # All of it is remembered, and the terminal of the chat goes on under the old key.
+        again = opening.Openings(self.board.opening.file, self.board.store)
+        self.assertEqual((again.behind(one), again.keys()[ids[0]], list(again.waiting())), (ids[3], two, [four]))
+
+    def test_a_chat_that_does_not_open(self):
+        _, given = self.project()
+        self.installed()
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+
+        def stage(key):
+            self.board.refresh()
+            return next(((c["col"], c["begins"], c.get("note")) for c in self.board.data["cards"] if c.get("term") == key), None)
+        begin = lambda n, text, **how: self.board.start({**given, "key": f"press-400{n}", "agent": "codex", "account": None, "text": text, **how})["session"]
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            here, empty = begin(1, "делай", here=True), begin(2, "", here=True)
+            self.board.popen = lambda args, **o: types.SimpleNamespace(poll=lambda: 0)
+            window = begin(3, "делай")
+            self.assertEqual(stage(window), ("stuck", False, texts.say("board.opens_shut")))
+            self.board.opening.tell(here, at=time.time() - opening.QUIET - 1)
+            self.assertEqual(stage(here), ("stuck", False, texts.say("board.opens_quiet")))
+            self.board.opening.closed(here), self.board.opening.closed(empty)
+            self.assertEqual((stage(here), stage(empty)), (("stuck", False, texts.say("board.opens_closed")), None))
+            self.assertEqual(self.board.terminal({"session": here})["start"][-1], "делай")          # the same task again
+            self.assertEqual(stage(here)[:2], ("now", True))
 
     def test_others_start_in_a_window_of_a_linux(self):
         home = self.home / "home" / "a"

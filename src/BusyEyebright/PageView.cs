@@ -65,6 +65,9 @@ internal sealed partial class PageView : Border
     /// <summary>For pictures and tests: without the video card. Its driver sometimes keeps a new browser waiting for half a minute, see issue #61.</summary>
     internal static bool Plain { get; set; }
 
+    /// <summary>Only on a stand.</summary>
+    internal static int DebugPort { get; set; }
+
     /// <summary>For pictures and tests: why there is no page.</summary>
     internal string Trouble { get; private set; } = "";
 
@@ -297,7 +300,7 @@ internal sealed partial class PageView : Border
 
     private async Task Make()
     {
-        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")), new() { AdditionalBrowserArguments = "--disable-renderer-backgrounding" + (Plain ? " --disable-gpu" : "") }); // The page draws its cards unseen, and with the lowest priority a busy computer would not let it.
+        if (shared is null or { IsFaulted: true }) shared = CoreWebView2Environment.CreateAsync(null, OwnFolder(AppFolder.Of("webview")), new() { AdditionalBrowserArguments = "--disable-renderer-backgrounding" + (Plain ? " --disable-gpu" : "") + (DebugPort > 0 ? $" --remote-debugging-port={DebugPort}" : "") }); // The page draws its cards unseen, and with the lowest priority a busy computer would not let it.
         var environment = await shared;
         Child = view = new WebView2();
         Paint();

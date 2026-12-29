@@ -63,5 +63,5 @@ return {T,FIRE,LAND,look,draw,dress,
  rename(key,to){const s=scenes.get(key);if(!s)return;scenes.delete(key);if(to)scenes.set(to,s);else{scenes.set(key,s);gone(key)}},
  end(key,well){const s=scenes.get(key);if(!s||s.end!=null)return;s.end=s.start==null?0:now()-s.start;s.ends=well?'opens':Math.random()<.5?'withers':'ash'},
  /** The board has been read: whose agent has said a word, and who has stopped before it. */
- heard(cards){for(const [key] of scenes){const c=cards.find(c=>c.session==key);if(c&&!c.begins)this.end(key,c.col!='stuck')}},
+ heard(cards){for(const [key] of scenes){const c=cards.find(c=>(c.term||c.session)==key);if(c&&!c.begins)this.end(key,c.col!='stuck')}},
 }})();

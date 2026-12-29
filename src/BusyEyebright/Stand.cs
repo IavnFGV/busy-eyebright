@@ -27,6 +27,9 @@ internal sealed class Stand
     /// <summary>False: the browser draws without the video card.</summary>
     public bool VideoCard { get; set; } = true;
 
+    /// <summary>For driving the page from outside, by the protocol of Chrome; 0 when nobody does.</summary>
+    public int DebugPort { get; set; }
+
     internal static Stand Read(string folder)
     {
         var file = Path.Combine(folder, "stand.json");
@@ -42,14 +45,19 @@ internal sealed class Stand
     /// <summary>The board sees the made-up home, and of programs only the played ones: the real claude is not on its way at all.</summary>
     internal ProcessStartInfo Dress(ProcessStartInfo start)
     {
-        var home = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
-        foreach (var name in new[] { "USERPROFILE", "HOME" }) start.Environment[name] = home;
-        start.Environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
-        start.Environment["PATH"] = string.Join(Path.PathSeparator, Path.Combine(folder, "programs"), Environment.SystemDirectory);
-        start.Environment.Remove("CODEX_HOME");
-        start.WorkingDirectory = home;
+        Dress(start.Environment);
+        start.WorkingDirectory = start.Environment["HOME"];
         start.ArgumentList.Add("--stand");
         return start;
+    }
+
+    internal void Dress(IDictionary<string, string?> environment)
+    {
+        var home = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
+        foreach (var name in new[] { "USERPROFILE", "HOME" }) environment[name] = home;
+        environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
+        environment["PATH"] = string.Join(Path.PathSeparator, Path.Combine(folder, "programs"), Environment.SystemDirectory);
+        environment.Remove("CODEX_HOME");
     }
 
     /// <summary>GitHub with no releases, with a new one, or none at all. There is nothing to download from it.</summary>

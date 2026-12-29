@@ -51,7 +51,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         var first = !AppSettings.Exist;
         Settings = AppSettings.Load();
         if (!AppSettings.Exist) Settings.Save(); // Also when a broken file was put aside.
-        if (stand != null) PageView.Plain = !stand.VideoCard;
+        if (stand != null) (PageView.Plain, PageView.DebugPort) = (!stand.VideoCard, stand.DebugPort);
         Prepare();
         SessionEnding += (_, _) => diary.Exit("windows");
         Animations.User = Settings.Animation;
@@ -134,7 +134,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         Services = new Services(diary, Apart, () => Settings.CheckUpdates, stand);
         Eyes = new Eyes(Theme.Flower);
         var keepers = new Keepers(Path.Combine(AppContext.BaseDirectory, "keeper", "BusyEyebright.Keeper.exe"), AppFolder.Path);
-        Terminals = new Terminals(() => State.Address, keepers, Still ? null : diary, (demo || Still) && !RealTerminals ? TerminalDemo.Make : null);
+        Terminals = new Terminals(() => State.Address, keepers, Still ? null : diary, (demo || Still) && !RealTerminals ? TerminalDemo.Make : null) { Dress = stand == null ? null : stand.Dress };
     }
 
     private static string LogFile => AppFolder.Of("board.log");

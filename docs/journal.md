@@ -46,7 +46,7 @@
 1. В отчёте найти последний `run` с ошибкой, без `exit` или с большим `ms`.
 2. Сделать стенд с тем же размером: `python -X utf8 scripts/stand.py <новая папка> --chats 100 --kb 500`. Число чатов – из `board_read`.
 3. Перенести настройки из `state` в `settings.json` стенда.
-4. Перенести ответы. GitHub – в `stand.json`: `updates` (`none`, `new`, `fails`) и `updates_ms`. Программы – в `programs/claude.json`, `codex.json`, `agy.json`: `ms` и `fails`. Их можно менять на ходу. `"video_card": false` – браузер рисует без видеокарты, `"window": true` – доска открыта за краем экрана, `"hide_after_s": 30` – и через столько секунд прячется.
+4. Перенести ответы. GitHub – в `stand.json`: `updates` (`none`, `new`, `fails`) и `updates_ms`. Программы – в `programs/claude.json`, `codex.json`, `agy.json`: `ms` и `fails`. Их можно менять на ходу. `"video_card": false` – браузер рисует без видеокарты, `"window": true` – доска открыта за краем экрана, `"hide_after_s": 30` – и через столько секунд прячется, `"debug_port": 9377` – страницей можно управлять снаружи по протоколу Chrome.
 5. Запустить `BusyEyebright.exe --stand <папка>`. Он работает рядом с обычной программой и не видит ни её данных, ни ваших чатов, ни настоящих `claude`, `codex`, `agy`. Linux и сеть он не трогает, отзыв оттуда не отправить.
 6. Сравнить журнал стенда, `events.jsonl` в его папке, с отчётом.
 

@@ -5,21 +5,23 @@ const COLS=80,FONTS=[14,13,12],FACE='"Cascadia Mono",Consolas,"Courier New",mono
 // Dark in both themes of the board: agents choose their colors for a dark screen.
 const COLORS={background:'#151413',foreground:'#E9E5E0',cursor:'#E9E5E0',cursorAccent:'#151413',selectionBackground:'#5B5550',black:'#151413',brightBlack:'#8F8983',red:'#FF6B6B',brightRed:'#FF9B9B',green:'#1FE0AC',brightGreen:'#6DF0CB',yellow:'#FFB83D',brightYellow:'#FFD07A',blue:'#7FA6FF',brightBlue:'#A9C3FF',magenta:'#E48FD0',brightMagenta:'#F3B6E4',cyan:'#5FD6DC',brightCyan:'#98E8EC',white:'#D5CFC8',brightWhite:'#FFFFFF'};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const UNSEEN=8000;       // milliseconds: by then a program has asked its terminal all it wants to know
 const views=new Map(),told=new Set();
-let kept=new Map(),ready=null;
+let kept=new Map(),ready=null,heard=false;
 const say=(term,key,more)=>HOST.postMessage({term,key,...more});
 const load=()=>ready??=new Promise((yes,no)=>{const s=el('script'),l=el('link');l.rel='stylesheet';l.href='/xterm.css';s.src='/xterm.js';s.onload=yes;s.onerror=()=>{ready=null;no()};document.head.append(l,s)});
 const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 
 HOST.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!='object'||!d.term)return;
- if(d.term=='all'){kept=new Map(d.all.map(x=>[x.key,x.code]));for(const f of told)f();return}
+ if(d.term=='all'){heard=true;kept=new Map(d.all.map(x=>[x.key,x.code]));for(const f of told)f();return}
  const v=views.get(d.key);if(!v)return;if(d.term=='said')v.said(bytes(d.data));else if(d.term=='sized')v.sized(d.cols,d.rows);else if(d.term=='live')v.live();else if(d.term=='state')v.state(d)});
 
 // An arrow to the left at the very beginning of the empty line of Claude leads to the list of all its chats: the terminal of one chat would show another.
 function first(x){const b=x.buffer.active,line=n=>b.getLine(b.baseY+n)?.translateToString(true)||'';return b.cursorX<=2&&line(b.cursorY).startsWith('❯')&&line(b.cursorY-1).startsWith('──')}
 
-/** agent: whose chat it is; how: open starts what is not there, join does not; over: called when there is nothing to look at any more, with why when it was refused. */
-function view(box,key,agent,how,over){
+/** agent: whose chat it is; how: open starts what is not there, join does not; over: called when there is nothing to look at any more, with why when it was refused;
+ * entered: called when the person has pressed Enter there. */
+function view(box,key,agent,how,over,entered){
  let x=null,fit=null,gone=false,state='opens',size='',later=0,live=false,drawn=0,slow=0;
  const screen=el('div','scr'),wait=el('p','note twait',tr('term_opens')),stop=el('div','tstop'),words=el('span'),again=el('button','',tr('term_again'));
  stop.hidden=true;stop.setAttribute('role','alert');stop.append(words,again);box.replaceChildren(stop,wait,screen);
@@ -33,7 +35,7 @@ function view(box,key,agent,how,over){
  function make(){
   x=new Terminal({fontFamily:FACE,fontSize:FONTS[0],theme:COLORS,cursorBlink:!matchMedia('(prefers-reduced-motion:reduce)').matches,scrollback:5000,minimumContrastRatio:4.5,allowProposedApi:true,linkHandler:{activate:(e,to)=>window.open(to)}});
   fit=new FitAddon.FitAddon();x.loadAddon(fit);x.loadAddon(new Unicode11Addon.Unicode11Addon());x.unicode.activeVersion='11';x.open(screen);x.textarea.setAttribute('aria-label',tr('term_what'));
-  x.onData(text=>{if(state=='works'&&live)say('type',key,{text})});
+  x.onData(text=>{if(state!='works'||!live)return;say('type',key,{text});if(text.includes('\r'))entered?.()});
   x.attachCustomKeyEventHandler(e=>{const ctrl=e.ctrlKey&&!e.altKey&&!e.metaKey;
    if(ctrl&&e.keyCode==86)return false;                              // the browser pastes, as text
    if(ctrl&&e.keyCode==67&&x.hasSelection())return false;            // and copies what is chosen
@@ -69,6 +71,11 @@ return {view,
  works:key=>kept.has(key)&&kept.get(key)==null,
  /** With what code its terminal has fallen; undefined when it has not. */
  fell:key=>kept.get(key)??undefined,
+ /** Whether the window has already told which terminals there are. */
+ get knows(){return heard},
+ /** Begins the program of a chat with nobody looking: a terminal out of sight answers its first questions, then the keeper goes on alone. */
+ start(key,agent){if(views.has(key))return;const box=el('div','unseen');box.setAttribute('aria-hidden','true');box.inert=true;document.body.append(box);let v=null,late=0;
+  const leave=()=>{clearInterval(late);if(views.get(key)==v)v.close();box.remove()},from=Date.now();v=view(box,key,agent,'open',leave);late=setInterval(()=>{if(views.get(key)!=v||kept.has(key)&&Date.now()-from>UNSEEN||Date.now()-from>60000)leave()},500)},
  calm:key=>say('calm',key),
  heard:f=>told.add(f)};
 };

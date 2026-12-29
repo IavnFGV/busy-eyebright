@@ -2,6 +2,7 @@
 import json
 import sys
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,6 +13,33 @@ def later(hours):
 
 def say(what):
     print(what if isinstance(what, str) else json.dumps(what), flush=True)
+
+
+def talk(text):
+    """A new chat of Codex in its terminal: the log comes with the first message, the answer a little later. With an empty task it waits for one."""
+    key, home = f"{int(time.time() * 1000):012x}"[:8] + "-" + f"{int(time.time() * 1000):012x}"[8:] + "-7000-8000-" + uuid.uuid4().hex[:12], Path.home() / ".codex" / "sessions"
+    print("Codex (played)", flush=True)
+    text = text or input("> ").strip()
+    file = home / time.strftime("%Y/%m/%d") / f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S')}-{key}.jsonl"
+    file.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(kind, **what):
+        with open(file, "a", encoding="utf-8", newline="\n") as out:
+            out.write(json.dumps({"timestamp": later(0).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "type": kind, "payload": what}, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    def said(who, what):
+        write("event_msg", type="item_completed", thread_id=key, turn_id="t1", item={"type": who, "id": "i", "content": [{"type": "text", "text": what}]})
+    time.sleep(2)
+    write("session_meta", id=key, originator="codex-tui", source="cli", cwd=str(Path.cwd()))
+    write("event_msg", type="task_started", turn_id="t1")
+    write("turn_context", cwd=str(Path.cwd()), model="gpt-played")
+    said("UserMessage", text)
+    time.sleep(6)
+    said("AgentMessage", "Принято.")
+    print("Принято.", flush=True)
+    time.sleep(8)
+    write("event_msg", type="task_complete", turn_id="t1", last_agent_message="Принято.")
+    input("> ")
 
 
 def main():
@@ -29,6 +57,9 @@ def main():
         wait()
         times = {"5h": later(3), "weekly": later(70)}
         return say({"command": {"data": {"groups": [{"buckets": [{"id": "gemini", "window": w, "remaining_fraction": 0.7, "reset_time": at.isoformat()} for w, at in times.items()]}]}}})
+    if name == "codex" and (not args or args[0] == "--"):
+        wait()
+        return talk(" ".join(args[1:]))
     if "stream-json" not in args and args[:1] != ["app-server"]:
         wait()
         print("The stand has no such answer.", file=sys.stderr)
