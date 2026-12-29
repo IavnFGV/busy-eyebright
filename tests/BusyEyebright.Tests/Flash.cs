@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using BusyGarden.Wpf;
 using Xunit;
@@ -28,7 +30,7 @@ internal static class Flash
         }
         await Pictures.Settle();
         for (var i = 0; i < 120 && White() >= .02; i++) await Task.Delay(500); // A message of Windows may lie over everything, it goes away by itself.
-        Assert.True(White() < .02, $"Something else is on the screen, {White():P1} of it is white");
+        Assert.True(White() < .02, $"Something else is on the screen, {White():P1} of it is white. {Above(new WindowInteropHelper(back).Handle)}");
 
         board.Page.Stop(); // As at the first start: the browser is made anew.
         await Film("the board, the first time", () => { board.Show(); board.ShowState(); }, () => board.Page.Ready);
@@ -71,6 +73,23 @@ internal static class Flash
         Assert.True(frames.Max() < frames[^1] + .03, $"{what}: a white flash, {frames.Max():P1} of the screen");
     }
 
+    /// <summary>The visible windows that lie over the given one: whose they are is not seen from the share of white.</summary>
+    private static string Above(nint back)
+    {
+        var found = new List<string>();
+        for (var window = GetWindow(back, 3); window != 0; window = GetWindow(window, 3)) // GW_HWNDPREV
+        {
+            if (!IsWindowVisible(window)) continue;
+            var (name, title) = (new StringBuilder(200), new StringBuilder(200));
+            GetClassName(window, name, 200);
+            GetWindowText(window, title, 200);
+            GetWindowRect(window, out var at);
+            GetWindowThreadProcessId(window, out var process);
+            found.Add($"{name} \"{title}\" of process {process} at {at.Left},{at.Top}-{at.Right},{at.Bottom}");
+        }
+        return $"We are process {Environment.ProcessId}. Over it: {string.Join("; ", found)}";
+    }
+
     /// <summary>The share of nearly white points of the screen.</summary>
     private static double White()
     {
@@ -92,6 +111,15 @@ internal static class Flash
     [StructLayout(LayoutKind.Sequential)]
     private struct Header { public int Size, Width, Height; public short Planes, Bits; public int Compression, Image, X, Y, Used, Important; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Edges { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint which);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Edges at);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder text, int most);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, StringBuilder text, int most);
     [DllImport("user32.dll")] private static extern nint GetDC(nint window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint canvas);
     [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint canvas);
