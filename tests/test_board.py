@@ -1904,6 +1904,17 @@ class Case(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.decode())
         self.assertEqual(json.loads(done.stdout), [[2, 2, 1], [0, 0, 0]])
 
+    def test_the_planned_column_tells_what_the_filter_hides(self):
+        """Written tasks and things moved from the list are both counted, what is not planned is not (#142)."""
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        rule = next(x for x in source.splitlines() if x.startswith("const unplanned="))
+        tasks = [{"project": "a"}, {"project": "b"}]
+        left = [{"project": "a", "planned": 1}, {"project": "b", "planned": 1}, {"project": "b", "planned": 1}, {"project": "b"}]
+        script = f"{rule}const T={json.dumps(tasks)},X={json.dumps(left)};console.log(JSON.stringify([unplanned(T,X,x=>x.project=='a','a'),unplanned(T,X,()=>true,''),unplanned(T,X,()=>false,'')]))"
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout), [3, 0, 2])
+
     def test_a_working_chat_with_an_open_question_works_and_waits(self):
         """It stands with the questions, and the computer still must not fall asleep (#126)."""
         self.chat("busy", (9, "user", "делай"), (1, "agent", "Собираю."))
