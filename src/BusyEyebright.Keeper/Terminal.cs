@@ -93,16 +93,23 @@ internal sealed class Terminal : ITerminal
     }
 
     /// <summary>The program sees its console gone and leaves; a chat in the background goes on.</summary>
-    public void End() => ThreadPool.QueueUserWorkItem(_ =>
+    public void End()
+    {
+        asked = true;
+        ThreadPool.QueueUserWorkItem(_ => Leave());
+    }
+
+    private void Leave()
     {
         Shut();
         lock (door)
             if (!closed && WaitForSingleObject(process, (uint)Patience.TotalMilliseconds) != 0) TerminateProcess(process, 1);
-    });
+    }
 
     public void Dispose() => End();
 
     private bool closed; // The handle of the process.
+    private volatile bool asked; // To close: whatever code the program leaves with then, it has not fallen.
 
     private void Shut()
     {
@@ -156,7 +163,7 @@ internal sealed class Terminal : ITerminal
             closed = true;
         }
         lock (typing) typing.Dispose();
-        heard(Wire.Ended, Wire.Number(code));
+        heard(Wire.Ended, Wire.Number(asked ? 0 : code));
     }
 
     /// <summary>Arguments as one command line, by the rules of the C library that nearly all programs follow.</summary>

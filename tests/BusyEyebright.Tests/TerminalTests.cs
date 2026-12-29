@@ -71,8 +71,8 @@ public sealed class TerminalTests : IDisposable
         var ear = new Ear();
         var terminal = new Terminal("cmd.exe /q /k echo ready", null, Around, 80, 24, ear.Hear);
         await ear.Hears("ready");
-        terminal.Dispose();
-        Assert.NotEqual(0, await Soon(ear));
+        terminal.End();
+        Assert.Equal(0, await Soon(ear)); // Windows has another code for it, but it was closed as it was asked to.
         terminal.Type([65]); // Late words of a page do no harm.
         terminal.Size(50, 50);
     }

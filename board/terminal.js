@@ -16,8 +16,9 @@ HOST.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!='object'||!d
  if(d.term=='all'){heard=true;kept=new Map(d.all.map(x=>[x.key,x.code]));for(const f of told)f();return}
  const v=views.get(d.key);if(!v)return;if(d.term=='said')v.said(bytes(d.data));else if(d.term=='sized')v.sized(d.cols,d.rows);else if(d.term=='live')v.live();else if(d.term=='state')v.state(d)});
 
-// An arrow to the left at the very beginning of the empty line of Claude leads to the list of all its chats: the terminal of one chat would show another.
-function first(x){const b=x.buffer.active,line=n=>b.getLine(b.baseY+n)?.translateToString(true)||'';return b.cursorX<=2&&line(b.cursorY).startsWith('❯')&&line(b.cursorY-1).startsWith('──')}
+// An arrow to the left at the very beginning of the empty line of Claude and of Codex leads to the list of all its chats: the terminal of one chat would show another.
+const PROMPT={claude:'❯',codex:'›'};
+function first(x,agent){if(!PROMPT[agent])return false;const b=x.buffer.active,line=n=>b.getLine(b.baseY+n)?.translateToString(true)||'';return b.cursorX<=2&&line(b.cursorY).startsWith(PROMPT[agent])&&line(b.cursorY-1).startsWith('──')}
 
 /** agent: whose chat it is; how: open starts what is not there, join does not; over: called when there is nothing to look at any more, with why when it was refused;
  * entered: called when the person has pressed Enter there. */
@@ -40,19 +41,21 @@ function view(box,key,agent,how,over,entered){
    if(ctrl&&e.keyCode==86)return false;                              // the browser pastes, as text
    if(ctrl&&e.keyCode==67&&x.hasSelection())return false;            // and copies what is chosen
    if(e.key=='Enter'&&e.shiftKey&&!ctrl){if(e.type=='keydown'&&state=='works')say('type',key,{text:'\n'});e.preventDefault();return false}        // a new line, not the end of the message
-   if(e.key=='ArrowLeft'&&agent=='claude'&&!e.shiftKey&&!ctrl&&!e.altKey&&first(x)){e.preventDefault();return false}
+   if(e.key=='ArrowLeft'&&!e.shiftKey&&!ctrl&&!e.altKey&&first(x,agent)){e.preventDefault();return false}
    return true});
   // A picture is taken by Claude itself from the clipboard, by a key of its own.
   screen.addEventListener('paste',e=>{const d=e.clipboardData;if(agent!='claude'||!d||d.getData('text/plain')||![...d.items].some(i=>i.type.startsWith('image/')))return;e.preventDefault();e.stopPropagation();if(state=='works')say('type',key,{text:'\x1bv'})},true);
   eye.observe(screen)}
+ // A program in a Linux is silent for seconds: till its first word the page says that the terminal opens.
+ function written(){const b=x?.buffer.active;if(b)for(let i=0;i<b.length;i++)if(b.getLine(i).translateToString(true).trim())return true;return false}
  function tell(){if(drawn&&!gone)say('ack',key,{bytes:drawn});drawn=0}
  const api={key,get state(){return state},
   // The program waits when the page is far behind, so it hears how much is drawn, but not of every letter.
-  said(data){x?.write(data,()=>{drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
+  said(data){x?.write(data,()=>{if(!wait.hidden&&state=='works')wait.hidden=written();drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
   // What was said before this window came is drawn in the sizes it was said for. The questions of the past have been answered long ago: a new answer would be typed into the program.
   sized(cols,rows){x?.write('',()=>{if(!live&&!gone)x.resize(cols,rows)})},
   live(){x?.write('',()=>{if(gone)return;live=true;size='';settle()})},
-  state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=true;if(state=='works'){if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
+  state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=state!='works'||written();if(state=='works'){if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
    else if(state=='refused')over(d.why);
    else if(state=='ended'){if(!d.code)return over();words.textContent=tr('term_ended',{code:d.code})+' '+tr('term_ended_more');stop.hidden=false;x.options.cursorBlink=false}},
   focus(){api.wants=state=='opens';x?.focus()},

@@ -120,6 +120,9 @@ public sealed class DiaryTests : IDisposable
         Assert.All(new[] { "USERPROFILE", "HOME", "LOCALAPPDATA" }, name => Assert.StartsWith(AppFolder.Path, start.Environment[name]));
         Assert.Equal([Path.Combine(AppFolder.Path, "programs"), Environment.SystemDirectory], start.Environment["PATH"]!.Split(';'));
         Assert.Contains("--stand", start.ArgumentList);
+        // Only when it is told so, the real home and programs.
+        var real = new Stand { Real = true }.Dress(new ProcessStartInfo("board.exe"));
+        Assert.Equal((Environment.GetEnvironmentVariable("PATH"), 0), (real.Environment["PATH"], real.ArgumentList.Count));
         Assert.Equal(Stand.NameOf(AppFolder.Path), Stand.NameOf(AppFolder.Path.ToUpperInvariant() + "\\"));
         Assert.NotEqual(Stand.NameOf(AppFolder.Path), Stand.NameOf(AppFolder.Path + "1"));
     }
