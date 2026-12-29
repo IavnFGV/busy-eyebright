@@ -97,7 +97,7 @@ Agents write down what they have not finished and what only you can check. All o
 ### A new task
 The "New task" button above the board starts a Claude Code, Codex or Antigravity chat: choose a project and who works, write what should be done and press "Start".
 
-While an agent is starting, a flower charges in its new card: a flame from the header of the window has lit it. When the agent speaks, the flower opens its eye and goes; when the chat has not started, it withers or falls to ash. The start does not wait for this, and animation can be switched off in the settings.
+While an agent is starting, a flower charges in its new card: a flame from the header of the window has lit it. When the agent speaks, the flower opens its eye and turns to golden dust that wakes the card: five different ways take turns, and at the end the card flashes in the color of your palette. When the chat has not started, it withers or falls to ash. The start does not wait for this, and animation can be switched off in the settings.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">

@@ -2759,11 +2759,13 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         colors, css = {p["id"]: p for p in json.loads((garden / "colors.json").read_text(encoding="utf-8"))["pairs"]}, (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         for name in set(re.findall(r"data-pair=(\w+)\]", css)):
             self.assertIn(f":root[data-pair={name}]{{--other:{colors[name]['light']['others']}}}:root[data-pair={name}][data-theme=dark]{{--other:{colors[name]['dark']['others']}}}", css)
+            self.assertIn(f":root[data-pair={name}]{{--lit:{colors[name]['icon']['first']}}}", css)
+        self.assertIn(f":root{{--lit:{colors['berry']['icon']['first']}}}", css)
 
     @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
     def test_the_flower_of_a_new_chat(self):
         script = (ROOT / "board" / "birth.js").read_text(encoding="utf-8") + """
-        const {look,draw,LAND}=BIRTH,r=[],near=(a,b)=>Math.abs(a-b)<1e-6,say=(n,x)=>x||r.push(n);
+        const {look,draw,LAND,WAYS,NAMES,next}=BIRTH,r=[],near=(a,b)=>Math.abs(a-b)<1e-6,say=(n,x)=>x||r.push(n);
         say('asleep before the flame',look(1,null).pose.charge==0&&look(1,null).grey==1);
         say('shut while it charges',look(LAND+30,null).pose.open==0);
         say('charges',look(LAND+4,null).pose.charge>look(LAND+1,null).pose.charge);say('never full',look(1e6,null).pose.charge<=.9);
@@ -2772,6 +2774,11 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         say('withers',look(62,60,'withers').pose.dry==1&&look(62,60,'withers').pose.open==0);say('ash',look(61.5,60,'ash').ash>0);
         for(const ends of ['opens','withers','ash']){say(ends+' goes away',look(70,60,ends).there==0);for(let t=0;t<70;t+=.05){const s=draw(look(t,60,ends));if(/NaN|undefined|Infinity/.test(s)||!s.startsWith('<svg'))say(ends+' at '+t,false)}}
         say('without motion',look(5,null,null,true).pose.open==0&&look(5,5,'ash',true).there==0);
+        const lines=[{x:12,y:40,w:200,h:18},{x:12,y:58,w:90,h:18}],p={w:240,h:110,x:120,y:170,plate:{x:150,y:10,w:80,h:24},lines,wide:200};
+        for(const n of NAMES){const w=WAYS[n];say(n+' stays while it flies',look(60+1+w.end-.2,60,'opens',false,n).there==1&&look(60+1+w.end+.1,60,'opens',false,n).there==0);say(n+' flashes before its end',w.flash<w.end-.8);
+         for(let q=0;q<1;q+=.09)for(let e=0;e<=w.end;e+=.05){const [x,y,o,size]=w.move(e,{x:120+60*q,y:170,a:q*6,r:50,q,z:1-q-.01},p);if(![x,y,o,size].every(Number.isFinite)||x<-60||x>300||y<-60||y>310)say(n+' loses a grain at '+e,false)}
+         const last=w.move(w.end,{x:150,y:170,a:1,r:50,q:.9,z:.5},p);say(n+' leaves no dust',last[2]<.01)}
+        let was='';const met=new Set();for(let i=0;i<10;i++){const n=next();say('the same way twice',n!=was);was=n;met.add(n)}say('all ways come',met.size==5);
         console.log(JSON.stringify(r))"""
         done = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual((done.stdout.strip(), done.stderr), ("[]", ""))

@@ -59,7 +59,9 @@ code{font:13px/18px Consolas,ui-monospace,monospace}
 :root[data-pair=sea]{--other:#46821E}:root[data-pair=sea][data-theme=dark]{--other:#B2DC6E}
 :root[data-pair=old]{--other:#AD1F69}:root[data-pair=old][data-theme=dark]{--other:#FF9CCB}
 :root[data-pair=iris]{--other:#2B46C4}:root[data-pair=iris][data-theme=dark]{--other:#7F9BFF}
-.unseen{display:flex;flex-direction:column;position:fixed;left:-3000px;top:0;width:1000px;height:600px;visibility:hidden}.birth{display:grid;justify-items:center;height:140px;overflow:hidden;pointer-events:none}.birth svg{display:block}
+/* The bright color of the pair: the flash at the end of a birth. */
+:root{--lit:#FF4F93}:root[data-pair=ink]{--lit:#6F8CFF}:root[data-pair=sea]{--lit:#12E6C8}:root[data-pair=old]{--lit:#FF6A1A}:root[data-pair=iris]{--lit:#7F8FFF}
+.unseen{display:flex;flex-direction:column;position:fixed;left:-3000px;top:0;width:1000px;height:600px;visibility:hidden}.birth{display:grid;justify-items:center;height:140px;overflow:hidden;overflow:clip;overflow-clip-margin:16px;pointer-events:none}.birth svg{display:block;overflow:visible}.card.alive{position:relative;z-index:1}.air{position:absolute;left:-60px;top:-60px;pointer-events:none}.board.free{overflow:visible}:root:has(.board.free){overflow-x:clip}
 .flame{position:fixed;left:0;top:0;z-index:9;width:20px;height:20px;margin:-10px;border-radius:50%;background:#F07A1A;box-shadow:0 0 12px 4px color-mix(in srgb,#F07A1A 45%,transparent);pointer-events:none}.flame.head{background:var(--gold);box-shadow:0 0 18px 8px color-mix(in srgb,var(--gold) 55%,transparent)}.flame[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .filters select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 10px}
