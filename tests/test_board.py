@@ -324,7 +324,7 @@ class Case(unittest.TestCase):
         """The card is there at once, and the chat found by its log takes its place under the same key."""
         _, given = self.project()
         node, script, agy = self.installed()
-        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+        self.board.run, self.board.awake = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b""), lambda: None
 
         def cards():
             self.board.refresh()
@@ -366,7 +366,7 @@ class Case(unittest.TestCase):
     def test_a_chat_that_does_not_open(self):
         _, given = self.project()
         self.installed()
-        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+        self.board.run, self.board.awake = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b""), lambda: None
 
         def stage(key):
             self.board.refresh()
