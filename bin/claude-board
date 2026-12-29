@@ -1122,7 +1122,7 @@ class Board:
         """What the person asks of the night mode: to begin, to end it, or only to leave the computer on."""
         what = given["what"]
         if what == "start":
-            if not self.night.start(self.data.get("cards", []), given.get("restart") is True, given.get("off") is True):
+            if not self.night.start(self.data.get("cards", []), given.get("restart") is True, given.get("off") is True, given.get("force") is True):
                 raise texts.Refusal("board.night_nobody")
         elif what == "stay":
             self.night.stay()
@@ -2822,7 +2822,7 @@ def main():
     if a.stand:
         board.prices.due = lambda: []
     elif WIN:
-        board.night.power = lambda: night.power_off(subprocess.run)
+        board.night.power = lambda force: night.power_off(subprocess.run, force)
     try:
         server = Server(("127.0.0.1", a.port), None)
         port = server.server_address[1]

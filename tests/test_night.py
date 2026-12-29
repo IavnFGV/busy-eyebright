@@ -14,7 +14,7 @@ class NightCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.file, self.acts, self.offs, self.calm, self.renew = Path(temp.name) / "night.json", [], [], True, None
+        self.file, self.acts, self.offs, self.forced, self.calm, self.renew = Path(temp.name) / "night.json", [], [], [], True, None
         self.at = 1_800_000_000
         clock = unittest.mock.patch("night.time.time", lambda: self.at)
         clock.start()
@@ -23,7 +23,7 @@ class NightCase(unittest.TestCase):
 
     def make(self, power=True):
         made = night.Night(self.file, lambda key, hung: self.acts.append((key, hung)), lambda key: "Сделано всё, что просили. " * 6 if key != "short" else "Готово.", lambda key: self.calm,
-                           lambda card: self.renew, (lambda: self.offs.append(self.at)) if power else None)
+                           lambda card: self.renew, (lambda force: (self.offs.append(self.at), self.forced.append(force))) if power else None)
         made.begin = lambda job: job()
         return made
 
@@ -82,6 +82,35 @@ class NightCase(unittest.TestCase):
         self.night.start([self.card()], False, False)               # nobody asked to turn it off: a question can still be answered
         self.go(waits["asks"], seconds=2 * 3600)
         self.assertEqual((len(self.offs), self.night.on), (1, True))
+
+    def test_by_force_no_doubt_lasts_longer_than_an_hour(self):
+        for name, card, calm in (("doubt", self.card(watch={"level": "doubt"}), True), ("gone", None, True), ("a command after the last word", self.card(col="ok"), False), ("a command after a question", self.card(col="ask"), False)):
+            self.offs.clear()
+            self.night, self.calm = self.make(), calm
+            self.night.start([self.card()], True, True, True)
+            self.go(*([card] if card else []), seconds=night.DOUBT - 60)
+            self.assertEqual((self.offs, self.night.busy), ([], True), name)
+            self.go(*([card] if card else []), seconds=night.CALM + night.COUNT + 180)
+            self.assertEqual((len(self.offs), self.forced[-1], self.night.now["why"]), (1, True, "off"), name)
+
+    def test_by_force_a_working_chat_is_waited_for_till_the_end_of_the_night(self):
+        self.night.start([self.card()], True, True, True)
+        self.go(self.card(), seconds=night.LONGEST - 60)
+        self.assertEqual((self.offs, self.night.told(self.at)["left"]), ([], None))
+        self.go(self.card(), seconds=night.CALM + night.COUNT + 180)
+        self.assertEqual((len(self.offs), self.forced), (1, [True]))
+
+    def test_force_belongs_to_turning_off_and_can_be_stopped(self):
+        self.night.start([self.card()], True, False, True)
+        self.assertFalse(self.night.now["force"])
+        self.night.start([self.card()], True, True, True)
+        self.go(self.card(col="ok"), seconds=night.CALM + 60)
+        self.night.stay()
+        self.go(self.card(col="ok"), seconds=3600)
+        self.assertEqual(self.offs, [])
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ok"), seconds=night.CALM + night.COUNT + 90)
+        self.assertEqual(self.forced, [False])
 
     def test_what_is_left_comes_first_in_the_morning(self):
         self.night.start([self.card(), self.card("b")], False, True)
@@ -195,7 +224,8 @@ class NightCase(unittest.TestCase):
     def test_the_command_does_not_force(self):
         ran = []
         night.power_off(lambda args, **_: ran.append(args))
-        self.assertEqual(ran, [["shutdown.exe", "/s", "/t", "0"]])      # any /t above zero means /f too
+        night.power_off(lambda args, **_: ran.append(args), True)
+        self.assertEqual(ran, [["shutdown.exe", "/s", "/t", "0"], ["shutdown.exe", "/s", "/f", "/t", "0"]])      # any /t above zero means /f too
 
     def test_when_a_limit_renews(self):
         limits = [{"service": "claude", "email": "anna@example.com", "windows": [[300, 100, 50], [10080, 60, 900]]}, {"service": "codex", "windows": [[300, 99, 70], [10080, 98, 300]]}]
