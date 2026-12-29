@@ -50,6 +50,9 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
     private readonly Dictionary<string, int> fallen = []; // Those that were only a look: a keeper remembers its own.
     private readonly HashSet<PageView> pages = [];
     private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromSeconds(5) };
+    /// <summary>On a stand the programs in terminals must see its home too, not the real one.</summary>
+    internal Action<IDictionary<string, string?>>? Dress { get; init; }
+
     private string known = "";
     private bool asking, over;
 
@@ -140,7 +143,7 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
             {
                 if (ask.Do == "join") throw new InvalidDataException(Speech.Text("terminal.gone"));
                 var way = await Way(key);
-                var environment = Clean(way["environment"]!.AsObject());
+                var environment = Clean(way["environment"]!.AsObject(), Dress);
                 var (line, folder) = (Keeping.Terminal.Line(way["start"]!.AsArray().Select(word => (string)word!)), (string?)way["folder"]);
                 terminal = (bool)way["attach"]!
                     ? await Task.Run(() => new Terminal(line, folder, environment, ask.Cols, ask.Rows, Heard))
@@ -184,15 +187,16 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
     /// <summary>A chat must not think that it was started from inside another chat, or that it runs in the terminal from which this program was started.</summary>
     private static readonly string[] Foreign = ["CLAUDE", "TERM_PROGRAM", "VSCODE_", "ELECTRON_", "WT_"];
 
-    internal static Dictionary<string, string> Clean(JsonObject added)
+    internal static Dictionary<string, string> Clean(JsonObject added, Action<IDictionary<string, string?>>? dress = null)
     {
-        var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var all = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (DictionaryEntry pair in Environment.GetEnvironmentVariables())
             if ((string)pair.Key is var name && !Foreign.Any(start => name.StartsWith(start, StringComparison.OrdinalIgnoreCase))
                 && (!name.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) || name.Equals("CODEX_HOME", StringComparison.OrdinalIgnoreCase))) all[name] = (string?)pair.Value ?? "";
         all["COLORTERM"] = "truecolor";
+        dress?.Invoke(all);
         foreach (var (name, value) in added) all[name] = (string?)value ?? "";
-        return all;
+        return all.ToDictionary(one => one.Key, one => one.Value ?? "", StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The pages hear which chats have a terminal that is kept and which of them have fallen.</summary>

@@ -97,7 +97,7 @@ Agents write down what they have not finished and what only you can check. All o
 ### A new task
 The "New task" button above the board starts a Claude Code, Codex or Antigravity chat: choose a project and who works, write what should be done and press "Start".
 
-While a Claude agent is starting, a flower charges in its new card: a flame from the header of the window has lit it. When the agent speaks, the flower opens its eye and goes; when the chat has not started, it withers or falls to ash. The start does not wait for this, and animation can be switched off in the settings.
+While an agent is starting, a flower charges in its new card: a flame from the header of the window has lit it. When the agent speaks, the flower opens its eye and goes; when the chat has not started, it withers or falls to ash. The start does not wait for this, and animation can be switched off in the settings.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark-en.png">
@@ -115,7 +115,7 @@ While a Claude agent is starting, a flower charges in its new card: a flame from
 - The list has the projects whose chats are on the board and the folders inside `projects` that you have agreed to trust in Claude. A new folder is added on the [Projects](#projects) tab.
 - **A project has moved or lies in several folders:** in the same window "Change the path" tells the new place, and "Add a folder" one more working folder, outside `projects` too. The chats and the spending of the old folder stay in the project. Eyebright moves and deletes nothing on the disk. A new chat begins in the folder you added or chose last: it is written next to the button that starts it.
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
-- New Codex and Antigravity chats begin in a terminal window of their own for now. If you close it, the chat stops, but the conversation is kept and can be continued from its card, now in the terminal of Eyebright. In a new folder the program first asks whether to trust it.
+- **Codex and Antigravity chats** begin inside Eyebright too: the card is there at once, a click on it opens the terminal, and the window of Eyebright may be closed. In a new folder the program first asks in the terminal whether to trust it. Until the chat has begun, a minute of silence is a reason to look there, and the card says so. If the terminal closes before that, the task is not lost: "Open" starts it again. From a page in a browser these chats open in a terminal window of their own.
 
 ### Projects
 The Projects tab shows where every project lies, who has already worked in it and who can start.

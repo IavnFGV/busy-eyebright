@@ -1,5 +1,5 @@
 """New chats from the board. Claude Code: `claude --bg` keeps them in a service of its own, so no window has to stay open.
-Codex and Antigravity begin in a window of their own and live as long as it does.
+Codex and Antigravity begin in a terminal, inside the program or in a window of their own, and live as long as it does.
 
 The approach and the traps come from Mizar and CodeShellManager, see issue #25. Python 3.8+, no packages.
 """
@@ -13,7 +13,7 @@ import texts
 
 LONGEST = 200_000       # letters of a task
 LINE = 30_000           # of a task that goes to a program as its argument: Windows takes 32767 for the whole line
-OTHERS = {"codex": "codex", "antigravity": "agy"}       # the agents that begin in a window, and their programs
+OTHERS = {"codex": "codex", "antigravity": "agy"}       # the agents that begin in a terminal, and their programs
 TASK, PICTURES = "EYEBRIGHT_TASK", "EYEBRIGHT_PICTURES"
 RUN, WITH = "EYEBRIGHT_RUN", "EYEBRIGHT_WITH"           # a program for a window and its arguments
 # The window goes with the program; after an error it stays, so that the error can be read. The command line comes in variables: nothing of it is
@@ -76,11 +76,17 @@ def direct(name, find):
     return [node, str(script)] if name == "codex" and node and script.is_file() else None
 
 
+def fits(start):
+    """The command line, when Windows takes it: quotes make a task longer."""
+    line = subprocess.list2cmdline(start[1:])
+    if len(line.encode("utf-16-le")) // 2 + len(start[0]) > LINE + 2000:
+        raise texts.Refusal("board.too_long")
+    return line
+
+
 def kept(start, env):
     """How to run a program in a window of Windows that closes by itself, unless something went wrong."""
-    line = subprocess.list2cmdline(start[1:])
-    if len(line.encode("utf-16-le")) // 2 + len(start[0]) > LINE + 2000:        # quotes make a task longer
-        raise texts.Refusal("board.too_long")
+    line = fits(start)
     return ["powershell.exe", "-NoLogo", "-NoProfile", "-Command", KEEPER], {**env, RUN: start[0], WITH: line}
 
 

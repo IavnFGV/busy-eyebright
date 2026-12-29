@@ -65,7 +65,7 @@ class Night:
     def start(self, cards, restart, off):
         """False when nobody works."""
         with self.lock:
-            busy = [c for c in cards if c.get("works") and c.get("session")]
+            busy = [c for c in cards if c.get("works") and c.get("session") and not c.get("opens")]
             if not busy:
                 return False
             at = time.time()

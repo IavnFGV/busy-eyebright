@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Очанка вдыхает жизнь в чат: макет</title>
+<!-- Макет, не часть программы: чем кончается BA-4 из docs/motion.md. Цветок настоящий, из board/birth.js. Чаты выдуманные. -->
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf);font-weight:100 900}
+:root{color-scheme:light;--surface:#FBFAF8;--col:#EFEEEC;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#AD1457;--other:#6E32AA;--on:#fff;--gold:#F2B200;--dry:#8A6A45;--dust:#E39A00;--claude:#C6613F;--tint:#FBEDE7}
+:root[data-theme=dark]{color-scheme:dark;--surface:#1D1C1B;--col:#262423;--raised:#2F2D2B;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#FF8FB8;--other:#C8AAFF;--on:#33071A;--gold:#FFD24A;--dry:#A98A63;--dust:#FFD24A;--claude:#F0A58B;--tint:#4A322A}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--surface);color:var(--ink);font:16px/24px Onest,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:32px;line-height:1.1;margin:0 0 8px}h2{font-size:18px;line-height:26px;margin:0}p{margin:0}.lead{max-width:70ch}
+.note{font-size:14px;line-height:20px;color:var(--muted)}
+button,select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:44px;padding:8px 16px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.main{background:var(--accent);color:var(--on);border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;margin:20px 0 28px}.tools label{display:flex;gap:8px;align-items:center}
+.all{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:36px 24px}
+section{display:grid;gap:8px;align-content:start}section>.note{min-height:60px}
+.stage{position:relative;background:var(--col);border-radius:14px;padding:44px 40px;height:330px}
+.card{position:relative;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:grid;gap:4px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}.plate{background:var(--tint);color:var(--claude);border-radius:7px;padding:2px 9px;font-weight:600;font-size:14px}
+.art{display:grid;justify-items:center;height:140px;overflow:hidden}.art svg{display:block}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+</style></head><body><main>
+<h1>Очанка вдыхает жизнь в чат</h1>
+<p class="lead">Агент сказал первое слово, глаз открылся, и цветок становится пылью. Дальше шесть способов, как пыль оживляет карточку. В программе они идут по очереди, два одинаковых подряд не выпадают.</p>
+<div class="tools"><button class="main" id="every">Показать все</button><button id="turn">По очереди</button>
+<label for="speed">Скорость</label><select id="speed"><option value="1">обычная</option><option value=".4">медленно</option></select>
+<button id="theme">Тёмная тема</button></div>
+<div class="all" id="all"></div>
+</main><script src="../board/birth.js"></script><script>{
+const $=id=>document.getElementById(id),mix=(a,b,t)=>a+(b-a)*t,sat=t=>Math.min(1,Math.max(0,t)),smooth=t=>(t=sat(t),t*t*(3-2*t)),out=t=>1-(1-sat(t))**3,TAU=Math.PI*2,bump=(t,a,b)=>t<=a||t>=b?0:Math.sin((t-a)/(b-a)*Math.PI);
+const OPEN=.9,HOLD=.35,DUST=OPEN+.6+HOLD,ART=140;           // секунды: заряженный цветок, глаз открылся, пауза
+const rgb=name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/* Каждый способ: move(e, крупинка, место) -> [x, y, яркость, размер]; card(e) -> [масштаб, сияние]; more – то, что рисуется кроме пыли. e – секунды от начала пыли. */
+const KINDS=[
+{name:'Вдох',about:'Пыль закручивается вихрем и уходит внутрь карточки. Карточка вдыхает, светится и выдыхает.',end:2.6,
+ move(e,g,p){const u=sat((e-.45*g.q)/1.05),k=out(u),a=g.a+u*u*6,r=g.r*(1+.35*Math.sin(u*Math.PI))*(1-smooth(u));return[mix(p.fx,p.w/2,k)+Math.cos(a)*r*1.25,mix(p.fy,p.h/2,k)+Math.sin(a)*r,1-sat((u-.88)/.12),1.5]},
+ card:e=>[1-.03*bump(e,.5,1.3)+.045*bump(e,1.3,2.3),bump(e,1,2.5)]},
+{name:'Роспись',about:'Пыль ложится на строку задачи слева направо, и слова загораются под ней, будто их пишут светом.',end:2.5,
+ move(e,g,p){const from=.75*g.q,u=sat((e-from)/.75),k=smooth(u),x=p.t.x+g.q*p.t.w,y=p.t.y+p.t.h*(.25+.5*g.z);return[mix(g.x,x,k)-50*Math.sin(k*Math.PI)*(1-g.q),mix(g.y,y,k)-26*Math.sin(k*Math.PI),1-sat((u-.92)/.08),mix(1.6,1,k)]},
+ card:()=>[1,0],more(c,e,p){const at=sat((e-.55)/.95),x=p.t.x+at*p.t.w,o=1-smooth((e-1.6)/.8);if(e<.55||o<=0)return;
+  c.save();c.beginPath();c.rect(p.t.x-2,p.t.y,x-p.t.x+2,p.t.h);c.clip();c.globalAlpha=o;c.font=p.font;c.textBaseline='alphabetic';c.fillStyle=p.dust;c.shadowColor=p.gold;c.shadowBlur=14;for(let i=0;i<2;i++)c.fillText(p.words,p.t.x,p.t.base);c.restore();if(at<1)glow(c,x,p.t.y+p.t.h/2,16,p.gold,.9)}},
+{name:'Сердце',about:'Два ручейка пыли обегают карточку по краю, сходятся наверху, и карточка вздрагивает двумя ударами сердца.',end:2.7,
+ move(e,g,p){const u=sat((e-.35*g.q)/.45),v=sat((e-.45-.35*g.q)/.8),side=g.x<p.fx?-1:1,[bx,by]=edge(p,side*smooth(v)/2);return v>0?[bx+(g.z-.5)*5,by+(g.q-.5)*5,1-sat((v-.94)/.06),1.4]:[mix(g.x,p.w/2,smooth(u)),mix(g.y,p.h,smooth(u)),1,1.5]},
+ card:e=>[1+.035*bump(e,1.55,1.8)+.025*bump(e,1.85,2.1),.7*bump(e,1.5,2.5)],
+ more(c,e,p){const v=smooth((e-.55)/.95),o=1-smooth((e-1.9)/.7);if(e<.55||o<=0)return;c.save();c.globalAlpha=o;c.strokeStyle=p.gold;c.lineWidth=2.5;c.lineCap='round';c.shadowColor=p.gold;c.shadowBlur=12;for(const s of[-1,1]){c.beginPath();for(let i=0;i<=60;i++){const[x,y]=edge(p,s*v/2*i/60);i?c.lineTo(x,y):c.moveTo(x,y)}c.stroke()}c.restore()}},
+{name:'Душа',about:'Вся пыль сжимается в одну искру. Искра перелетает в плашку агента, и та вспыхивает: он здесь.',end:2.3,
+ move(e,g,p){const u=sat((e-.25*g.q)/.5),k=u*u,a=g.a+k*2.5,r=g.r*(1-k);return[p.fx+Math.cos(a)*r,p.fy+Math.sin(a)*r,1-sat((u-.9)/.1),1.5]},
+ card:()=>[1,0],plate:e=>1+.22*bump(e,1.22,1.6),
+ more(c,e,p){const x1=p.b.x+p.b.w/2,y1=p.b.y+p.b.h/2,at=k=>[mix(p.fx,x1,k)+50*Math.sin(k*Math.PI),mix(p.fy,y1,k)-10*Math.sin(k*Math.PI)],u=smooth((e-.8)/.45);
+  if(e>.3&&e<1.27)for(let i=7;i>=0;i--){const[x,y]=at(Math.max(0,u-i*.035));glow(c,x,y,mix(4,20,smooth((e-.3)/.5))*(1-i*.1),p.gold,1-i*.12)}
+  const r=(e-1.23)/.8;if(r>0&&r<1){c.save();c.strokeStyle=p.gold;for(const k of[0,.18]){const q=sat((r-k)/(1-k)),g=30*out(q);if(q<=0)continue;c.globalAlpha=1-q;c.lineWidth=3*(1-q)+.5;c.beginPath();c.roundRect(p.b.x-g*.6,p.b.y-g*.6,p.b.w+g*1.2,p.b.h+g*1.2,8+g*.6);c.stroke()}c.restore()}}},
+{name:'Одуванчик',about:'Цветок сдувает ветром, пушинки плывут и садятся на край карточки. Там на миг распускаются маленькие очанки.',end:3.3,
+ move(e,g,p){const u=sat((e-.6*(1-sat((g.x-p.fx+70)/140))-.2*g.q)/1.25),k=smooth(u),x=p.w*(.04+.92*g.z);return[mix(g.x,x,k)+70*Math.sin(u*Math.PI)*(g.q-.2),mix(g.y,p.h,u*u)-46*Math.sin(u*Math.PI)*(.4+g.q)+4*Math.sin(u*14+g.q*20)*(1-u),1-sat((u-.95)/.05),mix(1.5,1.9,u)]},
+ card:()=>[1,0],more(c,e,p){for(let i=0;i<7;i++){const x=p.w*(.09+.137*i),t=e-1.35-.09*((i*5)%7),k=out(t/.4),o=1-smooth((t-1)/.45),r=(i%3?8:11)*k;if(t<=0||o<=0)continue;c.save();c.globalAlpha=o;c.translate(x,p.h-r*.9);c.rotate((i%2?1:-1)*.25*(1-k));for(let j=0;j<5;j++){c.rotate(TAU/5);c.fillStyle=j%2?p.other:p.accent;c.beginPath();c.ellipse(0,-r*.62,r*.36,r*.5,0,0,TAU);c.fill()}c.fillStyle=p.gold;c.beginPath();c.arc(0,0,r*.34,0,TAU);c.fill();c.restore()}}},
+{name:'Рассвет',about:'Пыль осыпается на дно карточки, и оттуда поднимается тёплый свет, пока не наполнит её всю.',end:2.7,
+ move(e,g,p){const u=sat((e-.5*g.q)/.7),x=p.w*(.03+.94*g.z);return[mix(g.x,x,smooth(u)),mix(g.y,p.h-3-5*g.q,u*u),1-sat((e-1.1-.4*g.q)/.3),1.6]},
+ card:e=>[1,.6*bump(e,1.2,2.7)],more(c,e,p){const k=smooth((e-.55)/1.1),o=1-smooth((e-1.75)/.9);if(k<=0||o<=0)return;const top=p.h*(1-k*1.15),g=c.createLinearGradient(0,top-30,0,p.h);g.addColorStop(0,p.gold+'00');g.addColorStop(Math.min(.9,30/(p.h-top+30)),p.gold+'66');g.addColorStop(1,p.gold+'33');c.save();c.globalAlpha=o;c.beginPath();c.roundRect(0,0,p.w,p.h,9);c.clip();c.fillStyle=g;c.fillRect(0,top-30,p.w,p.h-top+30);c.restore()}},
+];
+// Точка на крае карточки: 0 – середина низа, ±1/2 – середина верха.
+function edge(p,s){const half=p.w+p.h,d=Math.abs(s)*2*half,k=Math.sign(s)||1,a=p.w/2;return d<a?[a+k*d,p.h]:d<a+p.h?[a+k*a,p.h-(d-a)]:[a+k*(a-(d-a-p.h)),0]}
+function glow(c,x,y,r,color,o){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'#fff');g.addColorStop(.25,color);g.addColorStop(1,color+'00');c.save();c.globalAlpha=o;c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();c.restore()}
+
+const CHATS=[['Огород','Напоминать о поливе'],['Погода','Показать ветер на карте'],['Рецепты','Искать по составу'],['Кино','Собрать список на вечер'],['Поход','Посчитать вес рюкзака'],['Ноты','Разложить по голосам']];
+let clock=0,last=0,busy=false,speed=1;
+class Scene{
+ constructor(kind,i){this.kind=kind;const s=document.createElement('section'),[project,words]=CHATS[i%CHATS.length];
+  s.innerHTML='<h2></h2><p class="note"></p><div class="stage"><div class="card"><div class="top"><b></b><span class="plate">Claude</span></div><span class="words"></span><span class="note">Читает задачу</span><div class="art"></div></div><canvas></canvas></div><button>Ещё раз</button>';
+  this.q=c=>s.querySelector(c);this.name(kind,i);this.q('.top b').textContent=project;this.q('.words').textContent=words;this.q('button').onclick=()=>this.play();this.el=s;$('all').append(s);this.rest()}
+ name(kind,i){this.kind=kind;this.q('h2').textContent=(i+1)+'. '+kind.name;this.q('p').textContent=kind.about}
+ rest(){this.q('.card').style.transform=this.q('.card').style.boxShadow=this.q('.plate').style.transform=this.q('.art').style.marginTop='';this.q('.art').style.height=ART+'px';this.q('.art').style.opacity=1;this.q('.art').innerHTML=BIRTH.draw({pose:{open:0,charge:.85,glow:.8}})}
+ // Крупинки – точки с линий настоящего цветка.
+ grind(box){const svg=this.q('.art svg'),list=[];let n=0;for(const line of svg.querySelectorAll('g>path')){if(line.closest('defs')||line.getAttribute('stroke')=='var(--gold)'||line.closest('[stroke="var(--gold)"]'))continue;const m=line.getScreenCTM(),long=line.getTotalLength();for(let d=0;d<long;d+=4.2){const at=line.getPointAtLength(d).matrixTransform(m),r=k=>{const v=Math.sin(++n*k)*43758.5;return v-Math.floor(v)};list.push({x:at.x-box.left,y:at.y-box.top,q:r(12.99),z:r(78.23),gold:r(3.7)})}}return list}
+ measure(){const card=this.q('.card').getBoundingClientRect(),at=e=>{const r=e.getBoundingClientRect();return{x:r.left-card.left,y:r.top-card.top,w:r.width,h:r.height}},range=document.createRange();range.selectNodeContents(this.q('.words'));const t=at(range),f=at(this.q('.art svg')),style=getComputedStyle(this.q('.words'));
+  this.grains=this.grind(card);const fx=f.x+f.w/2,fy=f.y+f.h*(93-14)/184;for(const g of this.grains){g.a=Math.atan2(g.y-fy,g.x-fx);g.r=Math.hypot(g.y-fy,g.x-fx)}
+  const c=document.createElement('canvas').getContext('2d');c.font=style.font;const m=c.measureText('Ag');
+  this.p={w:card.width,h:card.height-ART-4,fx,fy,b:at(this.q('.plate')),t:{...t,base:t.y+t.h/2+(m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2},font:style.font,words:this.q('.words').textContent,gold:rgb('--gold'),dust:rgb('--dust'),accent:rgb('--accent'),other:rgb('--other')}}
+ play(){this.rest();this.t0=clock;this.on=true;this.grains=null;wake()}
+ tick(){if(!this.on)return false;const t=clock-this.t0,e=t-DUST,art=this.q('.art'),card=this.q('.card'),cv=this.q('canvas'),k=this.kind;
+  if(e<0){const o=smooth((t-OPEN)/.6);art.innerHTML=BIRTH.draw({pose:{open:o,charge:mix(.85,1,o),glow:mix(.8,1,o)}})}
+  else if(!this.grains){art.innerHTML=BIRTH.draw({pose:{open:1,charge:1,glow:1}});this.measure()}
+  const stage=this.q('.stage').getBoundingClientRect(),dpr=devicePixelRatio;if(cv.width!=Math.round(stage.width*dpr)){cv.width=stage.width*dpr;cv.height=stage.height*dpr}
+  const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);
+  if(e>=0){const p=this.p;art.style.opacity=1-smooth(e/.35);art.style.height=ART*(1-smooth((e-.25)/.75))+'px';art.style.marginTop=-4*smooth((e-.25)/.75)+'px';
+   const[scale,light]=k.card(e);card.style.transform=`scale(${scale})`;card.style.boxShadow=light>0?`0 0 ${34*light}px ${6*light}px color-mix(in srgb,var(--gold) ${55*light}%,transparent),inset 0 0 ${40*light}px color-mix(in srgb,var(--gold) ${45*light}%,transparent)`:'';
+   this.q('.plate').style.transform=k.plate?`scale(${k.plate(e)})`:'';
+   c.setTransform(dpr,0,0,dpr,40*dpr,44*dpr);k.more?.(c,e,p);
+   for(const g of this.grains){const[x,y,o,size]=k.move(e,g,p);if(o<=0)continue;const cold=smooth(e/.5);c.globalAlpha=o*smooth(e/.12);c.fillStyle=g.gold<cold?p.dust:g.x<p.fx?p.accent:p.other;c.beginPath();c.arc(x,y,size*(.6+.7*g.q),0,TAU);c.fill()}c.globalAlpha=1;
+   if(e>k.end){this.on=false;card.style.transform=card.style.boxShadow='';art.style.height=0;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);this.over?.()}}
+  else art.style.marginTop='';
+  return this.on}
+}
+const scenes=KINDS.map((k,i)=>new Scene(k,i));
+const loop=now=>{clock+=Math.min(.1,Math.max(0,now-last)/1e3)*speed;last=now;let on=false;for(const s of scenes)on=s.tick()||on;busy=on;if(on)requestAnimationFrame(loop)};
+function wake(){if(!busy){busy=true;last=performance.now();requestAnimationFrame(loop)}}
+let line=0;const stop=()=>{line++;for(const s of scenes)s.over=null};
+$('every').onclick=()=>{stop();for(const s of scenes)s.play()};
+$('turn').onclick=()=>{stop();const mine=line,go=i=>{if(mine!=line||i>=scenes.length)return;const s=scenes[i];s.over=()=>{s.over=null;setTimeout(()=>go(i+1),350)};s.el.scrollIntoView({block:'nearest',behavior:'smooth'});s.play()};go(0)};
+$('speed').onchange=e=>speed=+e.target.value;
+$('theme').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme!='dark';d.dataset.theme=dark?'dark':'light';$('theme').textContent=dark?'Светлая тема':'Тёмная тема';for(const s of scenes)if(!s.on)s.rest()};
+if(matchMedia('(prefers-color-scheme:dark)').matches)$('theme').click();
+// Для снимков: кадр в нужную секунду, без часов.
+window.frame=e=>{for(const s of scenes){s.rest();s.t0=0;s.on=true;s.grains=null;clock=DUST+.001;s.tick();clock=DUST+e;s.tick();s.on=false}};
+document.fonts.ready.then(()=>{if(!matchMedia('(prefers-reduced-motion:reduce)').matches&&location.hash!='#still')$('every').click()});
+}</script></body></html>

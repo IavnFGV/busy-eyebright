@@ -161,10 +161,10 @@ internal sealed class BoardDemo : IBoardRun
     {
         var plan = (string?)asked["id"];
         var task = plan == null ? asked : Planned(Now).Single(each => (string)each!["id"]! == plan)!;
-        lock (born) born.Add((plan, Now, (string)task["text"]!, Path.GetFileName((string?)task["folder"] ?? "demo"), (string?)task["account"]));
+        lock (born) born.Add((plan, Now, (string)task["text"]!, Path.GetFileName((string?)task["folder"] ?? "demo"), (string?)task["account"], (string?)task["agent"] ?? "claude"));
     }
 
-    private readonly List<(string? Plan, double At, string Text, string Project, string? Account)> born = [];
+    private readonly List<(string? Plan, double At, string Text, string Project, string? Account, string Agent)> born = [];
     private const double Thinks = 6;
 
     private IEnumerable<JsonObject> Born()
@@ -176,9 +176,9 @@ internal sealed class BoardDemo : IBoardRun
                 var begins = ago < Thinks;
                 return new JsonObject
                 {
-                    ["id"] = $"demo-born-{i + 1}", ["project"] = chat.Project, ["title"] = chat.Text, ["account"] = chat.Account?.Split('@')[0], ["agent"] = "claude", ["ago"] = ago, ["cost"] = 0, ["begins"] = begins,
+                    ["id"] = $"demo-born-{i + 1}", ["project"] = chat.Project, ["title"] = chat.Text, ["account"] = chat.Account?.Split('@')[0], ["agent"] = chat.Agent, ["ago"] = ago, ["opens"] = begins && chat.Agent != "claude" ? "here" : null, ["cost"] = 0, ["begins"] = begins,
                     ["col"] = begins || !fails ? "now" : "stuck",
-                    ["note"] = begins ? russian() ? "Начинает" : "Starting" : fails ? russian() ? "Нет связи с Claude" : "No connection to Claude" : russian() ? "Читает задачу" : "Reading the task",
+                    ["note"] = begins ? russian() ? "Начинает" : "Starting" : fails ? russian() ? "Нет связи с агентом" : "No connection to the agent" : russian() ? "Читает задачу" : "Reading the task",
                 };
             })];
     }

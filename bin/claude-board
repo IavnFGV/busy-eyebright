@@ -51,6 +51,7 @@ import keeping  # noqa: E402
 import leaving  # noqa: E402
 import linking  # noqa: E402
 import night  # noqa: E402
+import opening  # noqa: E402
 import sending  # noqa: E402
 import showing  # noqa: E402
 import spending  # noqa: E402
@@ -987,6 +988,7 @@ class Board:
         self.lock, self.starting = threading.Lock(), threading.Lock()
         self.awake, self.program = stay_awake, asking.program
         self.sender = sending.Sender(self, folder, self.plans.held)
+        self.opening = opening.Openings(folder / "board-opening.json", self.store)      # chats of Codex and Antigravity begun from here
         self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
         try:
             looked = json.loads(self.looks.read_text(encoding="utf-8"))
@@ -1302,6 +1304,8 @@ class Board:
         project = lru_cache(None)(self.project)
         config = lru_cache(None)(lambda place, email: self.config(place, email, None))        # the disk is asked once, not for every chat
         helping = self.helping.look(self.chats, self.where, self.lives)
+        self.opening.meet([(c.session, c.agent_name, self.where[p], c.home, p, c.last) for p, c in self.chats.items() if c.agent_name != "claude" and not c.helper and not getattr(c, "app", None)])
+        terms = self.opening.keys()
         for path, chat in self.chats.items():
             if chat.helper or chat.last < now - KEEP and not any(m["col"] != "ok" for m in marks.get(chat.session, [])):
                 continue
@@ -1319,7 +1323,7 @@ class Board:
                     "title": self.codex_names.get(key) or chat.title or (live or {}).get("name") or chat.first or texts.say("board.untitled"), "model": chat.model, "place": self.where[path], "cwd": chat.home,
                     "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
                     "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": (self.config(self.where[path], email, live) if live else config(self.where[path], email)) if claude else None,
-                    "unseen": codex or not claude and held is None}
+                    "unseen": codex or not claude and held is None, "term": terms.get(key)}
             if place:
                 info["reply"] = self.sender.how(place, chat, live if claude else None, held)
             info.update(self.busy(chat, live, helping.get(key, [])))
@@ -1336,7 +1340,8 @@ class Board:
             found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, status, now, quiet)
             if not found or found[0] not in ("now", "stuck") or chat.error:
                 info["watch"] = None
-            info["begins"] = claude and bool(found) and found[0] == "now" and not chat.model        # its agent has not said a word yet
+            # Its agent has not said a word yet. Codex names the model before that, but the tokens only after.
+            info["begins"] = bool(found) and found[0] == "now" and not (chat.reply or chat.total if codex else chat.model)
             reply, text = (chat.reply or {}), (chat.reply or {}).get("text") or ""
             ids = [f"s:{key}:{reply.get('id')}", f"s:{key}:{int(chat.user)}"]
             if found:
@@ -1352,6 +1357,9 @@ class Board:
                 info["begins"] = words["note"] == texts.say("board.begins")
                 info["watch"] = watching.unborn(info["begins"], info["user"], now, self.clock.woke)
             cards.append(self.card(info, (column, words) if column else None, ids, marks.pop(key, []), words["at"] if text else 0, text, now))
+        for key, info, column, words in self.unborn(now):
+            about[key] = info
+            cards.append(self.card(info, (column, words) if column else None, [f"s:{key}:new"], marks.pop(key, []), 0, "", now))
         # What is left has no chat: it is deleted, or it was never seen from here.
         for item in self.items.values():
             if item["id"].startswith("s:") and item.get("session") and item["session"] not in about:
@@ -1419,7 +1427,7 @@ class Board:
 
     def in_line(self, cards):
         """Working chats keep their places, as the person remembers them: a new one comes to the end, and only the person moves them."""
-        works = {c.get("session") or c["id"]: c for c in cards if c["col"] == "now"}
+        works = {c.get("term") or c.get("session") or c["id"]: c for c in cards if c["col"] == "now"}
         known = [k for k in works if self.line is None] or [k for k in self.line or [] if k in works]
         line = known + sorted((k for k in works if k not in known), key=lambda k: works[k].get("user") or 0)
         if line != self.line:
@@ -1434,7 +1442,7 @@ class Board:
         """Move a working chat before another one, or to the end."""
         with self.lock:
             cards = self.data.get("cards", [])
-            line = [c.get("session") or c["id"] for c in cards if c["col"] == "now"]
+            line = [c.get("term") or c.get("session") or c["id"] for c in cards if c["col"] == "now"]
             if key not in line or before is not None and before not in line:
                 raise texts.Refusal("board.no_card")
             if key != before:
@@ -1556,6 +1564,27 @@ class Board:
                 words = self.ended(told)
                 yield key, info, words if told["at"] > now - DAY else {**words, "col": None}, told["text"]
         self.over = over
+
+    def unborn(self, now):
+        """Chats of Codex and Antigravity that have been started and have no log yet."""
+        for key, x in self.opening.waiting().items():
+            stage = self.opening.stage(key, now)
+            info = {"session": key, "term": key, "agent": x["agent"], "project": self.project(self.links.whose(x["place"], x["cwd"], mark.folder(x["cwd"]))), "account": None, "email": None,
+                    "title": short(x["text"], 70) or texts.say("board.new_chat"), "model": None, "place": x["place"], "cwd": x["cwd"], "branch": None, "skills": [], "live": False, "user": x["at"], "spent": None,
+                    "job": None, "app": None, "config": None, "unseen": True, "opens": "window" if x["window"] else "here", "begins": stage == "begins",
+                    "reply": {"how": "no", "why": texts.say("board.opens_answer")}}
+            column = {"begins": "now", "empty": "ask"}.get(stage, "stuck")
+            if column != "now" and now - x["at"] > DAY:
+                column = None
+            if stage == "empty":
+                words = {"q": [texts.say("board.no_task")]}
+            elif stage == "begins":
+                words = {"note": texts.say("board.begins")}
+            elif stage == "closed":
+                words = {"note": texts.say("board.opens_shut") if x["window"] else texts.say("board.opens_closed")}
+            else:
+                words = {"note": texts.say("board.opens_window") if x["window"] else texts.say("board.opens_quiet")}
+            yield key, info, column, {**words, "at": x["at"]}
 
     @staticmethod
     def ended(told):
@@ -1819,8 +1848,8 @@ class Board:
             told = b""
         return ["--no-daemon"] if b"--no-daemon" in told else []
 
-    def start_in_window(self, place, agent, text, cwd, pictures=()):
-        """The task goes to the program as it is: cmd.exe is not on the way, in a Linux it comes in a variable."""
+    def task(self, place, agent, text, cwd, pictures=()):
+        """What begins a chat with a task, and the options of Popen. The task goes to the program as it is: cmd.exe is not on the way, in a Linux it comes in a variable."""
         if len(text.encode("utf-16-le")) // 2 > starting.LINE:
             raise texts.Refusal("board.too_long")
         name = starting.OTHERS[agent]
@@ -1837,15 +1866,16 @@ class Board:
                 raise texts.Refusal("board.no_program", name=name)
             _, options = place.claude([], cwd, None, False)
             start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.task_arguments(agent, text, pictures)]
-        self.show(start, options)
+        starting.fits(start)
+        return start, options
 
     def show(self, start, options):
         """Run in a new console window."""
         start, env = starting.kept(start, options["env"])
-        self.popen(start, creationflags=0x10, **{**options, "env": env})
+        return self.popen(start, creationflags=0x10, **{**options, "env": env})
 
     def start(self, given):
-        """Start a chat: Claude in the background, others in a window. The page names only what it was given by choices(): nothing else is run."""
+        """Start a chat: Claude in the background, others in a terminal of the program or, when a page in a browser asks, in a window. The page names only what it was given by choices(): nothing else is run."""
         key, text = given["key"], given.get("text", "")
         if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")
@@ -1874,11 +1904,17 @@ class Board:
                 text, pictures, begun = self.sender.first(place, given["agent"], text.strip(), files)
             text = text.rstrip() + release
             if given["agent"] != "claude":
-                self.start_in_window(place, given["agent"], text.strip().replace("\0", ""), project["folder"], pictures)
+                text = text.strip().replace("\0", "")
+                way = self.task(place, given["agent"], text, project["folder"], pictures)
+                # The window of the program comes for the command itself, see terminal().
+                session = self.opening.add(given["agent"], place.name, project["folder"], text, pictures, given.get("here") is True or self.show(*way))
+                self.made[key] = {"session": session}
                 begun()
+                with self.lock:
+                    if self.data["ready"]:
+                        self.data = self.build(time.time())
                 self.give(given, None, project["project"])
-                self.made[key] = {}         # its card comes with the first line of its log
-                return {}
+                return self.made[key]
             if given["account"] not in here["accounts"]:
                 raise texts.Refusal("board.unknown_account")
             if len(text) > starting.LONGEST:
@@ -1978,7 +2014,7 @@ class Board:
             raise
         done, error = False, None
         try:
-            told = self.start({**task, "key": key, "planned": True, "lang": given.get("lang"), "open": given.get("open"), "window": given.get("window")})
+            told = self.start({**task, "key": key, "planned": True, "lang": given.get("lang"), "open": given.get("open"), "window": given.get("window"), "here": given.get("here")})
             done = not told.get("waits") and not given.get("window")
             return told
         except texts.Refusal as refusal:
@@ -2144,6 +2180,10 @@ class Board:
                 return feed.read(path, chat.agent_name, chat.home, before, after)
             except (OSError, AttributeError, TypeError):
                 raise texts.Refusal("board.no_helper") from None
+        new = self.opening.waiting().get(session)
+        if new:                 # only its task is known
+            stamp = int(new["at"] * 1000)
+            return {"items": [{"kind": "me", "at": new["at"], "what": new["text"][:feed.LONG]}] if new["text"] and after != stamp else [], "start": 0 if after != stamp else stamp, "end": stamp, "older": False}
         path = next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
         if not path:
             place, live = self.over.get(session) or self.find(session)[::2]         # a chat without a log, or a refusal
@@ -2190,7 +2230,15 @@ class Board:
 
     def terminal(self, given):
         """The same for the window of the program: it runs this in a terminal of its own. The page never sees or gives a command, only the number of a chat."""
-        session, end = str(given["session"]), time.time() + BIRTH
+        session, end = self.opening.behind(str(given["session"])), time.time() + BIRTH
+        new = self.opening.waiting().get(session)
+        if new:
+            self.at_hand(new["place"])
+            if new["place"] not in self.places:
+                raise texts.Refusal("board.no_chat")
+            start, options = self.task(self.places[new["place"]], new["agent"], new["text"], new["cwd"], new["pictures"])
+            self.opening.tell(session, at=time.time(), closed=None)
+            return self.told_way(start, options, False)
         while True:
             try:
                 place, args, cwd, config, program = self.way(session)
@@ -2200,8 +2248,12 @@ class Board:
                     raise
             time.sleep(0.2)
         start, options = self.command(place, args, cwd, config, program)
-        # Beside the environment of the program, which it already has. A new one is read from what was changed.
-        return {"start": start, "folder": options.get("cwd"), "environment": {k: v for k, v in options["env"].items() if os.environ.get(k) != v}, "attach": args[0] == "attach"}
+        return self.told_way(start, options, args[0] == "attach")
+
+    @staticmethod
+    def told_way(start, options, attach):
+        """Beside the environment of the program, which it already has. A new one is read from what was changed."""
+        return {"start": start, "folder": options.get("cwd"), "environment": {k: v for k, v in options["env"].items() if os.environ.get(k) != v}, "attach": attach}
 
     def facts(self, given):
         """What the journal may know about a press of a button: which program, and not which chat."""
@@ -2209,7 +2261,8 @@ class Board:
         session = str(given.get("session") or given.get("id"))
         path, chat = next(((p, c) for p, c in list(self.chats.items()) if c.session == session), (None, None))
         given = {**next((task for task in self.plans.all if task["id"] == session), {}), **given}
-        name, agent = self.where.get(path) if chat else given.get("place"), chat.agent_name if chat else given.get("agent")
+        new = self.opening.all.get(session) or {}
+        name, agent = self.where.get(path) if chat else given.get("place") or new.get("place"), chat.agent_name if chat else given.get("agent") or new.get("agent")
         return {"agent": agent if agent in ("claude", *starting.OTHERS) else None, "linux": name not in (None, "Windows"), "files": len(given.get("files") or ())}
 
     def look(self, given):
@@ -2470,6 +2523,10 @@ def handler(board, port):
                     board.plan(given)
                 elif path == "/api/left":
                     board.settle(given)
+                elif path == "/api/entered":
+                    board.opening.entered(str(given["session"]))
+                elif path == "/api/closed":
+                    board.opening.closed(str(given["session"]))
                 elif path == "/api/unplan":
                     board.unplan(given)
                 elif does:
