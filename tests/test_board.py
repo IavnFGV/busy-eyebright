@@ -155,6 +155,7 @@ class Case(unittest.TestCase):
             self.board.stop(back)
             for call, chat in ((self.board.open, window), (self.board.open, closed), (self.board.stop, window), (self.board.stop, closed), (self.board.open, "nobody")):
                 self.assertRaises(ValueError, call, chat)
+        self.assertEqual([(c["job"], c["live"]) for c in self.board.data["cards"] if c.get("session") == back], [(None, False)])
         self.assertEqual([self.ran(*w) for w in started[:-1]] + [started[-1][0]], [f"claude --resume {closed}", "claude attach 0a1b2c3d", ["claude", "stop", "0a1b2c3d"]])
         self.assertFalse([k for _, o in started for k in o["env"] if k.startswith("CLAUDE")])
 
@@ -192,7 +193,11 @@ class Case(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, answer[0].encode(), b"")
         self.board.run = run
         with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            with self.assertRaises(ValueError) as ended:        # a look at its card does not wake it
+                self.board.terminal({"session": key, "look": True})
+            self.assertEqual((ended.exception.key, ran), ("board.ended", []))
             ways = [self.board.terminal({"session": key}) for _ in range(2)]
+            self.assertEqual(self.board.terminal({"session": key, "look": True}), ways[0])
             self.assertEqual([(w["start"][1:], w["folder"], w["attach"]) for w in ways], [(["attach", "0a1b2c3d"], str(self.home), True)] * 2)
             self.assertEqual(ran, [(["--bg", "--resume", key], b"", str(self.home))])      # the second time it works already
             # A copy instead of the chat itself is taken away.

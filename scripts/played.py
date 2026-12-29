@@ -70,6 +70,8 @@ def main():
     if name == "codex" and (not args or args[0] == "--"):
         wait()
         return talk(" ".join(args[1:]))
+    if name == "claude" and "--bg" in args:        # so a closed chat goes to the keeper, as those of Codex do
+        sys.exit("Workspace not trusted.")
     if name == "claude" and "--resume" in args and "stream-json" not in args:
         how = json.loads(file.read_text(encoding="utf-8"))
         return show(how.get("frames", 700), how.get("inline"))

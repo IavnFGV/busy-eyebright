@@ -139,6 +139,7 @@ public sealed class TerminalTests : IDisposable
 
     [Theory]
     [InlineData("""{"term":"open","key":"demo-4","cols":100,"rows":30}""", "open demo-4 100x30")]
+    [InlineData("""{"term":"look","key":"demo-4","cols":100,"rows":30}""", "look demo-4 100x30")]
     [InlineData("""{"term":"size","key":"demo-4","cols":100000,"rows":-5}""", "size demo-4 600x2")]
     [InlineData("""{"term":"all","key":""}""", "all  24x24")]
     [InlineData("""{"term":"open","key":"../../x"}""", null)]

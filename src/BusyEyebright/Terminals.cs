@@ -31,7 +31,7 @@ internal sealed partial record TerminalAsk(string Do, string Key, string Text, i
             var root = said.RootElement;
             string Word(string name) => root.TryGetProperty(name, out var word) && word.ValueKind == JsonValueKind.String ? word.GetString()! : "";
             int Number(string name, int most) => root.TryGetProperty(name, out var number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out var size) ? Math.Clamp(size, 2, most) : 24;
-            return Word("term") is "open" or "join" or "type" or "size" or "leave" or "end" or "all" or "calm" or "ack" && (Word("term") == "all" || Chat().IsMatch(Word("key")))
+            return Word("term") is "open" or "look" or "join" or "type" or "size" or "leave" or "end" or "all" or "calm" or "ack" && (Word("term") == "all" || Chat().IsMatch(Word("key")))
                 ? new(Word("term"), Word("key"), Word("text"), Number("cols", 600), Number("rows", 400), Number("bytes", Longest)) : null;
         }
         catch (JsonException) { return null; }
@@ -93,7 +93,7 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
                 known = "";
                 _ = Tell();
                 break;
-            case "open" or "join":
+            case "open" or "look" or "join":
                 look?.Dispose();
                 _ = Open(looks[at] = new Look(page, ask.Key), ask);
                 break;
@@ -142,7 +142,7 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
             else if ((terminal = await keepers.Join(key, ask.Cols, ask.Rows, Heard)) == null)
             {
                 if (ask.Do == "join") throw new InvalidDataException(Speech.Text("terminal.gone"));
-                var way = await Way(key);
+                var way = await Way(key, ask.Do == "look");
                 var environment = Clean(way["environment"]!.AsObject(), Dress);
                 var (line, folder) = (Keeping.Terminal.Line(way["start"]!.AsArray().Select(word => (string)word!)), (string?)way["folder"]);
                 terminal = (bool)way["attach"]!
@@ -175,10 +175,11 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
     }
 
     /// <summary>How to start the terminal of a chat. The board decides it by the number of the chat; its refusal comes in words.</summary>
-    private async Task<JsonObject> Way(string key)
+    /// <param name="look">Only a look at a chat that works: one that has ended meanwhile does not go on by itself.</param>
+    private async Task<JsonObject> Way(string key, bool look)
     {
         var address = board() ?? throw new HttpRequestException("The board does not work.");
-        using var words = new StringContent(JsonSerializer.Serialize(new { session = key }), new MediaTypeHeaderValue("application/json"));
+        using var words = new StringContent(JsonSerializer.Serialize(new { session = key, look }), new MediaTypeHeaderValue("application/json"));
         using var answer = await http.PostAsync(new Uri(address, "api/terminal?lang=" + (Speech.Russian ? "ru" : "en")), words);
         var said = JsonNode.Parse(await answer.Content.ReadAsStringAsync()) as JsonObject ?? [];
         return answer.IsSuccessStatusCode && said["start"] is JsonArray ? said : throw new InvalidDataException((string?)said["error"] ?? Speech.Text("terminal.no-answer"));
