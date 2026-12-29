@@ -2784,6 +2784,27 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         done = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual((done.stdout.strip(), done.stderr), ("[]", ""))
 
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_a_terminal_stays_with_its_chat(self):
+        """An arrow to the left on the empty line would open the list of all chats, and until the first word of a slow program the page says that it opens."""
+        script = """
+        const node=()=>({hidden:false,append(...x){(this.kids??=[]).push(...x)},replaceChildren(...x){this.kids=x},setAttribute(){},addEventListener(){},contains:()=>false,clientWidth:900,clientHeight:500});
+        let hears=null,lines=[],keys=null;const said=[],HOST={postMessage:m=>said.push(m),addEventListener:(_,f)=>hears=d=>f({data:d})};
+        globalThis.document={createElement:node,addEventListener(){},hidden:false,head:{append(l,s){s.onload()}}};globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.matchMedia=()=>({matches:false});
+        const active={cursorX:2,cursorY:1,baseY:0,get length(){return lines.length},getLine:n=>lines[n]==null?undefined:{translateToString:()=>lines[n]}};
+        globalThis.Terminal=class{options={};unicode={};textarea=node();buffer={active};loadAddon(){}open(){}onData(){}attachCustomKeyEventHandler(f){keys=f}resize(){}focus(){}reset(){}dispose(){}write(data,then){then?.()}};
+        globalThis.FitAddon={FitAddon:class{proposeDimensions(){return {cols:80,rows:24}}}};globalThis.Unicode11Addon={Unicode11Addon:class{}};
+        const T=TERMINALS(HOST,x=>x),r=[],say=(n,x)=>x||r.push(n),left=()=>keys({key:'ArrowLeft',type:'keydown',preventDefault(){}});
+        const opens=async agent=>{lines=[];const box=node();T.view(box,'chat-'+agent,agent,'open',()=>{});await new Promise(r=>setTimeout(r));return box.kids[1]};
+        (async()=>{
+        for(const [agent,sign] of [['claude','❯'],['codex','›']]){await opens(agent);lines=['────────',sign+' '];say(agent+' leaves its chat',!left());lines=['────────',sign+' words'];active.cursorX=5;say(agent+' does not move in words',left());active.cursorX=2;lines=['1. one',sign+' 2. two'];say(agent+' does not hear a menu',left())}
+        await opens('antigravity');lines=['────────','> '];say('others are not touched',left());
+        const wait=await opens('codex'),key='chat-codex',word=()=>hears({term:'said',key,data:btoa('x')});hears({term:'state',key,state:'works'});say('an empty screen says nothing',!wait.hidden);word();say('gone before the first word',!wait.hidden);lines=['','words'];word();say('stays over the words',wait.hidden);
+        console.log(JSON.stringify(r))})()"""
+        source = (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")
+        done = subprocess.run([shutil.which("node"), "-e", source + script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual((done.stdout.strip(), done.stderr), ("[]", ""))
+
     def test_codex_spending(self):
         million = 1_000_000
         one, both = (200_000, 100_000, 0), (200_000, 100_000, 100_000)

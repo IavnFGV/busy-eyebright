@@ -30,6 +30,9 @@ internal sealed class Stand
     /// <summary>For driving the page from outside, by the protocol of Chrome; 0 when nobody does.</summary>
     public int DebugPort { get; set; }
 
+    /// <summary>Only the window and its data are apart: the home, the programs, the Linux and the chats are the real ones. For trying a real agent.</summary>
+    public bool Real { get; set; }
+
     internal static Stand Read(string folder)
     {
         var file = Path.Combine(folder, "stand.json");
@@ -45,6 +48,7 @@ internal sealed class Stand
     /// <summary>The board sees the made-up home, and of programs only the played ones: the real claude is not on its way at all.</summary>
     internal ProcessStartInfo Dress(ProcessStartInfo start)
     {
+        if (Real) return start;
         Dress(start.Environment);
         start.WorkingDirectory = start.Environment["HOME"];
         start.ArgumentList.Add("--stand");
@@ -53,6 +57,7 @@ internal sealed class Stand
 
     internal void Dress(IDictionary<string, string?> environment)
     {
+        if (Real) return;
         var home = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
         foreach (var name in new[] { "USERPROFILE", "HOME" }) environment[name] = home;
         environment["LOCALAPPDATA"] = Path.Combine(home, "AppData", "Local");
