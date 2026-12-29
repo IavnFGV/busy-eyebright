@@ -1,6 +1,8 @@
 """Plays claude, codex and agy for --stand: the answers are made up, <name>.json beside says how late they come and whether they come at all."""
 import json
+import shutil
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -52,6 +54,23 @@ def show(frames, inline):
     input()
 
 
+def tell(lines):
+    """Claude without its whole-screen mode: prints all of the conversation at the start, and its last pages again for another width."""
+    sys.stdout.reconfigure(encoding="utf-8")
+
+    def page(first):
+        print("".join(f"frame {n:05} {'разговор ' * 9}\r\n" for n in range(first, lines + 1)) + "LAST PAGE", end="", flush=True)
+    page(1)
+    threading.Thread(target=input, daemon=False).start()
+    width = shutil.get_terminal_size().columns
+    while threading.active_count() > 1:
+        time.sleep(0.1)
+        now = shutil.get_terminal_size().columns
+        if now != width:
+            width = now
+            page(max(1, lines - 130))
+
+
 def main():
     folder, name, *args = sys.argv[1:]
     if args == ["--version"]:
@@ -74,6 +93,8 @@ def main():
         sys.exit("Workspace not trusted.")
     if name == "claude" and "--resume" in args and "stream-json" not in args:
         how = json.loads(file.read_text(encoding="utf-8"))
+        if how.get("lines"):
+            return tell(how["lines"])
         return show(how.get("frames", 700), how.get("inline"))
     if "stream-json" not in args and args[:1] != ["app-server"]:
         wait()
