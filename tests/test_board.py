@@ -1852,6 +1852,66 @@ class Case(unittest.TestCase):
         self.assertEqual([(s["problem"], s.get("refused"), s.get("why")) for s in said], [(None, "board.has_window", None), (None, "board.not_agreed", "late"), ("board.not_sent", None, None)])
         self.assertNotIn("secret", json.dumps(said))
 
+    def test_the_journal_tells_which_way_a_chat_was_missed_and_where_time_ran_out(self):
+        """A report said only board.no_chat and TimeoutExpired, and nobody could tell where they came from (#124, #125)."""
+        journal, said, key = board.journal, [], "0a1b2c3d-0000-4000-8000-000000000001"
+        self.chat("no-number", (9, "user", "делай"), (8, "agent", "Готово."))
+        self.chat(key, (9, "user", "делай"), (8, "agent", "Готово."))
+        self.board.refresh()
+        self.board.begun[key[:-1] + "3"] = {}
+        with unittest.mock.patch.object(journal, "hear", lambda line: said.append(json.loads(line))):
+            for wrong in ("no-number", key[:-1] + "2", key[:-1] + "3"):
+                with self.assertRaises(texts.Refusal), journal.asked("chat_terminal"):
+                    self.board.find(wrong)
+            self.board.places = {}
+            with self.assertRaises(texts.Refusal), journal.asked("chat_terminal"):
+                self.board.find(key)
+            with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board.subprocess, "run", side_effect=OSError):
+                board.linux_places()
+            with self.assertRaises(subprocess.TimeoutExpired), journal.asked("chat_reply"):
+                raise subprocess.TimeoutExpired(["claude", "secret"], 7)
+        self.assertEqual([(s["problem"], s.get("why")) for s in said[:4]], [("board.no_chat", why) for why in ("number", "log", "begun", "place")])
+        self.assertEqual((said[4]["problem"], said[4]["at"].split(":")[0]), ("OSError", "claude-board"))
+        self.assertEqual((said[5]["problem"], said[5]["limit"]), ("TimeoutExpired", 7))
+        self.assertNotIn("secret", json.dumps(said))
+
+    def test_a_slow_windows_does_not_take_the_chats_of_linux_away(self):
+        """WSL did not answer in ten seconds: its chats left the board till the next reading, and the journal had an error (#125)."""
+        journal, said, linux = board.journal, [], board.Place("Ubuntu", self.home, str(self.home / "proc"))
+        self.board.fixed = None
+        names = lambda: [p.name for p in self.board.look_around()][1:]
+        with unittest.mock.patch.object(board, "linux_places", lambda: [linux]):
+            self.assertEqual(names(), ["Ubuntu"])
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board.subprocess, "run", side_effect=subprocess.TimeoutExpired("wsl.exe", 10)), \
+                unittest.mock.patch.object(journal, "hear", lambda line: said.append(json.loads(line))):
+            self.assertEqual(names(), ["Ubuntu"])
+            self.board.linux_at -= board.TRUSTED + 1        # it may have stopped long ago, and a look would start it
+            self.assertEqual(names(), [])
+        self.assertEqual([(s["did"], s["problem"], s["late"]) for s in said], [("wsl", None, True)] * 2)
+        with unittest.mock.patch.object(board, "linux_places", lambda: [linux]):
+            names()
+        with unittest.mock.patch.object(board, "linux_places", lambda: []):
+            self.assertEqual(names(), [])        # an answer that nothing runs is believed at once
+
+    def test_the_columns_tell_what_the_filter_hides(self):
+        """The counter said two chats work and two wait, the columns under a chosen project were empty (#126)."""
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        rule = next(x for x in source.splitlines() if x.startswith("const veiled="))
+        cards = [{"p": "a", "col": "now", "works": True}, {"p": "b", "col": "now", "works": True}, {"p": "b", "col": "ask", "works": True}, {"p": "b", "col": "ask"},
+                 {"p": "b", "col": "ask", "old": True}, {"p": "b", "col": "stuck"}, {"p": "a", "col": "ask"}]
+        script = f"{rule}const C={json.dumps(cards)},a=c=>c.p=='a',all=()=>true;console.log(JSON.stringify([a,all].map(f=>['now','ask','stuck'].map(k=>veiled(C,k,f)))))"
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout), [[2, 2, 1], [0, 0, 0]])
+
+    def test_a_working_chat_with_an_open_question_works_and_waits(self):
+        """It stands with the questions, and the computer still must not fall asleep (#126)."""
+        self.chat("busy", (9, "user", "делай"), (1, "agent", "Собираю."))
+        self.live("busy", "busy")
+        self.mark("m1", "ask", session="busy")
+        card = self.cards()["busy"]
+        self.assertEqual((card["col"], card["works"]), ("ask", True))
+
     def test_the_journal_knows_the_agent_and_not_the_chat(self):
         self.chat("secret-name", (9, "user", "делай"), (8, "agent", "Готово."))
         self.board.refresh()
