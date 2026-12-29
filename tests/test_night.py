@@ -56,15 +56,51 @@ class NightCase(unittest.TestCase):
         self.assertIn("Сделано", again.told(self.at)["chats"][0]["report"])
 
     def test_any_doubt_keeps_the_computer_on(self):
-        doubts = {"asks": self.card(col="ask", q=["Какой цвет?"]), "asks with a trouble": self.card(col="ask", trouble="Лимит"), "failed": self.card(col="stuck", note="Ошибка", reply={"how": "no"}),
-                  "limit": self.card(col="stuck", reply={"how": "limit"}), "works": self.card(), "doubt": self.card(watch={"level": "doubt"}), "stuck": self.card(watch={"level": "stuck"}, job=None),
-                  "gone": None, "lost": self.card(col="ok", lost=True), "strange": self.card(col="new")}
+        doubts = {"works": self.card(), "doubt": self.card(watch={"level": "doubt"}), "gone": None, "lost": self.card(col="ok", lost=True), "strange": self.card(col="new")}
         for name, card in doubts.items():
             self.night = self.make()
             self.night.start([self.card()], False, True)
             self.go(*([card] if card else []), seconds=2 * 3600)
             self.assertEqual((self.offs, self.night.on), ([], True), name)
             self.night.close("person")
+
+    def test_what_waits_for_the_person_does_not_keep_the_computer_on(self):
+        waits = {"asks": self.card(col="ask", q=["Какой цвет?"]), "failed": self.card(col="stuck", note="Ошибка", reply={"how": "no"}),
+                 "limits": self.card(col="stuck", reply={"how": "limit"}), "stuck": self.card(watch={"level": "stuck"}, job=None)}
+        for name, card in waits.items():
+            self.offs.clear()
+            self.night, self.calm = self.make(), False
+            self.night.start([self.card(), self.card("b")], False, True)
+            self.go(card, self.card("b", "ok"), seconds=3600)
+            self.assertEqual(self.offs, [], name)                   # its command, or the one of another chat, still goes on
+            self.calm = True
+            self.go(card, self.card("b"), seconds=3600)
+            self.assertEqual(self.offs, [], name)                   # another one works
+            self.go(card, self.card("b", "ok"), seconds=night.CALM + night.COUNT + 90)
+            self.assertEqual((len(self.offs), self.night.now["why"]), (1, "off"), name)
+        self.night = self.make()
+        self.night.start([self.card()], False, False)               # nobody asked to turn it off: a question can still be answered
+        self.go(waits["asks"], seconds=2 * 3600)
+        self.assertEqual((len(self.offs), self.night.on), (1, True))
+
+    def test_what_is_left_comes_first_in_the_morning(self):
+        self.night.start([self.card(), self.card("b")], False, True)
+        self.go(self.card(col="ok"), self.card("b", "ask", q=["Какой цвет?"]), seconds=night.CALM + night.COUNT + 90)
+        self.assertEqual([(c["session"], c["note"]) for c in self.make().told(self.at)["chats"]], [("b", "Какой цвет?"), ("a", None)])
+
+    def test_an_answer_stops_the_countdown(self):
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ask"), seconds=night.CALM + 60)
+        self.assertIsNotNone(self.night.told(self.at)["left"])
+        self.assertTrue(self.night.busy)                            # the computer must not fall asleep before it is turned off
+        self.go(self.card(), seconds=3600)
+        self.assertEqual((self.offs, self.night.told(self.at)["left"]), ([], None))
+
+    def test_a_limit_of_days_is_not_waited_for(self):
+        self.night.start([self.card()], True, True)
+        self.renew = self.at + 3 * 86400
+        self.go(self.card(col="stuck", reply={"how": "limit"}), seconds=night.CALM + night.COUNT + 90)
+        self.assertEqual((self.acts, len(self.offs)), ([], 1))
 
     def test_a_new_chat_or_a_word_stops_the_countdown(self):
         self.night.start([self.card()], True, True)
@@ -89,7 +125,7 @@ class NightCase(unittest.TestCase):
         stuck = self.card(watch={"level": "stuck", "why": "request"})
         self.go(stuck, seconds=3600)
         self.assertEqual(self.acts, [("a", True)] * 2)
-        self.assertEqual((self.stages(), self.offs), ({"a": "stuck"}, []))
+        self.assertEqual((self.stages(), len(self.offs)), ({"a": "stuck"}, 1))        # nothing more can be done tonight
         self.assertEqual(self.night.told(self.at)["chats"][0]["again"], 2)
 
     def test_a_restart_breaks_nothing_off(self):

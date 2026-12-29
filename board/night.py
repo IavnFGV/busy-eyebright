@@ -1,7 +1,8 @@
 """The board looks after the chats while nobody is here: it writes down how each of them ends, goes on with those that have stopped halfway,
-and turns the computer off when everything is done. One night at a time, and only after the person has asked for it. Python 3.8+, no packages.
+and turns the computer off when nobody can go on without the person. One night at a time, and only after the person has asked for it. Python 3.8+, no packages.
 
-Every doubt keeps the computer on: a chat that asks, has failed, is not seen any more or goes in an unclear way. Nobody is ever answered for the person.
+A question, a failure and a limit wait till the morning with the computer off: the summary keeps them. Every doubt keeps it on: a chat that is not seen
+any more or goes in an unclear way, and whatever a chat has begun and has not ended. Nobody is ever answered for the person.
 """
 import threading
 import time
@@ -17,6 +18,7 @@ GAP = 120                   # nobody has looked for so long: the computer slept,
 LONGEST = 16 * 3600         # one night
 WORDS, KEPT = 80, 1500      # letters: a shorter last word is no report; how much of it is kept
 FINAL = ("done",)
+HELD = ("asks", "stuck", "limit", "failed")      # without the person, or a restart that is still to come, these go no further
 BROKEN = ("works", "doubt", "stuck", "limit", "failed", "goes")        # these may be continued after the computer was turned off
 
 
@@ -90,8 +92,8 @@ class Night:
 
     @property
     def busy(self):
-        """Somebody still works or is going to be continued: the computer must not fall asleep."""
-        return self.on and any(c["stage"] in ("works", "goes") or c["stage"] in ("stuck", "limit", "failed") and c.get("next") for c in self.now["chats"].values())
+        """Somebody still works or is going to be continued, or the computer is about to be turned off: it must not fall asleep."""
+        return self.on and (self.now["off"] and "calm" in self.now or any(c["stage"] in ("works", "goes") or c["stage"] in ("stuck", "limit", "failed") and c.get("next") for c in self.now["chats"].values()))
 
     def step(self, cards, now):
         """One look at the board."""
@@ -136,7 +138,9 @@ class Night:
             elif found in ("stuck", "limit", "failed"):
                 chat["note"] = str(card.get("trouble") or card.get("note") or "")[:300]
                 if self.now["restart"] and (chat["limits"] < LIMITS if found == "limit" else chat["tries"] < TRIES):
-                    chat["next"] = max(now, (self.renews(card) or now + AGAIN) + 60) if found == "limit" else now
+                    after = max(now, (self.renews(card) or now + AGAIN) + 60) if found == "limit" else now
+                    if after < self.now["since"] + LONGEST:         # a weekly limit may renew in days, nobody waits for it
+                        chat["next"] = after
         if chat.get("next") and chat["next"] <= now:
             hung = found == "stuck"
             how = (card.get("reply") or {}).get("how")
@@ -168,10 +172,13 @@ class Night:
                     chat.pop("error", None)
                 self.keep()
 
+    def rests(self, key, chat):
+        """Nothing more comes of this chat tonight. While the computer stays on, a question may still be answered, so there only the done ones count."""
+        return chat["stage"] in FINAL or self.now["off"] and chat["stage"] in HELD and not chat.get("next") and self.idle(key)
+
     def finish(self, now):
         """Is everything over? Then the night ends, or the computer is turned off after a countdown that any change stops."""
-        chats = self.now["chats"].values()
-        if self.acting or any(c["stage"] not in FINAL for c in chats):
+        if self.acting or not all(self.rests(key, chat) for key, chat in self.now["chats"].items()):
             self.now.pop("calm", None)
             self.now.pop("count", None)
             if now - self.now["since"] > LONGEST:
@@ -195,7 +202,7 @@ class Night:
             left = max(0, int(self.now["count"] + COUNT - now)) if self.on and "count" in self.now else None
             return {"able": bool(self.power), "on": self.on, "since": self.now["since"], "over": self.now.get("over"), "why": self.now.get("why"), "off": self.now["off"], "restart": self.now["restart"], "left": left, "off_at": int(self.now["count"] + COUNT) if left is not None else None,
                     "chats": [{"session": key, **{k: c.get(k) for k in ("title", "project", "agent", "place", "stage", "at", "next", "note", "report", "left", "error")}, "again": c["tries"] + c["limits"],
-                               "broken": not self.on and c["stage"] in BROKEN} for key, c in self.now["chats"].items()]}
+                               "broken": not self.on and c["stage"] in BROKEN} for key, c in sorted(self.now["chats"].items(), key=lambda one: not self.on and one[1]["stage"] in FINAL)]}
 
 
 def power_off(run):
