@@ -633,6 +633,14 @@ def stay_awake():
 KNOWN = {}      # what was read from small files that the board needs at every look, with their stamps
 
 
+def printed(place, file):
+    """When a command in the background wrote into its file last."""
+    try:
+        return os.path.getmtime(place.real(file) if place else file)
+    except OSError:
+        return 0
+
+
 def once(file, read, *beside):
     """What read(file) gives; the disk is read again only when the file, or one of those beside it, has changed. A failure is not remembered.
     What it gives is shared: nobody changes it."""
@@ -973,7 +981,7 @@ class Board:
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
         self.used = folder / "board-used.json"             # {project: {place: {folder, at}}}: where the person has last wanted to work
         self.veils = folder / "board-hidden.json"          # {project: when the person took it off the list}
-        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()))
+        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign)
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.away = folder / "board-limits.json"           # limits the person does not want to see over the board
@@ -1099,7 +1107,7 @@ class Board:
         with self.lock:
             self.data = self.build(now)
         self.watch_over(now)
-        if self.night.busy or any(card.get("works") and not (card.get("watch") and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
+        if self.night.busy or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
             self.awake()
         self.clock.seen = time.time()       # a long reading is not a sleep
         self.keep()
@@ -1142,6 +1150,19 @@ class Board:
             return False
         live, chat, now = self.lives.get(session), next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None), time.time()
         return not (live and chat and any(not c.get("until") or c["until"] > now for c in helpers.commands(chat.run, live.get("at") or 0)))
+
+    def last_sign(self, session):
+        """When the chat, one of its helpers or a command of theirs wrote last."""
+        own, path = self.helping.found.get(session, {}), next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
+        if not path:
+            return 0
+        place, signs = self.places.get(self.where.get(path)), [self.chats[path].last]
+        works = [own[h["id"]] for c in self.data.get("cards", []) if c.get("session") == session for h in c.get("helpers") or [] if h["state"] == "works" and h["id"] in own]
+        for chat, since in [(self.chats[path], (self.lives.get(session) or {}).get("at") or 0), *((self.chats[p], 0) for p in works if p in self.chats)]:
+            signs.append(chat.last)
+            for c in helpers.commands(chat.run, since):
+                signs += [c["at"], printed(place, c["file"]) if c.get("file") else 0]
+        return max(signs)
 
     def carry_on(self, session, hung):
         """A chat that has stopped halfway goes on. A hung one is stopped first, and only when it is surely gone its log is continued."""
@@ -1394,13 +1415,7 @@ class Board:
         """What is wrong with a chat that counts as busy, None when it works."""
         since, own = (self.lives.get(chat.session) or {}).get("at") or 0, self.helping.found.get(chat.session, {})
         works = [{"last": h["last"], "commands": helpers.commands(self.chats[own[h["id"]]].run)} for h in info["helpers"] if h["state"] == "works"]
-
-        def printed(file):
-            try:
-                return os.path.getmtime(place.real(file) if place else file)
-            except OSError:
-                return 0
-        return watching.judge({"last": chat.last, "asked": chat.run["asked"], "commands": helpers.commands(chat.run, since), "helpers": works}, now, self.clock.woke, printed)
+        return watching.judge({"last": chat.last, "asked": chat.run["asked"], "commands": helpers.commands(chat.run, since), "helpers": works}, now, self.clock.woke, lambda file: printed(place, file))
 
     def left(self, card):
         """How many files a finished chat has changed and not put into git."""

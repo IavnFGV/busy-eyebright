@@ -3,7 +3,7 @@ and turns the computer off when nobody can go on without the person. One night a
 
 A question, a failure and a limit wait till the morning with the computer off: the summary keeps them. Every doubt keeps it on: a chat that is not seen
 any more or goes in an unclear way, and whatever a chat has begun and has not ended. Nobody is ever answered for the person.
-With `force` a doubt is waited for only an hour, the whole night has an end, and programs are closed whatever is not saved in them.
+With `force` a doubt is waited for only an hour after the last sign of life, the whole night has an end, and programs are closed whatever is not saved in them.
 """
 import threading
 import time
@@ -17,7 +17,7 @@ GRACE = 180                 # a continued chat gets so long to begin
 AGAIN = 3600                # when a limit renews is not known
 GAP = 120                   # nobody has looked for so long: the computer slept, or the board could not read the chats
 LONGEST = 16 * 3600         # one night
-DOUBT = 3600                # by force: so long a chat may be silent, unseen, or leave a command behind
+DOUBT = 3600                # by force: so long a chat, its helpers and commands may be silent or unseen
 WORDS, KEPT = 80, 1500      # letters: a shorter last word is no report; how much of it is kept
 FINAL = ("done",)
 HELD = ("asks", "stuck", "limit", "failed")      # without the person, or a restart that is still to come, these go no further
@@ -29,10 +29,11 @@ def stage(card):
     if not card or card.get("lost"):
         return "gone"
     column, level = card["col"], (card.get("watch") or {}).get("level")
+    # A chat may write its question down and go on with the rest. A hung one is not continued then: the question would count as answered.
+    if card.get("works") and not (column == "ask" and level == "stuck"):
+        return level if level in ("doubt", "stuck") else "works"
     if column == "ask":
         return "asks"
-    if card.get("works"):
-        return level if level in ("doubt", "stuck") else "works"
     if column == "stuck":
         return "limit" if (card.get("reply") or {}).get("how") == "limit" else "failed"
     return "done" if column in ("ok", "hand", "later") else "gone"
@@ -41,10 +42,11 @@ def stage(card):
 class Night:
     """act(session, stops): continue a chat, stopping the hung one first; it may take minutes and raises when nothing came of it.
     power(force): turn the computer off; None where that must never happen. renews(card): when the limit of a chat renews, or None.
-    words(session): the last words of a chat. idle(session): whether neither a command nor a helper of the chat goes on."""
+    words(session): the last words of a chat. idle(session): whether neither a command nor a helper of the chat goes on.
+    sign(session): when the chat, a helper or a command of it wrote last, 0 when that is not known."""
 
-    def __init__(self, file, act, words, idle, renews, power=None):
-        self.file, self.act, self.words, self.idle, self.renews, self.power = file, act, words, idle, renews, power
+    def __init__(self, file, act, words, idle, renews, sign, power=None):
+        self.file, self.act, self.words, self.idle, self.renews, self.sign, self.power = file, act, words, idle, renews, sign, power
         self.lock, self.acting, self.last = threading.RLock(), set(), 0
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
         try:
@@ -182,7 +184,10 @@ class Night:
         if chat["stage"] in FINAL or not self.now["off"] or chat.get("next"):
             return chat["stage"] in FINAL
         since = chat.get("tail") or (chat["at"] if chat["stage"] in (*HELD, "doubt", "gone") else now)
-        return chat["stage"] in HELD and self.idle(key) or bool(self.now.get("force")) and now - since >= DOUBT
+        if chat["stage"] in HELD and self.idle(key):
+            return True
+        # A forgotten command is told from a working one by its output.
+        return bool(self.now.get("force")) and now - since >= DOUBT and now - self.sign(key) >= DOUBT
 
     def finish(self, now):
         """Is everything over? Then the night ends, or the computer is turned off after a countdown that any change stops."""
