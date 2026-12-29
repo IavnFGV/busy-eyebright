@@ -2607,7 +2607,8 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertRegex(rows[3], r"^\|Gemini\|+Antigravity\|+3\|h\|45\|m\|60\|%\|(\w+ )?\d\d:\d\d\|5 h")
         self.assertEqual(set(tags), {"div", "p", "span", "b", "small", "i", "u", "s", "svg", "path", "label", "input"})
         # The coloured part is what is left, the pointer is what an even spending would leave, the stripes are between them. No pointer without the end of the period, nothing coloured after it.
-        self.assertEqual(bars, [["ind bad", ["5%", "5%"]], ["ind", []], ["ind", ["80%"]], ["ind", ["80%"]], ["ind fast", ["60%", "15%", "75%"]]])
+        mark = "clamp(4px,%d%%,100%% - 4px)"     # at the very edge it stays in its own cell
+        self.assertEqual(bars, [["ind bad", ["5%", mark % 5]], ["ind", []], ["ind", ["80%"]], ["ind", ["80%"]], ["ind fast", ["60%", "15%", mark % 75]]])
         self.assertRegex(cards[0], r"5 hours\|5 %\|+evenly: 5%\|Renews in 15\u00a0m, [^|]+\|Week\|renewed\|+Show on the board$")
         self.assertRegex(cards[3], r"evenly: 75%\|Runs out in 1\u00a0h 53\u00a0m\|Renews in 3\u00a0h 45\u00a0m, ")     # 40% went in 75 minutes
         self.assertRegex(spoken[3], r"^Antigravity · Gemini\. 5 hours: 60% left\. Runs out in 1\u00a0h 53\u00a0m Renews in ")
