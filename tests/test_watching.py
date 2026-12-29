@@ -69,6 +69,7 @@ class Rules(unittest.TestCase):
         why = lambda left=0, **more: (watching.settled({**card, **more}, self.now, lambda card: left) or {}).get("why")
         self.assertEqual([why(col="ask"), why(col="ask", old=True), why(col="ask", at=self.now - 60), why(col="stuck"), why(col="stuck", watch={"why": "request"}), why(col="now")],
                          ["waits", None, None, "stopped", "request", None])
+        self.assertEqual([why(col="ask", works=True), why(col="ask", works=True, watch={"why": "helper"})], ["waits", "helper"])
         self.assertEqual([why(3, col="ok"), why(0, col="ok"), why(None, col="ok"), why(3, col="ok", at=self.now - 30), why(3, col="later")], ["git", None, None, None, None])
 
 
@@ -135,6 +136,23 @@ class Watching(Made):
         self.board.look_after({"what": "stop"})
         self.assertEqual((self.board.data["night"]["on"], self.board.data["night"]["why"]), (False, "person"))
         self.assertRaises(ValueError, self.board.look_after, {"what": "sleep"})
+
+    def test_a_question_on_the_board_does_not_hide_the_work(self):
+        self.log("a", (90, "user", "делай"), (89, "tool", ("t", "Bash", {"command": "make", "description": "Собрать"})), (88, "result", ("t", {"backgroundTaskId": "b", "backgroundOutputPath": str(self.home / "out")})), (87, "agent", "Жду сборку."))
+        self.live("a", "busy")
+        session = self.card("a")["session"]
+        self.board.record([{"id": "mark1", "col": "ask", "title": "Цвет", "q": ["Какой цвет?"], "session": session, "at": self.now - 80 * MINUTE}])
+        self.assertEqual((self.watch("a"), self.card("a")["works"]), (("ask", "doubt", "command"), True))
+        self.assertAlmostEqual(self.board.last_sign(session), self.now - 87 * MINUTE, delta=5)
+        (self.home / "out").write_text("ok")
+        os.utime(self.home / "out", (self.now - 60,) * 2)
+        self.assertEqual((self.watch("a"), self.card("a")["works"]), (("ask", "note", "waits"), True))
+        self.assertAlmostEqual(self.board.last_sign(session), self.now - 60, delta=5)         # the command prints
+        self.log("a", (85, "user", "Считай"), (0.5, "agent", "Считаю."), helper="one")
+        self.meta("a", "one")
+        self.card("a")
+        self.assertAlmostEqual(self.board.last_sign(session), self.now - 30, delta=5)         # its helper writes
+        self.assertEqual(self.board.last_sign("nobody"), 0)
 
     def test_a_hung_chat_is_gone_before_it_goes_on(self):
         order, live = [], [True, True, False]

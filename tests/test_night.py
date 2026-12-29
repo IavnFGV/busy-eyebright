@@ -14,7 +14,7 @@ class NightCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.file, self.acts, self.offs, self.forced, self.calm, self.renew = Path(temp.name) / "night.json", [], [], [], True, None
+        self.file, self.acts, self.offs, self.forced, self.calm, self.renew, self.sign = Path(temp.name) / "night.json", [], [], [], True, None, 0
         self.at = 1_800_000_000
         clock = unittest.mock.patch("night.time.time", lambda: self.at)
         clock.start()
@@ -23,7 +23,7 @@ class NightCase(unittest.TestCase):
 
     def make(self, power=True):
         made = night.Night(self.file, lambda key, hung: self.acts.append((key, hung)), lambda key: "Сделано всё, что просили. " * 6 if key != "short" else "Готово.", lambda key: self.calm,
-                           lambda card: self.renew, (lambda force: (self.offs.append(self.at), self.forced.append(force))) if power else None)
+                           lambda card: self.renew, lambda key: self.sign, (lambda force: (self.offs.append(self.at), self.forced.append(force))) if power else None)
         made.begin = lambda job: job()
         return made
 
@@ -92,6 +92,49 @@ class NightCase(unittest.TestCase):
             self.assertEqual((self.offs, self.night.busy), ([], True), name)
             self.go(*([card] if card else []), seconds=night.CALM + night.COUNT + 180)
             self.assertEqual((len(self.offs), self.forced[-1], self.night.now["why"]), (1, True, "off"), name)
+
+    def test_a_chat_that_works_beside_its_question_is_waited_for(self):
+        both = self.card(col="ask", works=True, q=["Какой цвет?"])
+        for force in (False, True):
+            self.offs.clear()
+            self.night = self.make()
+            self.night.start([self.card()], True, True, force)
+            self.go(both, seconds=5 * 3600)
+            self.assertEqual((self.stages(), self.offs, self.night.busy), ({"a": "works"}, [], True), force)
+            self.go(self.card(col="ask"), seconds=night.CALM + 60)  # now it has stopped at the question
+            self.assertIsNotNone(self.night.told(self.at)["left"], force)
+            self.go(both)                                           # and goes on during the countdown
+            self.assertIsNone(self.night.told(self.at)["left"], force)
+            self.go(both, seconds=3600)
+            self.assertEqual(self.offs, [], force)
+            self.go(self.card(col="ask"), seconds=night.CALM + night.COUNT + 90)
+            self.assertEqual(len(self.offs), 1, force)
+
+    def test_a_silent_or_hung_chat_with_a_question(self):
+        self.night.start([self.card()], True, True, True)
+        self.go(self.card(col="ask", works=True, watch={"level": "doubt"}), seconds=night.DOUBT + night.CALM + night.COUNT + 180)
+        self.assertEqual(len(self.offs), 1)
+        self.night = self.make()
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="ask", works=True, watch={"level": "stuck"}), seconds=1800)
+        self.assertEqual((self.acts, self.stages()), ([], {"a": "asks"}))        # a restart would take the question off the board
+
+    def test_by_force_the_hour_begins_after_the_last_sign_of_life(self):
+        for col in ("ask", "ok"):
+            self.offs.clear()
+            self.night, self.calm = self.make(), False
+            self.night.start([self.card()], True, True, True)
+            for _ in range(180):                                    # three hours: a helper or a command writes
+                self.sign = self.at
+                self.go(self.card(col=col), seconds=60)
+            self.assertEqual((self.offs, self.night.told(self.at)["left"]), ([], None), col)
+            self.go(self.card(col=col), seconds=night.DOUBT + night.CALM + 60)
+            self.assertIsNotNone(self.night.told(self.at)["left"], col)
+            self.sign = self.at                                     # it writes again during the countdown
+            self.go(self.card(col=col))
+            self.assertIsNone(self.night.told(self.at)["left"], col)
+            self.go(self.card(col=col), seconds=night.DOUBT + night.CALM + night.COUNT + 180)
+            self.assertEqual(len(self.offs), 1, col)
 
     def test_by_force_a_working_chat_is_waited_for_till_the_end_of_the_night(self):
         self.night.start([self.card()], True, True, True)
