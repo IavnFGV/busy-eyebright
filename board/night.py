@@ -3,6 +3,7 @@ and turns the computer off when nobody can go on without the person. One night a
 
 A question, a failure and a limit wait till the morning with the computer off: the summary keeps them. Every doubt keeps it on: a chat that is not seen
 any more or goes in an unclear way, and whatever a chat has begun and has not ended. Nobody is ever answered for the person.
+With `force` a doubt is waited for only an hour, the whole night has an end, and programs are closed whatever is not saved in them.
 """
 import threading
 import time
@@ -16,6 +17,7 @@ GRACE = 180                 # a continued chat gets so long to begin
 AGAIN = 3600                # when a limit renews is not known
 GAP = 120                   # nobody has looked for so long: the computer slept, or the board could not read the chats
 LONGEST = 16 * 3600         # one night
+DOUBT = 3600                # by force: so long a chat may be silent, unseen, or leave a command behind
 WORDS, KEPT = 80, 1500      # letters: a shorter last word is no report; how much of it is kept
 FINAL = ("done",)
 HELD = ("asks", "stuck", "limit", "failed")      # without the person, or a restart that is still to come, these go no further
@@ -38,7 +40,7 @@ def stage(card):
 
 class Night:
     """act(session, stops): continue a chat, stopping the hung one first; it may take minutes and raises when nothing came of it.
-    power(): turn the computer off; None where that must never happen. renews(card): when the limit of a chat renews, or None.
+    power(force): turn the computer off; None where that must never happen. renews(card): when the limit of a chat renews, or None.
     words(session): the last words of a chat. idle(session): whether neither a command nor a helper of the chat goes on."""
 
     def __init__(self, file, act, words, idle, renews, power=None):
@@ -64,14 +66,14 @@ class Night:
         except OSError:
             pass                    # the night goes on without the file; the next change tries again
 
-    def start(self, cards, restart, off):
+    def start(self, cards, restart, off, force=False):
         """False when nobody works."""
         with self.lock:
             busy = [c for c in cards if c.get("works") and c.get("session") and not c.get("opens")]
             if not busy:
                 return False
             at = time.time()
-            self.now = {"since": at, "seen": at, "restart": bool(restart), "off": bool(off and self.power), "chats": {}}
+            self.now = {"since": at, "seen": at, "restart": bool(restart), "off": bool(off and self.power), "force": bool(force and off and self.power), "chats": {}}
             self.step(cards, at)
             return True
 
@@ -86,14 +88,14 @@ class Night:
         """The computer is not turned off; the watching goes on."""
         with self.lock:
             if self.on:
-                self.now.update(off=False)
+                self.now.update(off=False, force=False)
                 self.now.pop("count", None)
                 self.keep()
 
     @property
     def busy(self):
         """Somebody still works or is going to be continued, or the computer is about to be turned off: it must not fall asleep."""
-        return self.on and (self.now["off"] and "calm" in self.now or any(c["stage"] in ("works", "goes") or c["stage"] in ("stuck", "limit", "failed") and c.get("next") for c in self.now["chats"].values()))
+        return self.on and (self.now.get("force") or self.now["off"] and "calm" in self.now or any(c["stage"] in ("works", "goes") or c["stage"] in ("stuck", "limit", "failed") and c.get("next") for c in self.now["chats"].values()))
 
     def step(self, cards, now):
         """One look at the board."""
@@ -124,6 +126,9 @@ class Night:
         found = stage(card)
         if found == "done" and not self.idle(key):
             found = "works"         # the chat has said its last word, but what it has begun still goes on
+            chat.setdefault("tail", now)
+        else:
+            chat.pop("tail", None)
         if chat.get("went") and found in ("stuck", "limit", "failed", "doubt", "gone") and now - chat["went"] < GRACE:
             found = "goes"          # the card still tells about the time before
         if found != chat["stage"]:
@@ -172,16 +177,20 @@ class Night:
                     chat.pop("error", None)
                 self.keep()
 
-    def rests(self, key, chat):
+    def rests(self, key, chat, now):
         """Nothing more comes of this chat tonight. While the computer stays on, a question may still be answered, so there only the done ones count."""
-        return chat["stage"] in FINAL or self.now["off"] and chat["stage"] in HELD and not chat.get("next") and self.idle(key)
+        if chat["stage"] in FINAL or not self.now["off"] or chat.get("next"):
+            return chat["stage"] in FINAL
+        since = chat.get("tail") or (chat["at"] if chat["stage"] in (*HELD, "doubt", "gone") else now)
+        return chat["stage"] in HELD and self.idle(key) or bool(self.now.get("force")) and now - since >= DOUBT
 
     def finish(self, now):
         """Is everything over? Then the night ends, or the computer is turned off after a countdown that any change stops."""
-        if self.acting or not all(self.rests(key, chat) for key, chat in self.now["chats"].items()):
+        late = now - self.now["since"] > LONGEST
+        if not (late and self.now.get("force")) and (self.acting or not all(self.rests(key, chat, now) for key, chat in self.now["chats"].items())):
             self.now.pop("calm", None)
             self.now.pop("count", None)
-            if now - self.now["since"] > LONGEST:
+            if late:
                 self.close("long", now)
             return
         calm = self.now.setdefault("calm", now)
@@ -192,7 +201,7 @@ class Night:
         count = self.now.setdefault("count", now)
         if now - count >= COUNT:
             self.close("off", now)          # written first: after the start the person finds the whole story
-            self.power()
+            self.power(bool(self.now.get("force")))
 
     def told(self, now):
         """For the page and the app."""
@@ -200,14 +209,14 @@ class Night:
             if not self.now:
                 return {"able": bool(self.power)}
             left = max(0, int(self.now["count"] + COUNT - now)) if self.on and "count" in self.now else None
-            return {"able": bool(self.power), "on": self.on, "since": self.now["since"], "over": self.now.get("over"), "why": self.now.get("why"), "off": self.now["off"], "restart": self.now["restart"], "left": left, "off_at": int(self.now["count"] + COUNT) if left is not None else None,
+            return {"able": bool(self.power), "on": self.on, "since": self.now["since"], "over": self.now.get("over"), "why": self.now.get("why"), "off": self.now["off"], "force": bool(self.now.get("force")), "restart": self.now["restart"], "left": left, "off_at": int(self.now["count"] + COUNT) if left is not None else None,
                     "chats": [{"session": key, **{k: c.get(k) for k in ("title", "project", "agent", "place", "stage", "at", "next", "note", "report", "left", "error")}, "again": c["tries"] + c["limits"],
                                "broken": not self.on and c["stage"] in BROKEN} for key, c in sorted(self.now["chats"].items(), key=lambda one: not self.on and one[1]["stage"] in FINAL)]}
 
 
-def power_off(run):
-    """Without a delay of its own: with one Windows closes programs by force, and what is not saved in them is lost."""
-    run(["shutdown.exe", "/s", "/t", "0"], creationflags=0x08000000)
+def power_off(run, force=False):
+    """Without a delay of its own: with one Windows closes programs by force, and what is not saved in them is lost. That is only for the one who has asked."""
+    run(["shutdown.exe", "/s", *(["/f"] if force else []), "/t", "0"], creationflags=0x08000000)
 
 
 def renewal(limits, card, now):

@@ -135,10 +135,11 @@ The Projects tab shows where every project lies, who has already worked in it an
 - **"Archive"** takes a project you do not need off the list and out of "New task". The folder, the chats and the spending stay. Bring it back from "Archive" at the end of the list; it also comes back by itself when you write in a chat of this project again.
 
 ### Night watch
-The button "Night watch" above the board is there while somebody works. Eyebright writes down how each chat ends, and in the morning "Summary of the night" stands in its place: who is done and with what report, who waits for an answer, who has stopped.
+The button "Night watch" always stands above the board. If nobody works, Eyebright says so. Press it while chats work: Eyebright writes down how each chat ends, and in the morning "Summary of the night" stands in its place: who is done and with what report, who waits for an answer, who has stopped.
 
 - **Chats that have stopped can be continued.** After a hang or a break at most twice a chat, after a limit when it renews. A chat with a command or a helper still running and a chat in a terminal window of yours are left alone.
-- **The computer can be turned off when nobody works any more.** Tick the box and leave. Questions, errors and a used-up limit do not keep it on: in the morning they are on the board and first in the summary. With a command still running in the background, a restart to come, a chat that is strangely quiet or not seen, the computer stays on. 5 minutes before it turns off the board opens with the button "Keep it on". Programs with unsaved work are not closed by force.
+- **The computer can be turned off when nobody works any more.** Tick the box and leave. Questions, errors and a used-up limit do not keep it on: in the morning they are on the board and first in the summary. With a command still running in the background, a restart to come, a chat that is strangely quiet or not seen, the computer stays on. 5 minutes before it turns off the board opens with the button "Keep it on".
+- **It can be turned off in any case.** There is a box of its own for that. The chats go as far as they can, but one that is silent for an hour, is not seen any more or has left a command running is not waited for, and after 16 hours nobody is. Programs are closed by force, and unsaved work in them is lost. The warning 5 minutes ahead stays. Without the next box programs with unsaved work are not closed by force.
 - Eyebright never answers the questions of chats for you. Chats begun later are watched too.
 - The window may be closed, but do not exit Eyebright itself: the watch would break off. Then the chats that are not done have the button "Continue" in the summary.
 
