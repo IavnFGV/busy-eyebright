@@ -3,17 +3,19 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 
 namespace BusyEyebright.Keeping;
 
 /// <summary>Holds terminals while windows come and go. It leaves by itself soon after the last of them.</summary>
 /// <param name="allowed">Whether a program may speak to it, by the path of its file.</param>
-internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan idle)
+/// <param name="remembered">Bytes of a screen for the one who joins later.</param>
+internal sealed partial class Keeper(string name, Func<string?, bool> allowed, TimeSpan idle, int remembered = 2 << 20)
 {
     internal const int Version = 1;
-    private const int Remembered = 2 << 20; // Bytes of a screen for the one who joins later.
     private static readonly TimeSpan News = TimeSpan.FromDays(1); // How long an end waits for somebody to hear of it.
     private readonly Dictionary<string, Held> all = [];
     private int guests;
@@ -82,7 +84,7 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
                     if (held?.Over != null) all.Remove(key);
                 }
                 else if (ask.Do == "open" && held is null or { Over: not null } && ask.Line is { } line)
-                    try { (all[key], fresh) = (held = new Held(line, ask), true); }
+                    try { (all[key], fresh) = (held = new Held(line, ask, remembered), true); }
                     catch (Win32Exception error) { (held, problem) = (null, error.Message); }
             }
         }
@@ -172,17 +174,25 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
     }
 
     /// <summary>One program, what its screen has said lately with the sizes it was said for, and the windows that look at it.</summary>
-    private sealed class Held
+    private sealed partial class Held
     {
         private readonly List<Eye> eyes = [];
         private readonly Queue<(byte Kind, byte[] Body)> past = [];
         private readonly Terminal terminal;
         private byte[] began; // The size at the beginning of the past.
+        private readonly int remembered;
         private int length, cols, rows;
         private bool cut;
+        private readonly SortedDictionary<int, bool> modes = []; // The whole screen, the mouse and the like, as the forgotten beginning has left them.
+        private string torn = ""; // A word to the terminal may lie in two pieces.
+        private const int Together = 2026; // Hold the picture until it is whole: it is over in a moment, and for a late guest it would never end.
 
-        internal Held(string line, Ask ask)
+        [GeneratedRegex(@"\e\[\?([0-9;]{1,40})([hl])")]
+        private static partial Regex Mode();
+
+        internal Held(string line, Ask ask, int remembered)
         {
+            this.remembered = remembered;
             (cols, rows) = (ask.Cols, ask.Rows);
             began = Wire.Size(cols, rows);
             terminal = new Terminal(line, ask.Folder, ask.Environment ?? [], cols, rows, Hear);
@@ -197,6 +207,7 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
             lock (past)
             {
                 eye.Tell(Wire.Sized, began);
+                if (modes.Count > 0) eye.Tell(Wire.Said, Encoding.ASCII.GetBytes(string.Concat(modes.Select(mode => $"\e[?{mode.Key}{(mode.Value ? 'h' : 'l')}"))));
                 if (fresh) eye.Tell(Wire.Live, []);
                 foreach (var (kind, piece) in past) eye.Tell(kind, piece);
                 if (!fresh) eye.Tell(Wire.Live, []);
@@ -225,6 +236,15 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
 
         internal void End() => terminal.End();
 
+        private void Forget(byte[] piece)
+        {
+            var said = torn + Encoding.Latin1.GetString(piece);
+            foreach (Match match in Mode().Matches(said))
+                foreach (var word in match.Groups[1].Value.Split(';'))
+                    if (int.TryParse(word, out var mode) && mode != Together) modes[mode] = match.Groups[2].Value == "h";
+            torn = said.LastIndexOf('\e') is >= 0 and var last && said.Length - last < 50 ? said[last..] : "";
+        }
+
         private void Hear(byte kind, byte[] body)
         {
             Eye[] all;
@@ -235,11 +255,15 @@ internal sealed class Keeper(string name, Func<string?, bool> allowed, TimeSpan 
                 {
                     past.Enqueue((kind, body));
                     length += body.Length;
-                    while (length > Remembered && past.Count > 1)
+                    while (length > remembered && past.Count > 1)
                     {
                         var (old, piece) = past.Dequeue();
                         if (old == Wire.Sized) began = piece;
-                        else (length, cut) = (length - piece.Length, true);
+                        else
+                        {
+                            (length, cut) = (length - piece.Length, true);
+                            Forget(piece);
+                        }
                     }
                 }
                 all = [.. eyes];

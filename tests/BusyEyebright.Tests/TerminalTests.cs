@@ -36,9 +36,9 @@ public sealed class TerminalTests : IDisposable
 
         internal string Text { get { lock (all) return all.ToString(); } }
 
-        internal async Task Hears(string word)
+        internal async Task Hears(string word, int seconds = 10)
         {
-            for (var i = 0; i < 400 && !Text.Contains(word); i++) await Task.Delay(25);
+            for (var i = 0; i < seconds * 40 && !Text.Contains(word); i++) await Task.Delay(25);
             Assert.Contains(word, Text);
         }
     }
@@ -122,6 +122,28 @@ public sealed class TerminalTests : IDisposable
         // The end waits until somebody has heard of it.
         Assert.Equal([new Kept("chat-1", 3)], (await Keepers.Tell(name, new("list")))!.All);
         Assert.Empty((await Keepers.Tell(name, new("forget", "chat-1")))!.All);
+        again.Dispose();
+        await living.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task ALongPastKeepsTheWholeScreen()
+    {
+        var name = "busy-eyebright-keeper-test." + Guid.NewGuid().ToString("N");
+        var living = new Keeper(name, _ => true, TimeSpan.FromSeconds(1), 2000).Live();
+        var (first, second) = (new Ear(), new Ear());
+        // More than the keeper remembers comes after the first words, which turn on the whole screen.
+        const string much = "[Console]::Write([char]27+'[?1049h');$s='x'*110;for($i=0;$i -lt 60;$i++){[Console]::WriteLine($s+$i)};[Console]::Write('done');[void][Console]::ReadLine()";
+        using var look = await Keepers.Look(name, new Ask("open", "chat-1", Terminal.Line(["powershell.exe", "-NoProfile", "-Command", much]), null, Around, 120, 30), first.Hear);
+        await first.Hears("done", 20);
+        using var again = await Keepers.Look(name, new Ask("join", "chat-1", null, null, null, 120, 30), second.Hear);
+        await second.Hears("done");
+        Assert.Contains("\e[?1049h", second.Text[..200]);
+        Assert.DoesNotContain("x0\r", second.Text); // The beginning is forgotten indeed.
+        again!.End();
+        look!.Dispose();
+        await Soon(second);
+        await Keepers.Tell(name, new("forget", "chat-1"));
         again.Dispose();
         await living.WaitAsync(TimeSpan.FromSeconds(10));
     }
