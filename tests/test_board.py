@@ -165,7 +165,8 @@ class Case(unittest.TestCase):
             self.chat(k, (9, "user", "делай"), (8, "agent", "Выпустить?"), cwd=str(self.home))
         self.live(window, "idle")
         (self.home / ".claude" / "sessions" / "b.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": back, "status": "idle", "kind": "bg", "jobId": "0a1b2c3d"}))
-        self.board.popen = lambda *a, **o: self.fail("the board itself starts nothing")
+        self.board.popen = lambda *a, **o: self.fail("the board itself opens no window")
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 1, b"", b"Workspace not trusted.")       # Claude asks about it in its own terminal
         self.cards()
         ask = lambda k: self.board.terminal({"session": k, "start": ["calc.exe"], "folder": "C:/"})
         with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
@@ -177,6 +178,29 @@ class Case(unittest.TestCase):
         self.assertEqual([(w["start"][1:], w["folder"], w["attach"]) for w in ways.values()], [(["--resume", closed], str(self.home), False), (["attach", "0a1b2c3d"], str(self.home), True)])
         self.assertTrue(all("claude" in w["start"][0] for w in ways.values()))
         self.assertFalse([k for w in ways.values() for k, v in w["environment"].items() if os.environ.get(k) == v])
+
+    def test_a_closed_chat_goes_on_in_the_background(self):
+        """Then it is like one begun from the board: the same number, account and folder, and Claude itself keeps it."""
+        key, ran, answer = "0a1b2c3d-0000-4000-8000-000000000001", [], ["backgrounded · 0a1b2c3d (idle — send a prompt to start)"]
+        self.chat(key, (9, "user", "делай"), (8, "agent", "Выпустить?"), cwd=str(self.home))
+        self.cards()
+
+        def run(args, input=b"", **options):
+            ran.append((args[1:], input, options["cwd"]))
+            if "--resume" in args and "0a1b2c3d" in answer[0]:
+                (self.home / ".claude" / "sessions" / "b.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": key, "status": "idle", "kind": "bg", "jobId": "0a1b2c3d"}))
+            return subprocess.CompletedProcess(args, 0, answer[0].encode(), b"")
+        self.board.run = run
+        with unittest.mock.patch.object(board, "WIN", True), unittest.mock.patch.object(board, "alive_windows", lambda pid: True):
+            ways = [self.board.terminal({"session": key}) for _ in range(2)]
+            self.assertEqual([(w["start"][1:], w["folder"], w["attach"]) for w in ways], [(["attach", "0a1b2c3d"], str(self.home), True)] * 2)
+            self.assertEqual(ran, [(["--bg", "--resume", key], b"", str(self.home))])      # the second time it works already
+            # A copy instead of the chat itself is taken away.
+            (self.home / ".claude" / "sessions" / "b.json").unlink()
+            answer[0], ran[:] = "backgrounded · 99999999 · чат", []
+            self.board.wait = lambda place, job: "99999999-0000-4000-8000-000000000001"
+            self.assertRaises(ValueError, self.board.terminal, {"session": key})
+            self.assertEqual([a[0] for a in ran[1:]], [["stop", "99999999"], ["rm", "99999999"]])
 
     def test_the_terminal_waits_for_a_chat_that_is_being_born(self):
         """Claude tells the number of a new chat about a second before the chat itself is there."""

@@ -993,7 +993,7 @@ class Board:
             self.line = [str(key) for key in json.loads(self.lines.read_text(encoding="utf-8"))]
         except (OSError, ValueError, TypeError):
             self.line = None
-        self.lock, self.starting = threading.Lock(), threading.Lock()
+        self.lock, self.starting, self.resuming = threading.Lock(), threading.Lock(), threading.Lock()        # resuming: two at once would make a copy of the chat
         self.awake, self.program = stay_awake, asking.program
         self.sender = sending.Sender(self, folder, self.plans.held)
         self.opening = opening.Openings(folder / "board-opening.json", self.store)      # chats of Codex and Antigravity begun from here
@@ -2262,8 +2262,20 @@ class Board:
                 if error.key != "board.no_chat" or session not in self.begun or time.time() > end:
                     raise
             time.sleep(0.2)
+        if program == "claude" and args[0] == "--resume":
+            args = self.resume(session) or args
         start, options = self.command(place, args, cwd, config, program)
         return self.told_way(start, options, args[0] == "attach")
+
+    def resume(self, session):
+        """A closed chat of Claude goes on in the background, as one begun from here does: Claude itself keeps it and shows its last page. None when it cannot,
+        as in a folder that is not trusted yet: Claude asks about that only in a terminal of its own."""
+        with self.resuming:
+            place, chat, live, config = self.find(session)
+            if live:        # somebody has been faster
+                return self.way(session)[1]
+            job, _ = self.sender.background(place, chat, config)
+            return ["attach", job] if job else None
 
     @staticmethod
     def told_way(start, options, attach):

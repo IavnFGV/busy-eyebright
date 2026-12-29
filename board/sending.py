@@ -624,36 +624,43 @@ class Sender:
 
     # Claude Code
 
-    def wake(self, letter, place, chat, config, text, log):
-        """A closed chat goes on in the background, under its own number and with its own settings."""
+    def background(self, place, chat, config, text=""):
+        """A closed chat of Claude goes on in the background, under its own number and with its own settings: (its job or None, what Claude said). Without a text it only waits for one."""
         def claude(args, given=b""):
             start, options = place.claude(args, chat.home, config, False, whole="--bg" in args)
             done = self.board.run(start, input=given, capture_output=True, timeout=120, creationflags=HIDDEN, **options)
             return done.returncode, *(starting.COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
-        if not log.path:            # it would go on, but remember nothing
-            raise texts.Refusal("board.no_log")
-        if place.live().get(chat.session):          # it was opened a moment ago
-            raise texts.Refusal("board.is_opening")
         before = {live["job"] for live in place.live().values()}
-        letter["gone"] = True
         try:
             code, out, err = claude(["--bg", "--resume", chat.session], text.encode("utf-8"))
         except FileNotFoundError:
             raise texts.Refusal("board.no_claude") from None
         job = starting.STARTED.search(out)
+        if code == 127:
+            raise texts.Refusal("board.no_claude")
         if code or not job:
-            if log.has(text):
-                return "came"
-            if code == 127:
-                raise texts.Refusal("board.no_claude")
             err = "\n".join(line for line in err.splitlines() if not line.startswith("bash: "))
-            raise texts.Refusal("board.not_sent", error=squeezed(err or out)[:300] or code)
+            return None, squeezed(err or out)[:300] or code
         if job[1] != chat.session[:8] or "started a copy" in err:
             whose = self.board.wait(place, job[1])
             if whose and whose != chat.session and job[1] not in before:        # only the copy that was made just now is taken away
                 claude(["stop", job[1]])
                 claude(["rm", job[1]])
                 raise texts.Refusal("board.copied")
+        return job[1], ""
+
+    def wake(self, letter, place, chat, config, text, log):
+        if not log.path:            # it would go on, but remember nothing
+            raise texts.Refusal("board.no_log")
+        with self.board.resuming:
+            if place.live().get(chat.session):          # it was opened a moment ago
+                raise texts.Refusal("board.is_opening")
+            letter["gone"] = True
+            job, error = self.background(place, chat, config, text)
+        if not job:
+            if log.has(text):
+                return "came"
+            raise texts.Refusal("board.not_sent", error=error)
         return "came" if log.wait(text, 20) else "unknown"
 
     def attached(self, place, job, session):
