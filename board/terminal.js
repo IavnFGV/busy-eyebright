@@ -30,7 +30,7 @@ function view(box,key,agent,how,over,entered){
  function measure(){if(!x||!screen.clientWidth||!screen.clientHeight)return null;let d;for(const f of FONTS){if(x.options.fontSize!=f)x.options.fontSize=f;d=fit.proposeDimensions();if(d&&d.cols>=COLS)break}return d&&d.cols&&d.rows?d:null}
  function settle(){if(!live&&state=='works')return;const d=measure();if(!d)return;x.resize(d.cols,d.rows);const now=d.cols+'x'+d.rows;if(now!=size){size=now;if(state=='works')say('size',key,{cols:d.cols,rows:d.rows})}}
  const eye=new ResizeObserver(()=>{clearTimeout(later);later=setTimeout(settle,80)});
- async function open(){state='opens';live=false;stop.hidden=true;wait.hidden=false;
+ async function open(){state='opens';past(true);stop.hidden=true;wait.hidden=false;
   try{await load()}catch{return over(tr('term_no_page'))}
   if(gone)return;if(x)x.reset();else make();settle();say(how,key,{cols:x.cols,rows:x.rows})}
  function make(){
@@ -46,18 +46,21 @@ function view(box,key,agent,how,over,entered){
   // A picture is taken by Claude itself from the clipboard, by a key of its own.
   screen.addEventListener('paste',e=>{const d=e.clipboardData;if(agent!='claude'||!d||d.getData('text/plain')||![...d.items].some(i=>i.type.startsWith('image/')))return;e.preventDefault();e.stopPropagation();if(state=='works')say('type',key,{text:'\x1bv'})},true);
   eye.observe(screen)}
+ // What was said before this window came is drawn out of sight: a person who opens a chat wants its last page, not all of it played again.
+ // Transparent and not hidden, or it could not take the focus.
+ function past(on){live=!on;screen.classList.toggle('past',on);if(!on){x.scrollToBottom();if(state=='works')wait.hidden=written()}}
  // A program in a Linux is silent for seconds: till its first word the page says that the terminal opens.
  function written(){const b=x?.buffer.active;if(b)for(let i=0;i<b.length;i++)if(b.getLine(i).translateToString(true).trim())return true;return false}
  function tell(){if(drawn&&!gone)say('ack',key,{bytes:drawn});drawn=0}
  const api={key,get state(){return state},
   // The program waits when the page is far behind, so it hears how much is drawn, but not of every letter.
-  said(data){x?.write(data,()=>{if(!wait.hidden&&state=='works')wait.hidden=written();drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
+  said(data){x?.write(data,()=>{if(live&&!wait.hidden&&state=='works')wait.hidden=written();drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
   // What was said before this window came is drawn in the sizes it was said for. The questions of the past have been answered long ago: a new answer would be typed into the program.
   sized(cols,rows){x?.write('',()=>{if(!live&&!gone)x.resize(cols,rows)})},
-  live(){x?.write('',()=>{if(gone)return;live=true;size='';settle()})},
-  state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=state!='works'||written();if(state=='works'){if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
+  live(){x?.write('',()=>{if(gone)return;past(false);size='';settle()})},
+  state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=state!='works'||live&&written();if(state=='works'){if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
    else if(state=='refused')over(d.why);
-   else if(state=='ended'){if(!d.code)return over();words.textContent=tr('term_ended',{code:d.code})+' '+tr('term_ended_more');stop.hidden=false;x.options.cursorBlink=false}},
+   else if(state=='ended'){if(!d.code)return over();past(false);words.textContent=tr('term_ended',{code:d.code})+' '+tr('term_ended_more');stop.hidden=false;x.options.cursorBlink=false}},
   focus(){api.wants=state=='opens';x?.focus()},
   /** The window was hidden: the program looked away meanwhile. */
   back(){if(state=='ended')return;if(kept.has(key))how='join';open()},

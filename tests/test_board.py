@@ -2786,20 +2786,21 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
 
     @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
     def test_a_terminal_stays_with_its_chat(self):
-        """An arrow to the left on the empty line would open the list of all chats, and until the first word of a slow program the page says that it opens."""
+        """An arrow to the left on the empty line would open the list of all chats, and until the first word of a slow program the page says that it opens. What a chat said before is drawn out of sight."""
         script = """
-        const node=()=>({hidden:false,append(...x){(this.kids??=[]).push(...x)},replaceChildren(...x){this.kids=x},setAttribute(){},addEventListener(){},contains:()=>false,clientWidth:900,clientHeight:500});
+        const node=()=>({hidden:false,append(...x){(this.kids??=[]).push(...x)},replaceChildren(...x){this.kids=x},setAttribute(){},addEventListener(){},contains:()=>false,classList:{has:{},toggle(c,on){this.has[c]=on}},clientWidth:900,clientHeight:500});
         let hears=null,lines=[],keys=null;const said=[],HOST={postMessage:m=>said.push(m),addEventListener:(_,f)=>hears=d=>f({data:d})};
         globalThis.document={createElement:node,addEventListener(){},hidden:false,head:{append(l,s){s.onload()}}};globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.matchMedia=()=>({matches:false});
         const active={cursorX:2,cursorY:1,baseY:0,get length(){return lines.length},getLine:n=>lines[n]==null?undefined:{translateToString:()=>lines[n]}};
-        globalThis.Terminal=class{options={};unicode={};textarea=node();buffer={active};loadAddon(){}open(){}onData(){}attachCustomKeyEventHandler(f){keys=f}resize(){}focus(){}reset(){}dispose(){}write(data,then){then?.()}};
+        globalThis.Terminal=class{options={};unicode={};textarea=node();buffer={active};loadAddon(){}open(){}onData(){}attachCustomKeyEventHandler(f){keys=f}resize(){}focus(){}reset(){}dispose(){}scrollToBottom(){}write(data,then){then?.()}};
         globalThis.FitAddon={FitAddon:class{proposeDimensions(){return {cols:80,rows:24}}}};globalThis.Unicode11Addon={Unicode11Addon:class{}};
         const T=TERMINALS(HOST,x=>x),r=[],say=(n,x)=>x||r.push(n),left=()=>keys({key:'ArrowLeft',type:'keydown',preventDefault(){}});
         const opens=async agent=>{lines=[];const box=node();T.view(box,'chat-'+agent,agent,'open',()=>{});await new Promise(r=>setTimeout(r));return box.kids[1]};
         (async()=>{
         for(const [agent,sign] of [['claude','❯'],['codex','›']]){await opens(agent);lines=['────────',sign+' '];say(agent+' leaves its chat',!left());lines=['────────',sign+' words'];active.cursorX=5;say(agent+' does not move in words',left());active.cursorX=2;lines=['1. one',sign+' 2. two'];say(agent+' does not hear a menu',left())}
         await opens('antigravity');lines=['────────','> '];say('others are not touched',left());
-        const wait=await opens('codex'),key='chat-codex',word=()=>hears({term:'said',key,data:btoa('x')});hears({term:'state',key,state:'works'});say('an empty screen says nothing',!wait.hidden);word();say('gone before the first word',!wait.hidden);lines=['','words'];word();say('stays over the words',wait.hidden);
+        const wait=await opens('codex'),key='chat-codex',word=()=>hears({term:'said',key,data:btoa('x')});hears({term:'live',key});hears({term:'state',key,state:'works'});say('an empty screen says nothing',!wait.hidden);word();say('gone before the first word',!wait.hidden);lines=['','words'];word();say('stays over the words',wait.hidden);
+        lines=[];const box=node();T.view(box,key,'codex','join',()=>{});await new Promise(r=>setTimeout(r));const [,over,screen]=box.kids;hears({term:'state',key,state:'works'});lines=['the past'];word();say('the past is played before the eyes',screen.classList.has.past&&!over.hidden);hears({term:'live',key});say('the last page is not shown',!screen.classList.has.past&&over.hidden);
         console.log(JSON.stringify(r))})()"""
         source = (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")
         done = subprocess.run([shutil.which("node"), "-e", source + script], capture_output=True, text=True, encoding="utf-8", timeout=60)
