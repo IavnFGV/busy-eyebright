@@ -2262,6 +2262,8 @@ class Board:
                 if error.key != "board.no_chat" or session not in self.begun or time.time() > end:
                     raise
             time.sleep(0.2)
+        if given.get("look") and args[0] != "attach":       # its card did not know yet that it has ended: only a press of a button makes a chat go on
+            raise texts.Refusal("board.ended")
         if program == "claude" and args[0] == "--resume":
             args = self.resume(session) or args
         start, options = self.command(place, args, cwd, config, program)
@@ -2322,6 +2324,10 @@ class Board:
         done = self.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=40, creationflags=0x08000000 if WIN else 0, **options)
         if done.returncode:
             raise texts.Refusal("board.not_stopped", error=short((done.stderr or done.stdout).decode("utf-8", "replace")))
+        with self.lock:         # the card knows it at once, the next reading is seconds away
+            for card in self.data.get("cards") or ():
+                if card.get("session") == session:
+                    card.update(job=None, live=False, works=False, col="ask" if card.get("col") == "now" else card.get("col"))
 
     def settle(self, given):
         """The person decides about what is left: plan it, close it, tell what is wrong with it. The last press can be taken back."""

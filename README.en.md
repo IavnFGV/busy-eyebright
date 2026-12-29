@@ -41,11 +41,11 @@ Click a card, and the real terminal of the chat opens on the right: the same Cla
 </picture>
 
 - A Claude chat that works in the background is seen in its terminal at once. A closed one is opened by "Open the chat" and goes on from the same place.
-- **The terminal does not depend on the window.** Close the chat, the board or all of Eyebright, or update it: the agent goes on, and the terminal opens again where it was. "Stop" for a chat of Claude in the background and "Close the terminal" for the others, both in "Actions and details", end it for good. A closed chat of Claude goes on in the background, like one begun from the board.
+- **The terminal does not depend on the window.** Close the chat, the board or all of Eyebright, or update it: the agent goes on, and the terminal opens again where it was. Two buttons stand above a chat: "To background" puts it out of sight, "End" stops the agent and keeps the conversation. A closed chat of Claude goes on in the background, like one begun from the board.
 - `Ctrl+C` copies what is selected, and goes to the agent when nothing is; `Ctrl+V` pastes. `Shift+Enter` starts a new line. A Claude chat takes a pasted screenshot too.
 - The width is chosen for you: up to 120 letters in a line, and in a narrow window the letters get smaller so that 80 fit.
 - A terminal that has closed with an error is seen on the card.
-- Stopping, marks, helpers and spending are in the line "Actions and details" above the terminal.
+- Marks, helpers and spending are in the line "Actions and details" above the terminal.
 
 **The conversation is shown instead of the terminal** when it cannot or need not be opened: the chat is open somewhere else, has ended, or belongs to a helper. It has your messages, the answers and the questions of the agent, and new ones appear by themselves. The board in a browser shows the same: only the window of Eyebright has a terminal.
 

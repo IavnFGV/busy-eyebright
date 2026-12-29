@@ -20,7 +20,7 @@ HOST.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!='object'||!d
 const PROMPT={claude:'❯',codex:'›'};
 function first(x,agent){if(!PROMPT[agent])return false;const b=x.buffer.active,line=n=>b.getLine(b.baseY+n)?.translateToString(true)||'';return b.cursorX<=2&&line(b.cursorY).startsWith(PROMPT[agent])&&line(b.cursorY-1).startsWith('──')}
 
-/** agent: whose chat it is; how: open starts what is not there, join does not; over: called when there is nothing to look at any more, with why when it was refused;
+/** agent: whose chat it is; how: open starts what is not there, look only looks at a chat in the background, join at one that is kept; over: called when there is nothing to look at any more, with why when it was refused;
  * entered: called when the person has pressed Enter there. */
 function view(box,key,agent,how,over,entered){
  let x=null,fit=null,gone=false,state='opens',size='',later=0,live=false,drawn=0,slow=0;
@@ -58,13 +58,12 @@ function view(box,key,agent,how,over,entered){
   // What was said before this window came is drawn in the sizes it was said for. The questions of the past have been answered long ago: a new answer would be typed into the program.
   sized(cols,rows){x?.write('',()=>{if(!live&&!gone)x.resize(cols,rows)})},
   live(){x?.write('',()=>{if(gone)return;past(false);size='';settle()})},
-  state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=state!='works'||live&&written();if(state=='works'){if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
+  state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=state!='works'||live&&written();if(state=='works'){if(how=='open')how='look';if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
    else if(state=='refused')over(d.why);
    else if(state=='ended'){if(!d.code)return over();past(false);words.textContent=tr('term_ended',{code:d.code})+' '+tr('term_ended_more');stop.hidden=false;x.options.cursorBlink=false}},
   focus(){api.wants=state=='opens';x?.focus()},
   /** The window was hidden: the program looked away meanwhile. */
   back(){if(state=='ended')return;if(kept.has(key))how='join';open()},
-  end(){say('end',key)},
   close(){gone=true;clearTimeout(later);eye.disconnect();if(views.get(key)==api){views.delete(key);say('leave',key)}x?.dispose();box.replaceChildren()}};
  again.onclick=()=>{say('calm',key);how='open';open();x?.focus()};
  views.get(key)?.close();views.set(key,api);open();return api}
@@ -83,5 +82,7 @@ return {view,
  start(key,agent){if(views.has(key))return;const box=el('div','unseen');box.setAttribute('aria-hidden','true');box.inert=true;document.body.append(box);let v=null,late=0;
   const leave=()=>{clearInterval(late);if(views.get(key)==v)v.close();box.remove()},from=Date.now();v=view(box,key,agent,'open',leave);late=setInterval(()=>{if(views.get(key)!=v||kept.has(key)&&Date.now()-from>UNSEEN||Date.now()-from>60000)leave()},500)},
  calm:key=>say('calm',key),
+ /** Ends the program of a chat that is being looked at. */
+ end:key=>say('end',key),
  heard:f=>told.add(f)};
 };
