@@ -67,7 +67,7 @@
   "trouble.git": "A chat has finished, its changes are not in git",
   "trouble.helper": "A helper has been silent for a long time",
   "trouble.night": "The computer turns off in 5 minutes",
-  "trouble.night-more": "All chats are done. It can be stopped on the board.",
+  "trouble.night-more": "No chat works any more. It can be stopped on the board.",
   "trouble.no-log": "A chat works, but there is no log",
   "trouble.others": "And more chats: {0}",
   "trouble.request": "The model has not answered for a long time",
