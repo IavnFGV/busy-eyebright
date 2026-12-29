@@ -2612,7 +2612,7 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertEqual(done.returncode, 0, done.stderr.decode())
         hidden, rows, tags, bars, cards, spoken, ticks, fewer, away, empty = json.loads(done.stdout)
         self.assertEqual((hidden, fewer, away, empty, ticks), (False, [3, 4], True, True, [True] * 4))     # a hidden one stays on the tab
-        self.assertRegex(rows[0], r"^\|<img src=x onerror=al\|ert\(1\)>\|Claude\|+15\|m\|5\|%\|(\w+ )?\d\d:\d\d\|5 h\|renewed\|\|wk$")   # a fresh time is not told
+        self.assertRegex(rows[0], r"^\|<img src=x onerror=alert\(1\)>\|Claude\|+15\|m\|5\|%\|(\w+ )?\d\d:\d\d\|5 h\|renewed\|\|wk$")   # a fresh time is not told
         self.assertRegex(rows[1], r"^\|Codex\|as of [^|]*\d\d:\d\d\|+80\|%\|\|5 h\|$")
         self.assertRegex(rows[2], r"^\|Codex\|as of [^|]*Ubuntu\|")
         self.assertRegex(rows[3], r"^\|Gemini\|+Antigravity\|+3\|h\|45\|m\|60\|%\|(\w+ )?\d\d:\d\d\|5 h")
@@ -2623,6 +2623,19 @@ const flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|'),all=n=>typeof n=='
         self.assertRegex(cards[0], r"5 hours\|5 %\|+evenly: 5%\|Renews in 15\u00a0m, [^|]+\|Week\|renewed\|+Show on the board$")
         self.assertRegex(cards[3], r"evenly: 75%\|Runs out in 1\u00a0h 53\u00a0m\|Renews in 3\u00a0h 45\u00a0m, ")     # 40% went in 75 minutes
         self.assertRegex(spoken[3], r"^Antigravity · Gemini\. 5 hours: 60% left\. Runs out in 1\u00a0h 53\u00a0m Renews in ")
+
+    def test_a_name_over_the_board_is_read_from_its_beginning(self):
+        """The middle of a name was lost and only the end of a mail was left (#145)."""
+        source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        parts = source[source.index("const titled="):source.index("// Whose a chat is")]
+        script = """const node=t=>({t,kids:[],style:{setProperty(){}},append(...a){this.kids.push(...a)},setAttribute(){}}),el=(t,c,x)=>{const n=node(t);if(x!=null)n.kids.push(x);return n},mk=node,flat=n=>typeof n=='string'?n:n.kids.map(flat).join('|');
+const AGENT={claude:'Claude'},LOGO={},clock=()=>'',D={now:0,limits:[]};""" + parts + """
+const l={service:'claude',account:'anna.petrova1990',email:'anna.petrova1990@example.com',name:'Рабочий проект',at:0};console.log(JSON.stringify([who(l),who(l,true),who({...l,name:null})].map(flat)))"""
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        board_, card, unnamed = json.loads(done.stdout)
+        self.assertEqual((board_, unnamed), ("|Рабочий проект|Claude", "|anna.petrova1990|Claude"))
+        self.assertTrue(card.endswith("|anna.petrova1990@example.com"), card)
 
     def test_a_long_account_does_not_widen_its_card(self):
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
