@@ -42,6 +42,16 @@ def talk(text):
     input("> ")
 
 
+def show(frames, inline):
+    """A closed chat of Claude goes on: a whole screen drawn anew again and again, as the real one does while it works, so that the keeper has a long past. Inline, as Codex does, all of it stays above and can be scrolled."""
+    sys.stdout.reconfigure(encoding="utf-8")
+    if not inline:
+        print("\x1b[?1049h", end="")
+    for n in range(1, frames + 1):
+        print(("" if inline else "\x1b[H") + "".join(f"\x1b[38;2;{n % 200};180;90mframe {n:05} line {line:02} {'работа ' * 9}\x1b[0m\x1b[K\r\n" for line in range(20)) + ("LAST PAGE" if n == frames else "") + "\x1b[K", end="", flush=True)
+    input()
+
+
 def main():
     folder, name, *args = sys.argv[1:]
     if args == ["--version"]:
@@ -60,6 +70,9 @@ def main():
     if name == "codex" and (not args or args[0] == "--"):
         wait()
         return talk(" ".join(args[1:]))
+    if name == "claude" and "--resume" in args and "stream-json" not in args:
+        how = json.loads(file.read_text(encoding="utf-8"))
+        return show(how.get("frames", 700), how.get("inline"))
     if "stream-json" not in args and args[:1] != ["app-server"]:
         wait()
         print("The stand has no such answer.", file=sys.stderr)
