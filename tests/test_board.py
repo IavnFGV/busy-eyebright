@@ -2858,6 +2858,10 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         await talk(700);say('what the program prints again is played before the eyes',screen.classList.has.past&&!over.hidden);await quiet();say('the last page is not shown',!screen.classList.has.past&&over.hidden);
         await talk(400);say('a page that is shown hides again',!screen.classList.has.past);
         const again=node();T.view(again,key,'codex','join',()=>{});await new Promise(r=>setTimeout(r));hears({term:'state',key,state:'works'});hears({term:'live',key});await talk(3800);say('one that never stops is never shown',!again.kids[2].classList.has.past);
+        // Codex says that it reads its log and falls silent; the conversation comes a moment after that line is gone.
+        const slow=async agent=>{const box=node();lines=['Resuming session…'];T.view(box,key,agent,'open',()=>{});await new Promise(r=>setTimeout(r));hears({term:'state',key,state:'works'});hears({term:'live',key});word();await quiet();return box.kids[2].classList.has},loads=await slow('codex');
+        say('the silence of loading is taken for the end',loads.past);lines=['› '];word();await quiet();say('shown before the conversation',loads.past);much();await quiet();say('not shown after it',!loads.past);
+        const brief=await slow('codex');lines=['a question'];word();await new Promise(r=>setTimeout(r,2100));say('a question is never shown',!brief.past);say('words of Codex stop others',!(await slow('claude')).past);
         // An agent asks for the mouse again and again: what the person has chosen must not be lost, and the last word of the agent is kept.
         say('the mouse is not given',!asks.h([1003]));chosen=true;say('a choice is lost',asks.h([1003])&&asks.h([1003,1006])&&asks.l([1003])&&asks.h([1003]));say('other modes wait too',!asks.h([25])&&!asks.h([1003,2004]));
         written=[];freed();say('the mouse came back too early',!written.length);chosen=false;freed();say('the mouse is lost: '+JSON.stringify(written),written.join()=='\x1b[?1003;1006h\x1b[?1003l\x1b[?1003h');

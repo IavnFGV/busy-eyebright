@@ -89,7 +89,7 @@ Agents write down what they have not finished and what only you can check. All o
 - **What you asked to wait with** is left out by "Select all". You can tick it yourself.
 - **"Needs your hands":** check it and answer "It is done", "It does not work" or "Not wanted". If it does not work, say what is wrong, and it goes to what an agent can do.
 - **"Not wanted"** asks why. The next chat of the project sees the reason and does not offer the same again.
-- **"Plan"** moves the chosen things to the board, into the "Planned" column. From there you start them one by one or all of a project at once.
+- **"Plan"** moves the chosen things to the board, into the "Planned" column. From there you start them one by one or all of a project at once. While nothing is planned, the board has no such column.
 - What you gave to a chat leaves the list when the chat has begun, and its card tells how much is done. If the chat ends and leaves something open, it comes back to the list with a note.
 - **On the right you see which account the chat worked under and when the thing was added:** the day, the time and how long ago. New ones are on top.
 - **When you tick things of different accounts,** you see next to "Give to an agent" how many belong to each. In the window of a new task the account with the most of them is chosen, and each one says "Worked on here: 2 of 3". You can choose another.

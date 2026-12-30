@@ -378,6 +378,13 @@ public sealed class Tests
         const string signs = "[...document.querySelectorAll('.card')].filter(b=>b.querySelector('.pill')).map(b=>b.of.id).sort().join()";
         Assert.Equal("\"demo-1,demo-6,demo-8\"", await board.Page.Run(signs));
         Assert.Equal("[9,1,2]", await board.Page.Run("(c=>[c.filter(b=>b.of).length,c.filter(b=>b.dataset.p).length,c.filter(b=>!b.of&&!b.dataset.p).length])([...document.querySelectorAll('.card')])")); // Chats, a task that has not begun, and what is planned from the list.
+
+        // With nothing planned the column is gone and the others take its place; hidden by the filter it stays and tells so.
+        const string columns = "[$('#board').children.length,getComputedStyle($('#board')).getPropertyValue('--cols').trim(),!!$('#veil-plan')]";
+        Assert.Equal("[5,\"5\",false]", await board.Page.Run(columns));
+        Assert.Equal("[5,\"5\",true]", await board.Page.Run($"(()=>{{fp='no such';draw();const r={columns};fp='';draw();return r}})()"));
+        Assert.Equal("[4,\"4\",false]", await board.Page.Run($"(()=>{{const d=D;D={{...d,planned:[],left:d.left.map(x=>({{...x,planned:null}}))}};draw();const r={columns};D=d;draw();return r}})()"));
+        Assert.Equal("[5,\"5\",false]", await board.Page.Run(columns));
         Assert.Equal("2", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of?.id=='demo-4').querySelectorAll('.nt:not(.more)').length"));
         Assert.Equal("3", await board.Page.Run("[...document.querySelectorAll('.card')].find(b=>b.of?.id=='demo-4').querySelectorAll('.nt.more').length")); // What for, what now, who helps.
         Assert.Equal("\"demo-6\"", await board.Page.Run("key(find('nt6aa'))"));
