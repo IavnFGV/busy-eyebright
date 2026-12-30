@@ -1,0 +1,85 @@
+"""The MCP server of an architect, started by its own program: Claude Code or Codex. It knows nothing itself and passes every call to the board. docs/architect.md
+
+python -X utf8 architect.py <the paper the board has written>. Alone, without the rest of the board. Python 3.8+, no packages.
+"""
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+TEXT, JOB = {"type": "string"}, {"type": "string", "description": "number of the job, from plan or state"}
+
+
+def tool(name, about, need=(), **fields):
+    return {"name": name, "description": about, "inputSchema": {"type": "object", "properties": fields, "required": list(need)}}
+
+
+TOOLS = [
+    tool("plan", "Write down the whole list of jobs: one job is one result that can be checked. Call it first, and again when the list changes; jobs that have begun stay. Returns the jobs with their numbers.", ["jobs"],
+         jobs={"type": "array", "items": TEXT, "description": "short titles, in the language of the person"}, goal={**TEXT, "description": "the whole goal in a few words"}),
+    tool("helpers", "The models the person allows you to use, with what is left of their limits."),
+    tool("start_chat", "Start a new chat for a job. It sees only what you write here: give it the goal, the files, what must not be changed and how to check. Returns at once.", ["job", "helper", "task"],
+         job=JOB, helper={**TEXT, "description": "number of the helper, from helpers"}, task=TEXT, copy={"type": "boolean", "description": "work in a git worktree of its own; true unless you say false, only for Claude"}),
+    tool("read_chat", "State and last words of the chat of a job: works, back (works on your correction), done, asks (it needs an answer), stuck, stopped.", ["job"],
+         job=JOB, wait={"type": "number", "description": "seconds to wait until it is done, 45 at most"}),
+    tool("tell_chat", "Write to the chat of a job: return a mistake or answer its question.", ["job", "text"], job=JOB, text=TEXT, why={**TEXT, "description": "one line for the person: what was wrong"}),
+    tool("stop_chat", "Stop the chat of a job that hangs or does something wrong.", ["job"], job=JOB),
+    tool("accept", "The job is done and you have checked it yourself.", ["job", "checked"], job=JOB, checked={**TEXT, "description": "one line for the person: how you have checked it"},
+         marks={"type": "array", "items": TEXT, "description": "numbers in square brackets from the task that are done with this job"}),
+    tool("leave", "Put a task into the list of what is left to do, for later: the person will hand it to another chat. Not for the jobs you lead now.", ["title"], title={**TEXT, "description": "what is to be done, in the language of the person"},
+         note={**TEXT, "description": "all that another chat needs to begin without questions: what is known, files, how to check, what goes before it"}),
+    tool("state", "All jobs as they are now."),
+    tool("finish", "Everything is done. The person gets your summary.", ["summary"], summary=TEXT, by_hand={**TEXT, "description": "what only the person can check, if anything"}, not_done={**TEXT, "description": "what is left and why, if anything"}),
+]
+
+
+def pass_on(paper, name, given, key):
+    """The paper is read every time: the board may have started anew on another port."""
+    end = time.time() + 60
+    while True:
+        with open(paper, encoding="utf-8") as file:
+            known = json.load(file)
+        body = json.dumps({"token": known["token"], "tool": name, "given": given, "key": key}).encode()
+        request = urllib.request.Request(f"http://127.0.0.1:{known['port']}/api/lead", body, {"Content-Type": "application/json"})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=230) as answer:
+                return json.dumps(json.load(answer)["told"], ensure_ascii=False), False
+        except urllib.error.HTTPError as error:
+            return json.loads(error.read()).get("error") or str(error), True
+        except urllib.error.URLError as error:
+            if time.time() > end:
+                return f"The board does not answer: {error.reason}. The person may have closed it. Try again a little later.", True
+            time.sleep(3)
+
+
+def main(paper):
+    for line in sys.stdin.buffer:
+        try:
+            asked = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(asked, dict) or "id" not in asked or "method" not in asked:
+            continue
+        what, given, answer = asked["method"], asked.get("params") or {}, {}
+        if what == "initialize":
+            answer["result"] = {"protocolVersion": given.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "eyebright", "version": "1"}}
+        elif what == "ping":
+            answer["result"] = {}
+        elif what == "tools/list":
+            answer["result"] = {"tools": TOOLS}
+        elif what == "tools/call":
+            try:
+                text, bad = pass_on(paper, given.get("name"), given.get("arguments") or {}, uuid.uuid4().hex)
+            except (OSError, ValueError, KeyError) as error:
+                text, bad = f"{type(error).__name__}: {error}", True
+            answer["result"] = {"content": [{"type": "text", "text": text}], "isError": bad}
+        else:
+            answer["error"] = {"code": -32601, "message": "unknown method"}
+        sys.stdout.buffer.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **answer}, ensure_ascii=False).encode() + b"\n")
+        sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

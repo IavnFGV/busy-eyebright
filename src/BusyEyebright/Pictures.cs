@@ -64,6 +64,9 @@ internal static class Pictures
             await Shown("document.querySelectorAll('#ta .did-here').length==2&&document.querySelector('#ta [aria-pressed=true]').of.startsWith('anna')", "It is not seen whose the chosen things are.");
             await board.Page.Run("document.querySelector('#ta').scrollIntoView({block:'center'})");
             await Paged("board-give");
+            await Shown("document.querySelector('#twy').children[1].getAttribute('aria-pressed')=='true'&&document.querySelectorAll('#tmy [aria-pressed=true]').length>1&&!document.querySelector('#go').disabled", "Several things are not offered to an architect.");
+            await board.Page.Run("document.querySelector('#tway').scrollIntoView({block:'start'})");
+            await Paged("board-architect");
             await board.Page.Run("document.querySelector('#task').close()");
             await board.Page.Run("sel.clear();tab('projects')");
             await Shown("document.querySelectorAll('#plist button').length>4", "The list of projects is empty.");
@@ -89,6 +92,14 @@ internal static class Pictures
             await board.Page.Run("document.querySelector('#task').scrollTop=0"); // A pasted picture moves the window down, away from the project.
             await Paged("board-task");
             await board.Page.Run("TF.files=[];document.querySelector('#tq').value='';document.querySelector('#task').close()");
+            demo.Led = true;
+            await board.Page.Run("load()");
+            await Shown("document.querySelectorAll('.lead .jobs li').length==4&&!document.querySelector('.card[id*=\"demo-5\"]')", "An architect is not seen over the columns.");
+            await board.Page.Run("document.querySelector('.lead').scrollIntoView({block:'start'})");
+            await Paged("board-lead");
+            await board.Page.Run("scrollTo(0,0)");
+            demo.Led = false;
+            await board.Page.Run("load()");
             await board.Page.Run("show(D.cards.find(c=>c.id=='demo-4'))");
             await Shown("document.querySelector('#feed .xterm-rows')?.textContent.includes('Claude Code')", "The terminal of a chat is empty.");
             await Paged("board-terminal");

@@ -118,6 +118,21 @@ While an agent is starting, a flower charges in its new card: a flame from the h
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
 - **Codex and Antigravity chats** begin inside Eyebright too: the card is there at once, a click on it opens the terminal, and the window of Eyebright may be closed. In a new folder the program first asks in the terminal whether to trust it. Until the chat has begun, a minute of silence is a reason to look there, and the card says so. If the terminal closes before that, the task is not lost: "Open" starts it again. From a page in a browser these chats open in a terminal window of their own.
 
+### An architect
+Many things or one big task: give them to an architect. It starts chats of other models by itself, checks their work and returns mistakes. It calls you only when you have to decide.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lead-dark-en.png">
+  <img src="docs/images/lead-light-en.png" alt="An architect over the board: four jobs, one accepted, one returned, one in work" width="792">
+</picture>
+
+- **"How to work" in the window of a new task:** "Do it itself" is one chat that does and checks everything, faster and cheaper for small things. "Lead as an architect" means others do the work, it hands it out and checks. When you choose several things, Eyebright offers an architect at once.
+- **"Only split into tasks":** the chat looks into the task and puts smaller ones into "Left to do" without doing any. Look through the list, drop what you do not want and hand the rest to another architect.
+- **You choose the models:** for the chat itself and for those the architect may use, account by account. It cannot take others.
+- **Everything is seen over the board:** who has which job, what is accepted and how it was checked, what was returned and why. Any helper can be opened, corrected or stopped, and "Stop everyone" stops the architect too.
+- **It has stopped or run out of its limit:** "Go on…" gives it to another model, nothing done is lost.
+- Claude and Codex can lead, Antigravity can help too. There is no architect for projects in WSL yet. [How it works](docs/architect.md) (in Russian).
+
 ### Projects
 The Projects tab shows where every project lies, who has already worked in it and who can start.
 
@@ -178,7 +193,7 @@ Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the pro
 
 ## What it sees and what goes to the network
 
-- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`: it starts them for a second or two and closes them at once ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. "Continue with another" adds extracts from the old chat to the task: you see them before it starts. The page of the board opens only on it.
+- Eyebright only reads the logs of chats. What is left of the limits it asks from the programs `claude`, `codex` and `agy`: it starts them for a second or two and closes them at once ([how it works](docs/limits.md), in Russian), and they ask their services. It does not read the keys of the sign-ins. Chats, questions and spending stay on this computer, and a new task is handed to the program you choose: `claude`, `codex` or `agy`. "Continue with another" adds extracts from the old chat to the task: you see them before it starts. An architect passes jobs and answers only to the models you have ticked. Once a day Eyebright asks `agy` for the list of Antigravity models. The page of the board opens only on it.
 - On the network it asks GitHub for a new version, the price pages of [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md), [OpenAI](https://developers.openai.com/api/docs/pricing.md) and [Google](https://ai.google.dev/gemini-api/docs/pricing) once a day, and the feedback server of the author when you press "Send".
 - If the window cannot show the board, the "WebView2 page" button opens the [Microsoft page](https://developer.microsoft.com/microsoft-edge/webview2/) with WebView2 in the browser. Nothing goes there without your press.
 - Links on the board and in conversations are opened by you, with a click, and in the browser. Eyebright itself does not go there.

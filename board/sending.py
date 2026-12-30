@@ -5,6 +5,7 @@ a closed one goes on by `codex exec resume`. Antigravity: only a closed chat, by
 The words of the person never stand on a command line. How it was found out: issue #25. Python 3.8+, no packages.
 """
 import codecs
+import contextlib
 import json
 import os
 import queue
@@ -20,6 +21,7 @@ import uuid
 from pathlib import Path
 
 import feed
+import keeping
 import starting
 import texts
 
@@ -52,6 +54,9 @@ def harmless(text):
 
 def squeezed(text):
     return " ".join(str(text or "").split())
+
+
+NEW = re.compile(r'"(?:thread_id|conversation_id)":\s*"([0-9a-f-]{36})"')        # Codex and Antigravity name a new chat so
 
 
 def tidy(name):
@@ -485,12 +490,56 @@ def signed(agent, text, paths):
     return "\n".join([*([text] if text else []), *(f'{"@" if agent == "claude" else ""}"{path}"' for path in paths)])
 
 
+def born(pid):
+    """When a program of Windows has started, None when it is over. A number is given to other programs later, this tells them apart."""
+    import ctypes
+    if not hasattr(ctypes, "windll"):
+        return None
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, int(pid)))
+    if not handle.value:
+        return None
+    try:
+        code, times = ctypes.c_ulong(), (ctypes.c_ulonglong * 4)()
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259 or not kernel.GetProcessTimes(handle, *(ctypes.byref(times, i * 8) for i in range(4))):
+            return None
+        return times[0]
+    finally:
+        kernel.CloseHandle(handle)
+
+
+class Left:
+    """A program that was started before the board itself was started anew."""
+
+    def __init__(self, pid, at):
+        self.pid, self.at = pid, at
+
+    def poll(self):
+        return None if born(self.pid) == self.at else 0
+
+    def wait(self, timeout):
+        end = time.time() + timeout
+        while self.poll() is None and time.time() < end:
+            time.sleep(0.1)
+
+
 class Sender:
     def __init__(self, board, folder, held=lambda: ()):
         self.board, self.files, self.console, self.programs = board, Files(folder, held), Console, programs
         self.lock, self.busy = threading.Lock(), set()          # chats that are being written to
         self.letters = {}       # by the key of the press: a second press gets the end of the first one
-        self.running = {}       # programs that a chat answers in: a second one beside would split it
+        self.store = Path(folder) / "board-answers.json"
+        # Programs that a chat answers in: a second one beside would split it. They outlive the board.
+        self.running = {k: Left(*x) for k, x in keeping.read(self.store, dict).items() if isinstance(x, list) and len(x) == 2} if WIN else {}
+
+    def runs(self, session, process):
+        with self.lock:
+            self.running[session] = process
+            if WIN:
+                alive = {k: [p.pid, born(p.pid)] for k, p in self.running.items() if p.poll() is None}
+                with contextlib.suppress(OSError, texts.Refusal):      # the chat answers all the same
+                    keeping.write(self.store, {k: x for k, x in alive.items() if x[1]})
 
     def answers(self, session):
         process = self.running.get(session)
@@ -530,7 +579,54 @@ class Sender:
             return no("board.agy_linux")
         return no("board.already_open") if held else no("board.no_model") if not chat.model else ("limit" if limit else "closed", None)
 
+    def begin(self, start, options, given):
+        """A new chat of a program without a terminal: its number, which it tells first of all."""
+        folder = self.files.folder.parent / "leads"
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("*.out"):
+            with contextlib.suppress(OSError):          # one that is still written to stays
+                if time.time() - old.stat().st_mtime > 86400:
+                    old.unlink()
+        file = folder / f"{uuid.uuid4().hex}.out"
+        with open(file, "wb") as said:
+            try:
+                process, own = self.apart(start, {**options, "stdout": said}, given)
+            except OSError as error:
+                raise texts.Refusal("board.not_started", error=error) from None
+            own.close()
+        end = time.time() + 60
+        while time.time() < end:
+            over = process.poll() is not None
+            text = file.read_bytes().decode("utf-8", "replace")
+            found = NEW.search(text)
+            if found:
+                self.runs(found[1], process)
+                return found[1]
+            if over:
+                raise texts.Refusal("board.not_started", error=squeezed(starting.COLORS.sub("", text))[-300:] or process.returncode)
+            time.sleep(0.2)
+        self.kill(process)
+        raise texts.Refusal("board.not_started", error="60 s")
+
+    def kill(self, process):
+        if WIN:         # with all it has started
+            self.board.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True, timeout=20, creationflags=HIDDEN)
+        else:
+            process.kill()
+        process.wait(10)
+
+    def end(self, session):
+        """Stop a program that a chat answers in."""
+        self.kill(self.running[session])
+
     def reply(self, given):
+        """write() for the person and for an architect."""
+        at, was = time.time(), self.board.answer(given["session"])["at"]
+        told = self.write(given)
+        self.board.leads.touch(given["session"], asked=at, was=was, halted=None)        # what was said before is no answer to this
+        return told
+
+    def write(self, given):
         """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
         session, text, files, key = given["session"], given.get("text", ""), given.get("files") or [], given["key"]
         if not (isinstance(session, str) and isinstance(text, str) and isinstance(files, list) and isinstance(key, str) and 8 <= len(key) <= 64 and len(files) <= FILES):
@@ -632,7 +728,7 @@ class Sender:
             return done.returncode, *(starting.COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
         before = {live["job"] for live in place.live().values()}
         try:
-            code, out, err = claude(["--bg", "--resume", chat.session], text.encode("utf-8"))
+            code, out, err = claude(["--bg", "--resume", chat.session, *self.board.leads.arguments(chat.session, "claude")], text.encode("utf-8"))
         except FileNotFoundError:
             raise texts.Refusal("board.no_claude") from None
         job = starting.STARTED.search(out)
@@ -755,7 +851,7 @@ class Sender:
             process, said = self.apart(start, options, given)
         except OSError as error:
             raise texts.Refusal("board.not_sent", error=error) from None
-        self.running[chat.session] = process
+        self.runs(chat.session, process)
         with said:
             if log.wait(text, 60, process) or log.has(text):
                 return "came", ""
@@ -780,7 +876,7 @@ class Sender:
             if not held:
                 if server.ask("thread/queue/list", threadId=chat.session).get("data"):
                     raise texts.Refusal("board.has_queue")          # it would be cut off by the new message and stay without an answer
-                start, options = self.program(place, "codex", ["exec", "resume", "--skip-git-repo-check", *(f"--image={p}" for p in pictures), chat.session, "-"], chat.home)
+                start, options = self.program(place, "codex", ["exec", "resume", "--skip-git-repo-check", *(starting.CAREFUL if chat.hired else []), *self.board.leads.arguments(chat.session, "codex"), *(f"--image={p}" for p in pictures), chat.session, "-"], chat.home)
                 state, said = self.follow(letter, chat, start, options, text.encode("utf-8"), text, log)
                 if state:
                     return state
@@ -801,7 +897,7 @@ class Sender:
             server.close()
 
     def antigravity(self, letter, place, chat, text, log):
-        start, options = self.program(place, "antigravity", ["--conversation", chat.session, "--model", chat.model, "--disable-slash-commands", "--input-format", "stream-json",
+        start, options = self.program(place, "antigravity", ["--conversation", chat.session, "--model", chat.model, *(["--mode", "accept-edits"] if chat.hired else []), "--disable-slash-commands", "--input-format", "stream-json",
                                                              "--output-format", "stream-json", "--print="], chat.home)
         row = json.dumps({"event": "user", "message": {"role": "user", "content": text}}) + "\n"
         state, said = self.follow(letter, chat, start, options, row.encode(), text, log)

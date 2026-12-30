@@ -195,7 +195,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     private void StartBoard()
     {
         if (board != null) return;
-        board = new Board(demo ? () => new BoardDemo(files.Pages, () => Speech.Russian) : Child,
+        board = new Board(demo ? () => new BoardDemo(files.Pages, () => Speech.Russian) { Led = true } : Child,
             (what, took) => diary.Often("board", what, what is "board_fell" or "board_missing" ? what : null, took),
             (problem, took) => diary.Often("board_answer", "board_answer", problem, took));
         board.Changed += () => Dispatcher.BeginInvoke(() => Tell(null));
