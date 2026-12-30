@@ -164,6 +164,7 @@ public sealed class TerminalTests : IDisposable
     [InlineData("""{"term":"look","key":"demo-4","cols":100,"rows":30}""", "look demo-4 100x30")]
     [InlineData("""{"term":"size","key":"demo-4","cols":100000,"rows":-5}""", "size demo-4 600x2")]
     [InlineData("""{"term":"all","key":""}""", "all  24x24")]
+    [InlineData("""{"term":"files","key":"demo-4","files":["C:\\secret"]}""", "files demo-4 24x24")]
     [InlineData("""{"term":"open","key":"../../x"}""", null)]
     [InlineData("""{"term":"open","key":"demo-4');alert(1"}""", null)]
     [InlineData("""{"term":"run","key":"demo-4"}""", null)]
@@ -173,6 +174,28 @@ public sealed class TerminalTests : IDisposable
     [InlineData("""{"term":5,"key":"demo-4"}""", null)]
     public void OnlyAFewWordsOfThePageAreHeard(string said, string? heard) =>
         Assert.Equal(heard, TerminalAsk.Read(said) is { } ask ? $"{ask.Do} {ask.Key} {ask.Cols}x{ask.Rows}" : null);
+
+    [Fact]
+    public void OnlyTheBrowserTellsPathsOfFiles()
+    {
+        var ask = TerminalAsk.Read("""{"term":"files","key":"demo-4","linux":true,"files":["C:\\secret"]}""")!;
+        Assert.True(ask.Linux);
+        Assert.Empty(ask.Files);
+    }
+
+    [Theory]
+    [InlineData(@"C:\one\a.txt", @"C:\one\a.txt", "/mnt/c/one/a.txt")]
+    [InlineData(@"D:\мои файлы\a.txt", "\"D:\\мои файлы\\a.txt\"", "'/mnt/d/мои файлы/a.txt'")]
+    [InlineData(@"\\wsl.localhost\Ubuntu\home\a\a.txt", @"\\wsl.localhost\Ubuntu\home\a\a.txt", "/home/a/a.txt")]
+    [InlineData(@"\\wsl$\Ubuntu\home\a\it's $1.txt", "\"\\\\wsl$\\Ubuntu\\home\\a\\it's $1.txt\"", @"'/home/a/it'\''s $1.txt'")]
+    [InlineData(@"\\server\share\a.txt", @"\\server\share\a.txt", @"'\\server\share\a.txt'")]
+    [InlineData(@"C:\", @"C:\", "/mnt/c/")]
+    public void ADroppedFileIsWrittenAsItsSystemWritesIt(string path, string windows, string linux)
+    {
+        Assert.Equal(windows, Paths.Words([path], false));
+        Assert.Equal(linux, Paths.Words([path], true));
+        Assert.Equal(windows + " " + windows, Paths.Words([path, path], false));
+    }
 
     [Fact]
     public void AChatDoesNotKnowThatItWasStartedFromAChat()

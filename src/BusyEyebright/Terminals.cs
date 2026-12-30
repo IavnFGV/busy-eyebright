@@ -16,6 +16,12 @@ namespace BusyEyebright;
 /// <summary>What a page asks about the terminal of one chat. Only the window hears it: a page in a browser and another program have no way here.</summary>
 internal sealed partial record TerminalAsk(string Do, string Key, string Text, int Cols, int Rows, int Bytes)
 {
+    /// <summary>The chat works in a Linux of this computer: its paths are written in another way.</summary>
+    internal bool Linux { get; init; }
+
+    /// <summary>Files that were dropped on the terminal. The browser tells their paths to the window, not to the page.</summary>
+    internal IReadOnlyList<string> Files { get; init; } = [];
+
     private const int Longest = 1 << 20;
 
     [GeneratedRegex("^[0-9a-z-]{5,36}$")]
@@ -31,8 +37,8 @@ internal sealed partial record TerminalAsk(string Do, string Key, string Text, i
             var root = said.RootElement;
             string Word(string name) => root.TryGetProperty(name, out var word) && word.ValueKind == JsonValueKind.String ? word.GetString()! : "";
             int Number(string name, int most) => root.TryGetProperty(name, out var number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out var size) ? Math.Clamp(size, 2, most) : 24;
-            return Word("term") is "open" or "look" or "join" or "type" or "size" or "leave" or "end" or "all" or "calm" or "ack" && (Word("term") == "all" || Chat().IsMatch(Word("key")))
-                ? new(Word("term"), Word("key"), Word("text"), Number("cols", 600), Number("rows", 400), Number("bytes", Longest)) : null;
+            return Word("term") is "open" or "look" or "join" or "type" or "size" or "leave" or "end" or "all" or "calm" or "ack" or "files" && (Word("term") == "all" || Chat().IsMatch(Word("key")))
+                ? new(Word("term"), Word("key"), Word("text"), Number("cols", 600), Number("rows", 400), Number("bytes", Longest)) { Linux = root.TryGetProperty("linux", out var linux) && linux.ValueKind == JsonValueKind.True } : null;
         }
         catch (JsonException) { return null; }
     }
@@ -103,6 +109,9 @@ internal sealed class Terminals(Func<Uri?> board, Keepers keepers, Diary? diary,
                 break;
             case "type":
                 look?.Terminal?.Type(Encoding.UTF8.GetBytes(ask.Text));
+                break;
+            case "files" when look?.Terminal != null && ask.Files.Count > 0:
+                page.Post(new JsonObject { ["term"] = "paths", ["key"] = ask.Key, ["text"] = Paths.Words(ask.Files, ask.Linux) }.ToJsonString()); // The page pastes it: only it knows how the agent takes what is pasted.
                 break;
             case "ack":
                 look?.Drawn(ask.Bytes);

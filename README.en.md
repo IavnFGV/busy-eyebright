@@ -42,7 +42,8 @@ Click a card, and the real terminal of the chat opens on the right: the same Cla
 
 - A Claude chat that works in the background is seen in its terminal at once. A closed one is opened by "Open the chat" and goes on from the same place.
 - **The terminal does not depend on the window.** Close the chat, the board or all of Eyebright, or update it: the agent goes on, and the terminal opens again where it was. Two buttons stand above a chat: "To background" puts it out of sight, "End" stops the agent and keeps the conversation. A closed chat of Claude goes on in the background, like one begun from the board.
-- `Ctrl+C` copies what is selected, and goes to the agent when nothing is; `Ctrl+V` pastes. `Shift+Enter` starts a new line. A Claude chat takes a pasted screenshot too.
+- **Text is selected with the mouse,** a double click selects a word. `Ctrl+C` copies what is selected, and goes to the agent when nothing is; `Ctrl+V` pastes. The right button has both too. `Shift+Enter` starts a new line.
+- **A picture or a file can be given to the agent right in the terminal:** a screenshot with `Ctrl+V`, a file by dragging, which pastes its path. A chat in WSL gets the path as Linux writes it.
 - The width is chosen for you: up to 120 letters in a line, and in a narrow window the letters get smaller so that 80 fit.
 - A terminal that has closed with an error is seen on the card.
 - Marks, helpers and spending are in the line "Actions and details" above the terminal.

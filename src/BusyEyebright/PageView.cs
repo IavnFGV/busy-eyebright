@@ -339,7 +339,11 @@ internal sealed partial class PageView : Border
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
             else if (e.WebMessageAsJson == Throwing) Dispatcher.BeginInvoke(() => Throws?.Invoke());
-            else if (TerminalAsk.Read(e.WebMessageAsJson) is { } ask) Dispatcher.BeginInvoke(() => Terminal?.Invoke(ask));
+            else if (TerminalAsk.Read(e.WebMessageAsJson) is { } ask)
+            {
+                if (ask.Do == "files") ask = ask with { Files = [.. e.AdditionalObjects.OfType<CoreWebView2File>().Select(file => file.Path).Where(path => path.Length > 0)] };
+                Dispatcher.BeginInvoke(() => Terminal?.Invoke(ask));
+            }
             else if (Wanted(e.WebMessageAsJson) is { } near) Dispatcher.BeginInvoke(() => Choose(near));
             else if (Request().Match(e.WebMessageAsJson) is { Success: true } asked) Dispatcher.BeginInvoke(() => Asked?.Invoke(asked.Groups[1].Value, asked.Groups[2].Value)); // Not from inside its own event: the window may close.
         };
