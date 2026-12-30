@@ -1433,7 +1433,9 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
+        names = self.leads.names()
         for card in cards:
+            card["title"] = names.get(card.get("session"), card["title"])
             card["watch"] = watching.settled(card, now, self.left)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
@@ -1934,8 +1936,8 @@ class Board:
         return self.sender.begin(start, options, words.encode("utf-8", "replace"))
 
     def start(self, given, quiet=False):
-        """quiet: an architect begins it for itself, so no window may come."""
-        """Start a chat: Claude in the background, others in a terminal of the program or, when a page in a browser asks, in a window. The page names only what it was given by choices(): nothing else is run."""
+        """Start a chat: Claude in the background, others in a terminal of the program or, when a page in a browser asks, in a window. The page names only what it was given by choices(): nothing else is run.
+        quiet: an architect begins it for itself, so no window may come."""
         key, text = given["key"], given.get("text", "")
         if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")

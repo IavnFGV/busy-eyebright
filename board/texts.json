@@ -680,7 +680,16 @@
   "job_stuck": "Застрял: {text}",
   "job_stopped": "Остановлен",
   "job_open": "Открыть",
-  "job_stop": "Остановить"
+  "job_stop": "Остановить",
+  "way_split": "Только разобрать на дела",
+  "way_split_note": "Ничего не делает: изучает и кладёт дела в «Осталось сделать». Поручите их потом",
+  "board.lead_split_rules": "Разбери задачу ниже на дела, но ничего не делай и файлы не меняй. Инструменты даёт Очанка (eyebright).\n1. Изучи проект и задачу, открой её ссылки.\n2. Каждое дело положи в «Осталось сделать» (leave): один проверяемый результат, понятный другому чату без этого разговора. В note – что известно, какие файлы, как проверить и какое дело должно быть раньше. Мелкое объединяй, повторов не делай.\n3. Нужно решение человека – задай вопрос и закончи ход.\n4. Закончил – вызови finish и коротко скажи, что получилось и с чего начать.",
+  "board.lead_split": "Здесь дела только разбирают, помощников нет.",
+  "lead_splits": "Разбирает задачу на дела.",
+  "lead_put": "дел в списке: {n}",
+  "lead_see": "Показать дела",
+  "brief_lead": "Доведи до конца то, что осталось по этому проекту, пунктов: {n}. Порядок выбери сам.",
+  "task_text_lead": "Задача"
  },
  "en": {
   "term_what": "The terminal of the chat",
@@ -1363,6 +1372,15 @@
   "job_stuck": "Stuck: {text}",
   "job_stopped": "Stopped",
   "job_open": "Open",
-  "job_stop": "Stop"
+  "job_stop": "Stop",
+  "way_split": "Only split into tasks",
+  "way_split_note": "Does nothing itself: looks into it and puts tasks into “Left to do”. Hand them over later",
+  "board.lead_split_rules": "Split the task below into smaller ones, but do none of them and change no files. Eyebright gives you the tools (eyebright).\n1. Look into the project and the task, open its links.\n2. Put every piece into “Left to do” (leave): one result that can be checked, clear to another chat without this talk. In note say what is known, which files, how to check and what must be done before it. Put small things together, repeat nothing.\n3. If the person must decide something, ask and end your turn.\n4. When done, call finish and say briefly what came out and where to begin.",
+  "board.lead_split": "Tasks are only split here, there are no helpers.",
+  "lead_splits": "Splits the task into smaller ones.",
+  "lead_put": "tasks in the list: {n}",
+  "lead_see": "Show the tasks",
+  "brief_lead": "Bring to the end what is left in this project, items: {n}. Choose the order yourself.",
+  "task_text_lead": "Task"
  }
 }

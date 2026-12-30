@@ -118,6 +118,21 @@ While an agent is starting, a flower charges in its new card: a flame from the h
 - While chats work, the computer does not fall asleep by itself; the screen goes dark as usual. After you exit Eyebright the chats go on, but nothing keeps the computer awake for them.
 - **Codex and Antigravity chats** begin inside Eyebright too: the card is there at once, a click on it opens the terminal, and the window of Eyebright may be closed. In a new folder the program first asks in the terminal whether to trust it. Until the chat has begun, a minute of silence is a reason to look there, and the card says so. If the terminal closes before that, the task is not lost: "Open" starts it again. From a page in a browser these chats open in a terminal window of their own.
 
+### An architect
+Many things or one big task: give them to an architect. It starts chats of other models by itself, checks their work and returns mistakes. It calls you only when you have to decide.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lead-dark-en.png">
+  <img src="docs/images/lead-light-en.png" alt="An architect over the board: four jobs, one accepted, one returned, one in work" width="792">
+</picture>
+
+- **"How to work" in the window of a new task:** "Do it itself" is one chat that does and checks everything, faster and cheaper for small things. "Lead as an architect" means others do the work, it hands it out and checks. When you choose several things, Eyebright offers an architect at once.
+- **"Only split into tasks":** the chat looks into the task and puts smaller ones into "Left to do" without doing any. Look through the list, drop what you do not want and hand the rest to another architect.
+- **You choose the models:** for the chat itself and for those the architect may use, account by account. It cannot take others.
+- **Everything is seen over the board:** who has which job, what is accepted and how it was checked, what was returned and why. Any helper can be opened, corrected or stopped, and "Stop everyone" stops the architect too.
+- **It has stopped or run out of its limit:** "Go on…" gives it to another model, nothing done is lost.
+- Claude and Codex can lead, Antigravity can help too. There is no architect for projects in WSL yet. [How it works](docs/architect.md) (in Russian).
+
 ### Projects
 The Projects tab shows where every project lies, who has already worked in it and who can start.
 

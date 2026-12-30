@@ -3796,7 +3796,7 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
             started.append((args[1:], given.decode()))
             stdout.write(says)
             self.taken(given.decode())
-            return types.SimpleNamespace(poll=lambda: exits)
+            return types.SimpleNamespace(pid=os.getpid(), poll=lambda: exits)
         self.board.popen = popen
         return started
 

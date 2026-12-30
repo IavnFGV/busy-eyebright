@@ -28,6 +28,9 @@ internal sealed class BoardDemo : IBoardRun
     /// <summary>For pictures: nobody waits.</summary>
     internal bool Quiet { get; set; }
 
+    /// <summary>An architect leads other chats.</summary>
+    internal bool Led { get; set; }
+
     /// <summary>For tests: what the terminal of any chat starts.</summary>
     internal string[]? Starts { get; set; }
 
@@ -218,7 +221,7 @@ internal sealed class BoardDemo : IBoardRun
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
-        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["left"] = Left(now), ["unwanted"] = new JsonArray(), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["left"] = Left(now), ["leads"] = Led ? Leads(now) : new JsonArray(), ["unwanted"] = new JsonArray(), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
     }
 
     /// <summary>A task that waits for its start.</summary>
@@ -231,6 +234,19 @@ internal sealed class BoardDemo : IBoardRun
         }) task[key] = value;
         return (JsonNode)task;
     }).Where(task => born.All(chat => chat.Plan != (string)task["id"]!))]);
+
+    /// <summary>An architect of Codex with the chats it has begun.</summary>
+    private JsonArray Leads(double now)
+    {
+        var lead = Read()["lead"]!.DeepClone().AsObject();
+        foreach (var (key, value) in new (string, JsonNode?)[]
+        {
+            ("id", "demo-lead"), ("at", now - 2400), ("place", "Windows"), ("folder", @"C:\demo\" + (string)lead["project"]!), ("agent", "codex"), ("account", null), ("model", "gpt-6.3-astra"), ("session", "demo-5"), ("may", new JsonArray()), ("split", false), ("put", 0),
+        }) lead[key] = value;
+        foreach (var (job, i) in lead["jobs"]!.AsArray().Select((job, i) => (job!.AsObject(), i)))
+            (job["id"], job["at"]) = ($"{i + 1}", now - 420 * (i + 1));
+        return new(lead);
+    }
 
     /// <summary>What agents have left to do.</summary>
     private JsonArray Left(double now) => new([.. Read()["left"]!.AsArray().Select((made, i) =>
@@ -264,6 +280,11 @@ internal sealed class BoardDemo : IBoardRun
     private JsonArray Choices() => new(new JsonObject
     {
         ["place"] = "Windows", ["accounts"] = new JsonArray("anna@example.com", "studio@example.com"), ["agents"] = new JsonArray("claude", "codex", "antigravity"),
+        ["models"] = new JsonObject
+        {
+            ["claude"] = Named(("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")), ["codex"] = Named(("gpt-6.3-astra", "Astra 6.3"), ("gpt-6.2-sol", "Sol 6.2"), ("gpt-6-luna", "Luna 6")),
+            ["antigravity"] = Named(("gemini-4-carbon-high", "Gemini Carbon")),
+        },
         // The first project lies in two folders.
         ["projects"] = new JsonArray([.. Read()["projects"]!.AsArray().SelectMany((name, i) => i == 0 ? new[] { (string)name!, (string)name! + " 2" } : [(string)name!], (name, folder) => (JsonNode)new JsonObject
         {
@@ -271,8 +292,10 @@ internal sealed class BoardDemo : IBoardRun
         })]),
     }, Asleep());
 
+    private static JsonArray Named(params (string, string)[] models) => new([.. models.Select(model => (JsonNode)new JsonArray(model.Item1, model.Item2))]);
+
     /// <summary>A Linux that does not run.</summary>
-    private static JsonObject Asleep() => new() { ["place"] = "Ubuntu", ["linux"] = true, ["asleep"] = true, ["projects"] = new JsonArray(), ["accounts"] = new JsonArray(), ["agents"] = new JsonArray() };
+    private static JsonObject Asleep() => new() { ["place"] = "Ubuntu", ["linux"] = true, ["asleep"] = true, ["projects"] = new JsonArray(), ["accounts"] = new JsonArray(), ["agents"] = new JsonArray(), ["models"] = new JsonObject() };
 
     /// <summary>The same projects for their own tab: who has worked there and the last chats.</summary>
     private JsonObject Projects()

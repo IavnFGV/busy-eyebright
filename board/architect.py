@@ -28,6 +28,8 @@ TOOLS = [
     tool("stop_chat", "Stop the chat of a job that hangs or does something wrong.", ["job"], job=JOB),
     tool("accept", "The job is done and you have checked it yourself.", ["job", "checked"], job=JOB, checked={**TEXT, "description": "one line for the person: how you have checked it"},
          marks={"type": "array", "items": TEXT, "description": "numbers in square brackets from the task that are done with this job"}),
+    tool("leave", "Put a task into the list of what is left to do, for later: the person will hand it to another chat. Not for the jobs you lead now.", ["title"], title={**TEXT, "description": "what is to be done, in the language of the person"},
+         note={**TEXT, "description": "all that another chat needs to begin without questions: what is known, files, how to check, what goes before it"}),
     tool("state", "All jobs as they are now."),
     tool("finish", "Everything is done. The person gets your summary.", ["summary"], summary=TEXT, by_hand={**TEXT, "description": "what only the person can check, if anything"}, not_done={**TEXT, "description": "what is left and why, if anything"}),
 ]

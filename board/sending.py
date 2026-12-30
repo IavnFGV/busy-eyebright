@@ -21,6 +21,7 @@ import uuid
 from pathlib import Path
 
 import feed
+import keeping
 import starting
 import texts
 
@@ -489,12 +490,54 @@ def signed(agent, text, paths):
     return "\n".join([*([text] if text else []), *(f'{"@" if agent == "claude" else ""}"{path}"' for path in paths)])
 
 
+def born(pid):
+    """When a program of Windows has started, None when it is over. A number is given to other programs later, this tells them apart."""
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, int(pid)))
+    if not handle.value:
+        return None
+    try:
+        code, times = ctypes.c_ulong(), (ctypes.c_ulonglong * 4)()
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259 or not kernel.GetProcessTimes(handle, *(ctypes.byref(times, i * 8) for i in range(4))):
+            return None
+        return times[0]
+    finally:
+        kernel.CloseHandle(handle)
+
+
+class Left:
+    """A program that was started before the board itself was started anew."""
+
+    def __init__(self, pid, at):
+        self.pid, self.at = pid, at
+
+    def poll(self):
+        return None if born(self.pid) == self.at else 0
+
+    def wait(self, timeout):
+        end = time.time() + timeout
+        while self.poll() is None and time.time() < end:
+            time.sleep(0.1)
+
+
 class Sender:
     def __init__(self, board, folder, held=lambda: ()):
         self.board, self.files, self.console, self.programs = board, Files(folder, held), Console, programs
         self.lock, self.busy = threading.Lock(), set()          # chats that are being written to
         self.letters = {}       # by the key of the press: a second press gets the end of the first one
-        self.running = {}       # programs that a chat answers in: a second one beside would split it
+        self.store = Path(folder) / "board-answers.json"
+        # Programs that a chat answers in: a second one beside would split it. They outlive the board.
+        self.running = {k: Left(*x) for k, x in keeping.read(self.store, dict).items() if isinstance(x, list) and len(x) == 2} if WIN else {}
+
+    def runs(self, session, process):
+        with self.lock:
+            self.running[session] = process
+            if WIN:
+                alive = {k: [p.pid, born(p.pid)] for k, p in self.running.items() if p.poll() is None}
+                with contextlib.suppress(OSError, texts.Refusal):      # the chat answers all the same
+                    keeping.write(self.store, {k: x for k, x in alive.items() if x[1]})
 
     def answers(self, session):
         process = self.running.get(session)
@@ -555,7 +598,7 @@ class Sender:
             text = file.read_bytes().decode("utf-8", "replace")
             found = NEW.search(text)
             if found:
-                self.running[found[1]] = process
+                self.runs(found[1], process)
                 return found[1]
             if over:
                 raise texts.Refusal("board.not_started", error=squeezed(starting.COLORS.sub("", text))[-300:] or process.returncode)
@@ -806,7 +849,7 @@ class Sender:
             process, said = self.apart(start, options, given)
         except OSError as error:
             raise texts.Refusal("board.not_sent", error=error) from None
-        self.running[chat.session] = process
+        self.runs(chat.session, process)
         with said:
             if log.wait(text, 60, process) or log.has(text):
                 return "came", ""

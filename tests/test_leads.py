@@ -209,6 +209,41 @@ class LeadCase(Helped):
         self.ask("accept", job="1", checked="мокро", marks=["k7m2p", "other"])
         self.assertEqual((self.board.items["k7m2p"]["col"], self.board.items["k7m2p"]["note"]), ("ok", "мокро"))
 
+    def test_only_split(self):
+        session = self.lead(may=(), lead={"split": True})
+        self.assertTrue(self.begun[0][1].startswith(texts.say("board.lead_split_rules")))
+        self.refused("board.lead_split", self.ask, "plan", jobs=["Полить"])
+        self.refused("board.lead_job", self.ask, "start_chat", job="1", helper="1", task="x")
+        self.assertEqual(self.ask("leave", title="Полить помидоры", note="Лейка в сарае")["put"], 1)
+        self.assertEqual(self.ask("leave", title="Полить помидоры", note="Лейка у бочки")["put"], 1)        # said twice, it is one
+        self.assertEqual(self.ask("leave", title="Купить лейку")["put"], 2)
+        left = {x["title"]: x for x in self.board.items.values() if x.get("col") == "later"}
+        self.assertEqual({t: (x["note"], x["project"], x["session"]) for t, x in left.items()}, {"Полить помидоры": ("Лейка у бочки", "garden", session), "Купить лейку": ("", "garden", session)})
+        self.assertEqual(self.ask("state")["left_for_later"], ["Полить помидоры", "Купить лейку"])
+        self.ask("finish", summary="Два дела")
+        told = self.shown()
+        self.assertEqual((told["stage"], told["split"], told["put"], told["jobs"]), ("done", True, 2, []))
+
+    @unittest.skipUnless(sys.platform == "win32", "programs of Windows")
+    def test_a_program_is_known_after_the_board_starts_anew(self):
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], creationflags=0x08000000)
+        self.addCleanup(process.wait, 10)
+        self.addCleanup(process.kill)
+        self.board.sender.runs("chat", process)
+        anew = board.sending.Sender(self.board, self.home)
+        self.assertTrue(anew.answers("chat"))
+        self.board.run = subprocess.run
+        anew.end("chat")
+        self.assertFalse(anew.answers("chat"))
+        anew.running["chat"] = board.sending.Left(__import__("os").getpid(), 1)       # the number is given to another program
+        self.assertFalse(anew.answers("chat"))
+
+    def test_the_chats_are_named_by_their_jobs(self):
+        session = self.lead()
+        self.ask("plan", jobs=["Полить"], goal="Сад полит")
+        self.answered(0, "Готово.")
+        self.assertEqual([c["title"] for c in self.board.data["cards"] if c.get("session") == session], ["Сад полит"])
+
     def test_the_server_speaks_mcp(self):
         rows = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "notifications/initialized"}, {"id": 2, "method": "tools/list"},
                 {"id": 3, "method": "tools/call", "params": {"name": "state", "arguments": {}}}, {"id": 4, "method": "other"}]
@@ -218,7 +253,7 @@ class LeadCase(Helped):
             architect.main("x")
         said = {r["id"]: r for r in map(json.loads, out.getvalue().splitlines())}
         self.assertEqual((list(said), said[3]["result"]["content"][0]["text"], said[4]["error"]["code"]), ([1, 2, 3, 4], "state", -32601))
-        self.assertEqual({t["name"] for t in said[2]["result"]["tools"]}, {"plan", "helpers", "start_chat", "read_chat", "tell_chat", "stop_chat", "accept", "state", "finish"})
+        self.assertEqual({t["name"] for t in said[2]["result"]["tools"]}, {"plan", "helpers", "start_chat", "read_chat", "tell_chat", "stop_chat", "accept", "leave", "state", "finish"})
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ It is an MCP server for that chat: board/architect.py speaks to the chat, and pa
 the person has chosen, and write to those it has started itself. When it stops, another one goes on from what is kept here. docs/architect.md. Python 3.8+, no packages.
 """
 import json
+import random
 import re
 import secrets
 import sys
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import keeping
 import leaving
+import mark
 import starting
 import texts
 
@@ -107,32 +109,35 @@ class Leads:
     def prepare(self, given, project):
         """What the person has chosen, checked: (lead, its task). Nothing is kept until its chat has begun."""
         asked, key = given["lead"], given["key"]
-        if not isinstance(asked, dict) or not isinstance(asked.get("may"), list) or not 0 < len(asked["may"]) <= 40:
+        split = isinstance(asked, dict) and asked.get("split") is True         # only puts tasks into the list of what is left
+        if not isinstance(asked, dict) or not isinstance(asked.get("may"), list) or not split and not 0 < len(asked["may"]) <= 40:
             raise texts.Refusal("board.lead_nobody")
         if given["agent"] not in ("claude", "codex"):
             raise texts.Refusal("board.lead_agent")
         if key in self.coming:
             return self.coming[key]
         may = []
-        for h in asked["may"]:
+        for h in [] if split else asked["may"]:
             h = {"agent": h["agent"], "account": h.get("account") if h["agent"] == "claude" else None, "model": h["model"]}
             self.board.helper_known(h, given["place"])
             if h not in may:
                 may.append(h)
+        old = self.find(asked["again"]) if asked.get("again") else None
+        split = bool(old.get("split")) if old else split
+        rules = lambda lang: texts.say("board.lead_split_rules", lang) if split else texts.say("board.lead_rules", lang)
         lang, text = given.get("lang") or "ru", str(given.get("text") or "").strip()
         chat = {"agent": given["agent"], "account": given.get("account") if given["agent"] == "claude" else None, "model": given.get("model") or None}
-        old = self.find(asked["again"]) if asked.get("again") else None
         if old:
             if self.stage(old, self.board.data.get("cards") or [])[0] == "works":
                 raise texts.Refusal("board.lead_works")
             lead = {**old, "token": secrets.token_hex(16), "chat": chat, "past": [*old.get("past", []), old["chat"]][-20:], "may": may, "over": None, "halted": None}
-            text = "\n\n".join(filter(None, (texts.say("board.lead_rules", lang), texts.say("board.lead_again", lang, state=json.dumps(self.told(old), ensure_ascii=False, indent=1)), old["text"], text)))
+            text = "\n\n".join(filter(None, (rules(lang), texts.say("board.lead_again", lang, state=json.dumps(self.told(old), ensure_ascii=False, indent=1)), old["text"], text)))
         else:
             if not text:
                 raise texts.Refusal("board.plan_empty")
             lead = {"id": key, "at": time.time(), "token": secrets.token_hex(16), "place": given["place"], "folder": project["folder"], "project": project["project"], "git": bool(project.get("git")), "lang": lang,
-                    "title": short(asked.get("title") or text.split("\n")[0], 120), "text": text, "chat": chat, "may": may, "marks": list(given.get("marks") or []), "jobs": [], "over": None}
-            text = texts.say("board.lead_rules", lang) + "\n\n" + text
+                    "title": short(asked.get("title") or text.split("\n")[0], 120), "text": text, "chat": chat, "may": may, "marks": list(given.get("marks") or []), "jobs": [], "split": split, "put": [], "over": None}
+            text = rules(lang) + "\n\n" + text
         self.coming[key] = lead, text
         return lead, text
 
@@ -167,6 +172,8 @@ class Leads:
                 return "done", said["text"]
             return ("works", "") if now - asked < 2 * FRESH else ("stuck", texts.say("board.no_chat"))
         if card.get("works"):
+            if chat.get("agent") != "claude" and not card.get("live") and now - max(asked, card["at"]) > FRESH:       # its program is gone, the log does not say so
+                return "stuck", texts.say("board.lead_silent")
             return "works", ""
         if card["col"] == "stuck" and card["at"] >= asked - 5:
             return "stuck", card.get("note") or card.get("trouble") or ""
@@ -191,6 +198,10 @@ class Leads:
                 how = "back"
         return how, words
 
+    def names(self):
+        """A chat of an architect or of a helper begins with our rules, they are no name for it."""
+        return {**{j["chat"].get("session"): j["title"] for x in self.all for j in x["jobs"] if j.get("chat")}, **{x["chat"].get("session"): x["title"] for x in self.all}}
+
     def shown(self, cards):
         found = []
         for lead in self.all:
@@ -201,7 +212,7 @@ class Leads:
                 jobs.append({"id": j["id"], "title": j["title"], "state": state, "said": short(j.get("said") if state in ("ok", "back") else said if state in ("stuck", "asks") else "", 300), "at": (j.get("chat") or {}).get("asked"),
                              **{k: (j.get("chat") or {}).get(k) for k in ("agent", "account", "model", "session")}})
             found.append({"id": lead["id"], "at": lead["at"], "project": lead["project"], "place": lead["place"], "folder": lead["folder"], "title": lead["title"], "stage": how, "text": short(words), "hand": (lead.get("over") or {}).get("hand") or "",
-                          **{k: lead["chat"].get(k) for k in ("agent", "account", "model", "session")}, "may": lead["may"], "jobs": jobs})
+                          **{k: lead["chat"].get(k) for k in ("agent", "account", "model", "session")}, "may": lead["may"], "split": bool(lead.get("split")), "put": len(lead.get("put") or []), "jobs": jobs})
         return sorted(found, key=lambda x: -x["at"])
 
     # What the person does
@@ -259,7 +270,8 @@ class Leads:
             state, words = self.job(j, cards)
             rows.append({"job": j["id"], "title": j["title"], "state": {"ok": "accepted", "wait": "not started"}.get(state, state), "about": j.get("said") or "", **({"last_words": short(words, 600)} if words and state != "ok" else {}),
                          **({"helper": self.name(j["chat"])} if j.get("chat") else {})})
-        return {"goal": lead["title"], "jobs": rows}
+        put = [self.board.items[m]["title"] for m in lead.get("put") or [] if m in self.board.items]
+        return {"goal": lead["title"], "jobs": rows, **({"left_for_later": put} if put else {})}
 
     @staticmethod
     def name(h):
@@ -270,7 +282,7 @@ class Leads:
         lead = next((x for x in [*self.all, *(x for x, _ in self.coming.values())] if isinstance(token, str) and secrets.compare_digest(x["token"].encode(), token.encode())), None)
         if not lead:
             raise texts.Refusal("board.lead_gone")
-        do = {"plan": self.plan, "helpers": self.helpers, "start_chat": self.start_chat, "read_chat": self.read_chat, "tell_chat": self.tell_chat, "stop_chat": self.stop_chat, "accept": self.accept, "state": lambda lead, a: self.told(lead),
+        do = {"plan": self.plan, "helpers": self.helpers, "start_chat": self.start_chat, "read_chat": self.read_chat, "tell_chat": self.tell_chat, "stop_chat": self.stop_chat, "accept": self.accept, "leave": self.leave, "state": lambda lead, a: self.told(lead),
               "finish": self.finish}.get(given.get("tool"))
         a = given.get("given")
         if not do or not isinstance(a, dict):
@@ -285,6 +297,8 @@ class Leads:
 
     def plan(self, lead, a):
         """The whole list of jobs. Those that have begun stay, whatever the new list says."""
+        if lead.get("split"):
+            raise texts.Refusal("board.lead_split")
         titles = [short(t, 200) for t in a["jobs"]]
         if not 0 < len(titles) <= JOBS or not all(titles):
             raise ValueError("jobs: 1 to 60 titles")
@@ -318,6 +332,8 @@ class Leads:
         if not task:
             raise ValueError("task is empty")
         n = str(a["helper"])
+        if lead.get("split"):
+            raise texts.Refusal("board.lead_split")
         if not n.isdigit() or not 0 < int(n) <= len(lead["may"]):
             raise texts.Refusal("board.lead_helper")
         h, cards = lead["may"][int(n) - 1], self.board.data.get("cards") or []
@@ -391,6 +407,23 @@ class Leads:
             self.board.record([{"id": m, "col": "ok", "at": time.time(), "note": checked} for m in marks])
         self.board.show_leads()
         return self.told(lead)
+
+    def leave(self, lead, a):
+        """A task for later, in the list of what is left. The same one said twice is one."""
+        title, note = short(a["title"], 200), short(a.get("note"))
+        if not title:
+            raise ValueError("title is empty")
+        with self.lock:
+            put = lead.setdefault("put", [])
+            key = next((m for m in put if (self.board.items.get(m) or {}).get("title") == title), None)
+            if not key and len(put) >= JOBS:
+                raise texts.Refusal("board.lead_enough", n=JOBS)
+            key = key or "".join(random.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(5))
+            if key not in put:
+                put.append(key)
+            self.keep()
+        self.board.record([{"id": key, "col": "later", "at": time.time(), "title": title, "note": note, "project": mark.folder(lead["folder"]), "cwd": lead["folder"], "session": lead["chat"].get("session")}])
+        return {"put": len(put)}
 
     def finish(self, lead, a):
         cards = self.board.data.get("cards") or []
