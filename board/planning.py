@@ -1,4 +1,5 @@
 """Tasks that are written but not started: everything a start needs, kept on the disk until the chat has begun. Python 3.8+, no packages."""
+import re
 import threading
 import time
 
@@ -8,7 +9,7 @@ import sending
 import starting
 import texts
 
-FIELDS = ("place", "folder", "agent", "account", "text", "copy", "release", "files")
+FIELDS = ("place", "folder", "agent", "account", "text", "copy", "release", "files", "model")
 
 
 class Plans:
@@ -94,6 +95,8 @@ def checked(given):
     """What the page wants to keep, or a refusal: a task that could never start is told about now and not later."""
     what = {k: given.get(k) for k in FIELDS}
     if given["agent"] not in ("claude", *starting.OTHERS) or not all(isinstance(what[k], str) for k in ("place", "folder", "text")) or given["agent"] == "claude" and not isinstance(what["account"], str):
+        raise ValueError("wrong request")
+    if what["model"] is not None and not (isinstance(what["model"], str) and re.fullmatch(r"[\w.:-]{1,80}", what["model"])):
         raise ValueError("wrong request")
     what["files"] = tidy(given.get("files"))
     if not what["text"].strip() and not what["files"]:

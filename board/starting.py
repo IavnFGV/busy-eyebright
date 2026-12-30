@@ -95,11 +95,20 @@ def task_arguments(agent, text, pictures=()):
     return [] if not text else [*(f"--image={p}" for p in pictures), "--", text] if agent == "codex" else ["--prompt-interactive", text]
 
 
-def linux_script(agent):
+CAREFUL = ["-c", 'sandbox_mode="workspace-write"', "-c", 'approval_policy="never"']      # of Codex without a terminal: nobody could answer it
+
+
+def model_arguments(model):
+    """Every program names it alike."""
+    return ["--model", model] if model else []
+
+
+def linux_script(agent, model=None):
     """The task comes in a variable: on the way through wsl.exe a command line would be taken apart once more."""
     program = OTHERS[agent]
     alone = 'alone=; command codex --help 2>/dev/null | grep -q -e --no-daemon && alone=--no-daemon; ' if agent == "codex" else ""
     run = 'command codex $alone' if agent == "codex" else f"command {program}"
+    run += f" --model {model}" if model else ""         # only letters, digits and . - _ : see leading.PLAIN
     first = " ".join(task_arguments(agent, '"$task"'))
     if agent == "codex":        # a path a line
         alone += f'seen=(); while IFS= read -r one; do [ -n "$one" ] && seen+=("--image=$one"); done <<< "${PICTURES}"; unset {PICTURES}; '
@@ -111,7 +120,7 @@ def arguments(copy):
     return ["--bg", "--settings", json.dumps({"worktree": {"bgIsolation": "worktree" if copy else "none"}})]
 
 
-def launch(run, claude, text, copy, find=None):
+def launch(run, claude, text, copy, find=None, more=()):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):
@@ -123,7 +132,7 @@ def launch(run, claude, text, copy, find=None):
         return done.returncode, *(COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
 
     # The task goes through the input: on a command line quotes, & and a dash at the beginning would mean something.
-    code, out, err = ask(arguments(copy), text.encode("utf-8", "replace"))
+    code, out, err = ask([*arguments(copy), *more], text.encode("utf-8", "replace"))
     job = STARTED.search(out)
     if code or not job:
         if code == 127:

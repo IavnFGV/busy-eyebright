@@ -48,6 +48,7 @@ import feed  # noqa: E402
 import helpers  # noqa: E402
 import journal  # noqa: E402
 import keeping  # noqa: E402
+import leading  # noqa: E402
 import leaving  # noqa: E402
 import linking  # noqa: E402
 import night  # noqa: E402
@@ -152,6 +153,7 @@ def session_of(path):
 
 class Chat:
     """One transcript, read further from where the last reading stopped."""
+    hired = False           # an architect has begun it through the board
     FIELDS = ("offset", "title", "first", "owner", "entry", "home", "folders", "branch", "model", "seg", "skills", "user", "reply", "error", "tool", "last", "run")
 
     agent_name = "claude"
@@ -327,8 +329,8 @@ class Codex(Chat):
 
     @property
     def helper(self):
-        """Started by a program or another agent, not by a person."""
-        return self.source in ("subagent", "exec", "mcp") or (self.entry or "").startswith("codex_exec")
+        """Started by a program or another agent, not by a person. A chat that an architect has begun through the board is shown."""
+        return not self.hired and (self.source in ("subagent", "exec", "mcp") or (self.entry or "").startswith("codex_exec"))
 
     @property
     def main(self):
@@ -338,7 +340,7 @@ class Codex(Chat):
     def app(self):
         """Where the person talks to it when that is not a terminal."""
         entry = (self.entry or "").lower()
-        return None if entry.startswith(("codex-tui", "codex_cli")) else "codex-vscode" if "vscode" in entry else "codex-desktop" if "desktop" in entry else "codex-other"
+        return None if self.hired or entry.startswith(("codex-tui", "codex_cli")) else "codex-vscode" if "vscode" in entry else "codex-desktop" if "desktop" in entry else "codex-other"
 
     def place(self):
         last = re.split(r"[\\/]", (self.home or "").rstrip("\\/"))[-1]
@@ -485,7 +487,7 @@ class Antigravity(Chat):
 
     @property
     def helper(self):
-        return bool(self.known.get("helper"))
+        return not self.hired and bool(self.known.get("helper"))
 
     @property
     def main(self):
@@ -997,6 +999,7 @@ class Board:
         self.awake, self.program = stay_awake, asking.program
         self.sender = sending.Sender(self, folder, self.plans.held)
         self.opening = opening.Openings(folder / "board-opening.json", self.store)      # chats of Codex and Antigravity begun from here
+        self.leads, self.models = leading.Leads(self, folder), leading.Models(self)     # architects and the chats they have begun
         self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
         try:
             looked = json.loads(self.looks.read_text(encoding="utf-8"))
@@ -1089,6 +1092,7 @@ class Board:
                     if chat.agent_name == "antigravity":
                         chat.know(self.told[place.name].get(chat.session))
                     chat.update()
+                    chat.hired = chat.session in self.leads.hired
                     self.chats[path], self.where[path] = chat, place.name
                     fresh.add(path)
             except OSError as error:
@@ -1140,6 +1144,35 @@ class Board:
             raise ValueError("wrong request")
         with self.lock:
             self.data = {**self.data, "night": self.night.told(time.time())}
+
+    def answer(self, session):
+        """What a chat has said last, and when."""
+        chat = next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None)
+        reply = chat and chat.reply or {}
+        if not reply and session in self.lives:         # a chat that has no log yet
+            place, live = next(((p, self.lives[session]) for p in list(self.places.values()) if self.lives[session]["folder"] in [f for _, f in p.settings()]), (None, None))
+            told = place.job(live) if place and live["job"] else None
+            if told and told["done"]:
+                return {"at": told["at"], "text": told["text"]}
+        return {"at": reply.get("at") or 0, "text": reply.get("text") or ""}
+
+    def show_leads(self):
+        with self.lock:
+            if self.data["ready"]:
+                self.data = self.build(time.time())
+
+    def lead(self, given, project):
+        """An architect begins, or goes on instead of another one."""
+        lead, text = self.leads.prepare(given, project)
+        rest = {k: v for k, v in given.items() if k not in ("lead", "copy", "window", "open")}
+        return {**rest, "text": text}, self.leads.tools(lead, given["agent"])
+
+    def helper_known(self, helper, place):
+        """A refusal when the person could not have chosen such a helper."""
+        here = next((c for c in self.choices() if c["place"] == place), None)
+        known = here and helper["agent"] in here["agents"] and helper["model"] in [m[0] for m in here["models"].get(helper["agent"], [])]
+        if not known or helper["agent"] == "claude" and helper["account"] not in here["accounts"]:
+            raise texts.Refusal("board.lead_unknown")
 
     def last_words(self, session):
         return next(((c.reply or {}).get("text") or "" for c in list(self.chats.values()) if c.session == session and not c.helper), "")
@@ -1409,7 +1442,7 @@ class Board:
             info = about.get(session)
             return (info["agent"], info["email"]) if info else self.ledger.owner(session)
         left = leaving.listed(self.items, cards, self.project_of, now, whose)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": self.leads.shown(cards), "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def watch(self, chat, info, place, now):
         """What is wrong with a chat that counts as busy, None when it works."""
@@ -1648,7 +1681,7 @@ class Board:
                     gone.append({**about, "git": False, "gone": True})
             # A project that has moved is still named, so that the person can tell where it is now. One that lies somewhere else too has moved already.
             projects += [p for p in gone if p.get("linked") or all(p["key"] != other["key"] for other in projects)]
-            found.append({"place": place.name, "linux": bool(place.proc), "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)]})
+            found.append({"place": place.name, "linux": bool(place.proc), "projects": projects, "accounts": accounts, "agents": [*(["claude"] if accounts else []), *self.others(place)], "models": self.models.of(place)})
         return found
 
     @staticmethod
@@ -1696,7 +1729,7 @@ class Board:
         return [{**c, "projects": [p for p in c["projects"] if p["key"] not in hidden or (c["place"], linking.flat(p["folder"])) in planned]} for c in self.choices()] + self.sleeping()
 
     def sleeping(self):
-        return [{"place": name, "linux": True, "asleep": True, "projects": [], "accounts": {}, "agents": []} for name in self.asleep()]
+        return [{"place": name, "linux": True, "asleep": True, "projects": [], "accounts": {}, "agents": [], "models": {}} for name in self.asleep()]
 
     def projects(self):
         """All projects for their tab, the last used first: where they lie, who has worked there, the last chats."""
@@ -1863,14 +1896,14 @@ class Board:
             told = b""
         return ["--no-daemon"] if b"--no-daemon" in told else []
 
-    def task(self, place, agent, text, cwd, pictures=()):
+    def task(self, place, agent, text, cwd, pictures=(), model=None):
         """What begins a chat with a task, and the options of Popen. The task goes to the program as it is: cmd.exe is not on the way, in a Linux it comes in a variable."""
         if len(text.encode("utf-16-le")) // 2 > starting.LINE:
             raise texts.Refusal("board.too_long")
         name = starting.OTHERS[agent]
         if place.proc:
             start, options = place.claude([], cwd, None, True, name)
-            start[start.index("-lic") + 1:] = [starting.linux_script(agent)]
+            start[start.index("-lic") + 1:] = [starting.linux_script(agent, model)]
             shared = options["env"].get("WSLENV")
             options["env"].update({starting.TASK: text, "WSLENV": f"{shared + ':' if shared else ''}{starting.TASK}/u"})
             if pictures:
@@ -1880,7 +1913,7 @@ class Board:
             if not program:
                 raise texts.Refusal("board.no_program", name=name)
             _, options = place.claude([], cwd, None, False)
-            start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.task_arguments(agent, text, pictures)]
+            start = [*program, *(self.alone(place) if agent == "codex" else []), *starting.model_arguments(model), *starting.task_arguments(agent, text, pictures)]
         starting.fits(start)
         return start, options
 
@@ -1889,12 +1922,27 @@ class Board:
         start, env = starting.kept(start, options["env"])
         return self.popen(start, creationflags=0x10, **{**options, "env": env})
 
-    def start(self, given):
+    def silent(self, place, agent, text, cwd, pictures, model, tools):
+        """Begin a chat of Codex or Antigravity without a terminal: it lives until its answer and longer than the board. Such a one tells its number at once."""
+        if agent == "codex":
+            args = ["exec", "--json", "--skip-git-repo-check", *starting.model_arguments(model), *starting.CAREFUL, *tools, *(f"--image={p}" for p in pictures), "-"]
+            words = text
+        else:
+            args = [*starting.model_arguments(model), "--mode", "accept-edits", "--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json", "--print="]
+            words = json.dumps({"event": "user", "message": {"role": "user", "content": text}}) + "\n"
+        start, options = self.sender.program(place, agent, args, cwd)
+        return self.sender.begin(start, options, words.encode("utf-8", "replace"))
+
+    def start(self, given, quiet=False):
+        """quiet: an architect begins it for itself, so no window may come."""
         """Start a chat: Claude in the background, others in a terminal of the program or, when a page in a browser asks, in a window. The page names only what it was given by choices(): nothing else is run."""
         key, text = given["key"], given.get("text", "")
         if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")
         if not isinstance(given.get("marks") or [], list) or not all(isinstance(i, str) for i in given.get("marks") or []):
+            raise ValueError("wrong request")
+        model, tools, leads = given.get("model") or None, [], bool(given.get("lead"))
+        if model is not None and not (isinstance(model, str) and leading.PLAIN.fullmatch(model)):
             raise ValueError("wrong request")
         files = [f["id"] for f in planning.tidy(given.get("files"))]
         # Said in the chat itself: every agent understands it, and the person sees what was allowed.
@@ -1913,6 +1961,11 @@ class Board:
                 with self.links.lock:
                     self.use(here["place"], project, here["projects"])
             place, pictures, begun = self.places[here["place"]], [], lambda: None
+            if leads:
+                if place.proc or not WIN:
+                    raise texts.Refusal("board.lead_windows")
+                given, tools = self.lead(given, project)
+                text, project = given["text"], {**project, "folder": self.leads.coming[key][0]["folder"]}      # who goes on stays in the folder of the first one
             if given["agent"] != "claude" and given["agent"] not in here["agents"]:
                 raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
             if files and not given.get("window"):
@@ -1920,9 +1973,17 @@ class Board:
             text = text.rstrip() + release
             if given["agent"] != "claude":
                 text = text.strip().replace("\0", "")
-                way = self.task(place, given["agent"], text, project["folder"], pictures)
+                if leads or quiet:
+                    session = self.silent(place, given["agent"], text, project["folder"], pictures, model, tools)
+                    self.made[key] = {"session": session}
+                    if leads:
+                        self.leads.began(key, session)
+                    begun()
+                    self.give(given, session, project["project"])
+                    return self.made[key]
+                way = self.task(place, given["agent"], text, project["folder"], pictures, model)
                 # The window of the program comes for the command itself, see terminal().
-                session = self.opening.add(given["agent"], place.name, project["folder"], text, pictures, given.get("here") is True or self.show(*way))
+                session = self.opening.add(given["agent"], place.name, project["folder"], text, pictures, given.get("here") is True or self.show(*way), model)
                 self.made[key] = {"session": session}
                 begun()
                 with self.lock:
@@ -1950,9 +2011,10 @@ class Board:
             if asked and asked["stamp"] == stamp:
                 return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
             try:
-                job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None)
+                job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None,
+                                               [*starting.model_arguments(model), *tools])
             except texts.Refusal as error:
-                if error.key != "board.not_trusted" or not WIN:
+                if error.key != "board.not_trusted" or not WIN or quiet:
                     if asked:
                         starting.close(self.agreeing.pop(key)["window"])
                     raise
@@ -1966,7 +2028,10 @@ class Board:
                 return self.agreed(key, asked)
             if asked:
                 starting.close(self.agreeing.pop(key)["window"])
+            session = session or (leads or quiet) and self.wait(place, job, 20) or session
             self.made[key] = {"job": job, "session": session}
+            if leads:
+                self.leads.began(key, session)
             begun()
             with self.lock:         # the card is there at once, the logs come later
                 if session:
@@ -2225,12 +2290,14 @@ class Board:
         codex = chat.agent_name == "codex"
         if codex and chat.app:
             raise texts.Refusal("board.elsewhere")
+        if self.sender.answers(session):        # two programs in one chat would split it
+            raise texts.Refusal("board.still_answers")
         if not live and time.time() - self.opened.get(session, 0) < 20:
             raise texts.Refusal("board.is_opening")
         if not place.proc and chat.home and not os.path.isdir(chat.home):
             raise texts.Refusal("board.no_folder", folder=chat.home)
         if codex:
-            way = place, ["resume", *self.alone(place), session], chat.home, None, "codex"
+            way = place, ["resume", *self.alone(place), *self.leads.arguments(session, "codex"), session], chat.home, None, "codex"
         elif chat.agent_name == "antigravity":
             way = place, ["--conversation", session], chat.home, None, "agy"
         else:
@@ -2251,7 +2318,7 @@ class Board:
             self.at_hand(new["place"])
             if new["place"] not in self.places:
                 raise texts.Refusal("board.no_chat")
-            start, options = self.task(self.places[new["place"]], new["agent"], new["text"], new["cwd"], new["pictures"])
+            start, options = self.task(self.places[new["place"]], new["agent"], new["text"], new["cwd"], new["pictures"], new.get("model"))
             self.opening.tell(session, at=time.time(), closed=None)
             return self.told_way(start, options, False)
         while True:
@@ -2317,6 +2384,10 @@ class Board:
             raise texts.Refusal("board.no_viewer", file=file) from None
 
     def stop(self, session):
+        if self.sender.answers(session):        # Codex or Antigravity without a terminal
+            self.sender.end(session)
+            self.leads.halted(session)
+            return self.show_leads()
         place, chat, live, config = self.find(session)
         if not live or not live["job"]:
             raise texts.Refusal("board.only_background")
@@ -2324,6 +2395,7 @@ class Board:
         done = self.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=40, creationflags=0x08000000 if WIN else 0, **options)
         if done.returncode:
             raise texts.Refusal("board.not_stopped", error=short((done.stderr or done.stdout).decode("utf-8", "replace")))
+        self.leads.halted(session)
         with self.lock:         # the card knows it at once, the next reading is seconds away
             for card in self.data.get("cards") or ():
                 if card.get("session") == session:
@@ -2556,6 +2628,11 @@ def handler(board, port):
                     board.plan(given)
                 elif path == "/api/left":
                     board.settle(given)
+                elif path == "/api/lead":       # the server of an architect asks, see board/architect.py
+                    told = board.leads.call(given)
+                elif path == "/api/led":
+                    told = board.leads.press(given)
+                    board.show_leads()
                 elif path == "/api/entered":
                     board.opening.entered(str(given["session"]))
                 elif path == "/api/closed":
@@ -2588,7 +2665,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leaving.__file__, linking.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):
@@ -2870,6 +2947,7 @@ def main():
         finally:
             server.shutdown()
 
+    board.leads.serve(port)
     if a.child:
         threading.Thread(target=follow_parent, daemon=True).start()
         journal.hear = lambda line: print(line, flush=True)
@@ -2883,6 +2961,7 @@ def main():
         while True:
             time.sleep(10)
             try:
+                board.models.ask()
                 board.care()
             except Exception as error:  # the board must outlive one bad file
                 print(f"Не удалось посчитать расходы: {error!r}", file=sys.stderr)

@@ -68,12 +68,12 @@ class Openings:
             self.all = {k: x for k, x in made.items() if now - max(x["at"], x.get("met") or 0) < KEPT}
             self.store(self.file, self.all)
 
-    def add(self, agent, place, cwd, text, pictures, window):
+    def add(self, agent, place, cwd, text, pictures, window, model=None):
         """window: its process, True when the terminal is inside the program."""
         key = str(uuid.uuid4())
         if window not in (True, None):
             self.windows[key] = window
-        self.change(lambda all: {**all, key: {"agent": agent, "place": place, "cwd": cwd, "text": text, "pictures": list(pictures), "at": time.time(), "window": window is not True}})
+        self.change(lambda all: {**all, key: {"agent": agent, "place": place, "cwd": cwd, "text": text, "pictures": list(pictures), "at": time.time(), "window": window is not True, **({"model": model} if model else {})}})
         return key
 
     def tell(self, key, **what):
