@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Очанка · План проекта · Макет</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#231f22;background:#faf9f7;font:15px/1.45 "Segoe UI",sans-serif}
+main{max-width:1120px;padding:24px;margin:auto}
+header,nav,.row,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header b{font-size:21px}
+h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:17px}
+p,small,nav{color:#70676d}small{font-size:13px}
+nav{border-bottom:1px solid #ddd7da;margin:20px 0;gap:24px}
+nav b{border-bottom:3px solid #ac115d;padding:11px 0;color:#241e21}
+button,select{font:inherit;border:1px solid #d6cfd3;border-radius:8px;padding:7px 12px;color:inherit;background:white;cursor:pointer}
+button:hover,select:hover{border-color:#a5185c}
+button:focus-visible,select:focus-visible{outline:3px solid #d6689b}
+.primary{color:white;background:#a70d58;border-color:#a70d58}
+article,details{background:white;border:1px solid #e1dcdf;border-radius:14px;padding:21px;margin:12px 0}
+progress{width:100%;height:10px;accent-color:#a70d58;margin:12px 0 16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:25px}
+ol{list-style:none;padding:0;margin:0}
+li{padding:12px 10px;border-top:1px solid #eee;display:flex;gap:12px;align-items:baseline}
+li span{width:22px;text-align:center;color:#786670}
+li small{display:block}
+.done span{color:#247557}
+.current{background:#fcf1f5;border-radius:7px;color:#951053}
+aside{background:#faf8f8;border:1px solid #ede5e8;border-radius:11px;padding:18px}
+aside p,aside label,aside footer{display:block;margin:12px 0}
+aside button{margin:5px 4px 0 0}
+#decision{color:#84224d;font-weight:600}
+label{font-weight:600}
+select{font-weight:400;margin-left:6px;max-width:100%}
+summary{font-weight:600;cursor:pointer}
+details p{margin:12px 0}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:12px}nav{gap:10px}article{padding:14px}}
+</style>
+<main>
+<header><b>Очанка</b><small>Макет · Все действия демонстрационные</small></header>
+<nav><span>Доска</span><b>Осталось сделать</b><span>Проекты</span><span>Лимиты</span><span>Навыки</span></nav>
+<div class="row"><label>Проект <select id="project"><option>Маршруты</option><option>Огород</option></select></label><button id="reset">Начать пример заново</button></div>
+<article>
+<p style="margin-bottom:16px;color:#8b1552"><b>Как проверить передачу.</b> В «Маршрутах» нажмите «Показать передачу», верните ошибку исполнителю, пройдите исправление и проверку. Архитектор сможет принять результат. Перенесите план в «Огород» и сравните историю.</p>
+<div class="row"><h1 id="goal"></h1><button id="copy">Применить план в «Огороде»</button></div>
+<div class="row"><p id="count"></p><small>Запуск следующих шагов вручную</small></div>
+<progress id="progress" max="5"></progress>
+<div class="grid">
+<section><h2>План проекта</h2><ol id="steps"></ol></section>
+<aside aria-live="polite">
+<small id="role"></small><h2 id="task"></h2>
+<p id="report"></p>
+<p id="handoff"></p>
+<p id="decision"></p>
+<div id="buttons"></div>
+</aside>
+</div>
+</article>
+<details open><summary>История решений</summary><div id="history"></div></details>
+<details><summary>Как устроен план · Критерии для разработки</summary>
+<p><b>Ради чего.</b> Вести проект до проверяемого результата через несколько чатов и моделей. Владелец видит причину ожидания и может сменить исполнителя без пересказа.</p>
+<p>1. Из выбранных дел в «Осталось сделать» создать план. Хранить цель, критерии, шаги с устойчивыми ID, зависимости и роли. Запретить циклы. Не связанное с планом дело работает как раньше.</p>
+<p>2. Показывать доступные шаги и причину ожидания остальных. Шаг содержит назначение, ссылку на задачу, тест, результат, версию и решение. Запускать через штатное окно выбора агента и аккаунта. Использовать существующий вызов task из board/page.html и общий путь подготовки brief. Отдельный выбор модели в плане исключён.</p>
+<p>3. После запуска связать попытку с чатом. При сбое, закрытии чата и перезапуске приложения сверять состояние по ID. Не запускать повторно занятую задачу. Завершение процесса без проверяемого результата возвращает шаг в очередь с причиной.</p>
+<p>4. Архитектор получает цель, ограничения, последние результаты, открытые риски и ссылки. Он может принять работу, запросить сведения или вернуть точечную правку. Сохранять историю и отделять исполнителя от проверяющего. Перепроверять затронутые решения при смене версии.</p>
+<p>5. Шаблон копирует структуру и правила ролей. У нового проекта свои исполнители, контекст, ссылки и результаты. Проверить перенос между двумя вымышленными проектами и восстановление после перезапуска.</p>
+<p>6. После проверки ручного режима добавить отдельное разрешение на автозапуск доступных шагов с лимитом попыток, допустимыми моделями и паузой. Автоматически останавливать при нехватке лимита, необходимости решения владельца и перед выпуском без разрешения. Проверить двойной запуск и отмену.</p>
+</details>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const titles = ['Проверить маршрут до поездки','Подготовить напоминания о поливе']
+const labels = ['Определить критерии','Реализовать изменение','Проверить результат','Принять решение','Проверить руками']
+const roles = ['Архитектор','Исполнитель','Проверяющий','Архитектор','Владелец']
+const plans = [
+  {step:3, report:'Из 20 маршрутов 19 построены. Один путь проходит по закрытому мосту. Допуск — ни одного такого пути.', log:['Проверяющий · Отчёт по 20 маршрутам приложен. Чат закрыт.']},
+  {step:0, report:'Задать условия, при которых напоминание приходит вовремя и только один раз.', log:[]}
+]
+function button(text, fn, primary=false) {
+  const b=document.createElement('button')
+  b.textContent=text
+  if(primary) b.className='primary'
+  b.onclick=fn
+  el('buttons').append(b)
+}
+function render(){
+  const index=el('project').selectedIndex
+  const p=plans[index]
+  const step=p.step
+  el('copy').hidden=index===1
+  el('goal').textContent=titles[index]
+  el('count').textContent='Готово '+step+' из 5'
+  el('progress').value=step
+  el('steps').replaceChildren()
+  labels.forEach((text,i)=>{
+    const li=document.createElement('li')
+    li.className=i<step?'done':i===step?'current':''
+    const marker=document.createElement('span')
+    marker.textContent=i<step?'✓':i+1
+    const name=document.createElement('div')
+    const note=document.createElement('small')
+    note.textContent=roles[i]+' · '+(i<step?'готово':i===step?'можно начать':'после шага '+i)
+    name.append(text,note)
+    li.append(marker,name)
+    el('steps').append(li)
+  })
+  el('role').textContent=roles[step]||'План завершён'
+  el('task').textContent=labels[step]||'Результат принят'
+  el('report').textContent=p.report
+  el('handoff').textContent=step<4?'В «Новую задачу» попадут цель, критерии, предыдущий отчёт и поручение для роли «'+roles[step]+'». Агент и аккаунт выбираются там.':''
+  el('decision').textContent=''
+  el('buttons').replaceChildren()
+  el('history').replaceChildren()
+  for(const entry of p.log.length?p.log:['Работа ещё не началась.']){
+    const row=document.createElement('p')
+    row.textContent=entry
+    el('history').append(row)
+  }
+  function next(target, report){
+    const who=roles[step]
+    p.log.unshift(who+' — '+report)
+    p.report=report
+    p.step=target
+    render()
+  }
+  if(step===5)return
+  if(step===4){
+    button('Подтвердить',()=>next(5,'Владелец проверил результат.'),true)
+    button('Вернуть на доработку',()=>next(1,'При ручной проверке обнаружена ошибка.'))
+    return
+  }
+  button('Показать передачу через «Новую задачу»',()=>{
+    el('buttons').replaceChildren()
+    el('handoff').textContent='Пример задания · '+titles[index]+'. '+p.report+' '+(step===3?'Реши, можно ли принять результат. Если есть нарушение, укажи, что исправить и как проверить.':labels[step]+'. Сохрани результат для следующего чата.')
+    el('decision').textContent='В программе здесь откроется штатное окно «Новая задача». Ниже можно разыграть результат чата.'
+    if(step===3){
+      button('Вернуть исполнителю',()=>next(1,index?'Проверить дубли напоминаний.':'Исключить закрытый мост и повторить проверку.'),true)
+      if(p.passed)button('Принять результат',()=>next(4,'Автоматические проверки пройдены. Нужна проверка на устройстве.'))
+      button('Запросить данные',()=>next(2,'Нужен повторный отчёт по контрольным примерам.'))
+    } else {
+      button('Показать результат',()=>{
+        if(step===2)p.passed=true
+        next(step+1,step===0?'Условия приёмки сохранены.':step===1?'Правка готова для отдельной проверки.':index?'Все напоминания пришли по одному разу.':'20 из 20 маршрутов построены, закрытых мостов на пути нет.')
+      },true)
+    }
+    button('Отмена',render)
+  },true)
+}
+el('project').onchange=render
+el('copy').onclick=()=>{
+  el('project').selectedIndex=1
+  render()
+}
+el('reset').onclick=()=>location.reload()
+render()
+</script>
+</html>
