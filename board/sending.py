@@ -493,6 +493,8 @@ def signed(agent, text, paths):
 def born(pid):
     """When a program of Windows has started, None when it is over. A number is given to other programs later, this tells them apart."""
     import ctypes
+    if not hasattr(ctypes, "windll"):
+        return None
     kernel = ctypes.windll.kernel32
     kernel.OpenProcess.restype = ctypes.c_void_p
     handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, int(pid)))
