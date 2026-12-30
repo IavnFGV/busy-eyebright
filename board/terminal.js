@@ -15,16 +15,34 @@ const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 
 HOST.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!='object'||!d.term)return;
  if(d.term=='all'){heard=true;kept=new Map(d.all.map(x=>[x.key,x.code]));for(const f of told)f();return}
- const v=views.get(d.key);if(!v)return;if(d.term=='said')v.said(bytes(d.data));else if(d.term=='sized')v.sized(d.cols,d.rows);else if(d.term=='live')v.live();else if(d.term=='state')v.state(d)});
+ const v=views.get(d.key);if(!v)return;if(d.term=='said')v.said(bytes(d.data));else if(d.term=='sized')v.sized(d.cols,d.rows);else if(d.term=='live')v.live();else if(d.term=='state')v.state(d);else if(d.term=='paths')v.paths(d.text)});
 
 // An arrow to the left at the very beginning of the empty line of Claude and of Codex leads to the list of all its chats: the terminal of one chat would show another.
 const PROMPT={claude:'❯',codex:'›'};
 function first(x,agent){if(!PROMPT[agent])return false;const b=x.buffer.active,line=n=>b.getLine(b.baseY+n)?.translateToString(true)||'';return b.cursorX<=2&&line(b.cursorY).startsWith(PROMPT[agent])&&line(b.cursorY-1).startsWith('──')}
 
+// Agents ask for the whole mouse, and xterm.js then gives them every movement and forgets what is chosen, also each time they ask again, as Claude does every few seconds.
+// So a drag chooses text here, as if with Shift, and a double click a word; a click without a drag and the wheel are for the agent. While something is chosen, the agent does not hear the mouse pass by, and what it asks about the mouse waits.
+const MOUSE=new Set([9,1000,1001,1002,1003,1005,1006,1015,1016]),FAR=4;
+function choosing(x,screen){
+ let down=null,drags=false;const later=new Set(),end=new AbortController(),on=(where,what,f)=>where.addEventListener(what,f,{capture:true,signal:end.signal});
+ const taken=()=>x.modes.mouseTrackingMode!='none',chosen=()=>drags||x.hasSelection();
+ const press=(e,choose)=>{down=null;drags=choose;e.target.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,view:window,detail:e.detail,clientX:e.clientX,clientY:e.clientY,screenX:e.screenX,screenY:e.screenY,button:0,buttons:1,ctrlKey:e.ctrlKey,altKey:e.altKey,shiftKey:choose}))};
+ const free=()=>{if(chosen()||!later.size)return;const all=[...later].join('');later.clear();x.write(all)},done=()=>setTimeout(()=>{drags=false;free()});
+ for(const final of 'hl')x.parser.registerCsiHandler({prefix:'?',final},asked=>{if(!chosen()||!asked.every(n=>MOUSE.has(n)))return false;const all='\x1b[?'+asked.join(';')+final;later.delete(all);later.add(all);return true});
+ x.onSelectionChange(free);
+ on(screen,'mousedown',e=>{if(!e.isTrusted||!taken())return;if(e.button==2)return e.stopPropagation();        // its menu has Copy and Paste
+  if(e.button)return;if(e.shiftKey){drags=true;return}e.preventDefault();e.stopPropagation();x.focus();if(e.detail>1)press(e,true);else down=e});
+ on(document,'mousemove',e=>{if(!e.buttons){down=null;if(drags)done()}
+  if(down){if(Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)<FAR)return e.stopPropagation();press(down,true)}
+  else if(!e.buttons&&taken()&&x.hasSelection()&&screen.contains(e.target))e.stopPropagation()});
+ on(document,'mouseup',e=>{if(e.button)return;if(down)press(down,false);if(drags)done()});
+ return ()=>end.abort()}
+
 /** agent: whose chat it is; how: open starts what is not there, look only looks at a chat in the background, join at one that is kept; over: called when there is nothing to look at any more, with why when it was refused;
- * entered: called when the person has pressed Enter there. */
-function view(box,key,agent,how,over,entered){
- let x=null,fit=null,gone=false,state='opens',size='',later=0,live=false,seen=false,lid=0,came=0,drawn=0,slow=0;
+ * entered: called when the person has pressed Enter there; linux: its program works in a Linux. */
+function view(box,key,agent,how,over,entered,linux){
+ let x=null,fit=null,gone=false,mouse=null,state='opens',size='',later=0,live=false,seen=false,lid=0,came=0,drawn=0,slow=0;
  const screen=el('div','scr'),wait=el('p','note twait',tr('term_opens')),stop=el('div','tstop'),words=el('span'),again=el('button','',tr('term_again'));
  stop.hidden=true;stop.setAttribute('role','alert');stop.append(words,again);box.replaceChildren(stop,wait,screen);
  // The letters are as large as they can be while a line holds what agents draw for.
@@ -35,18 +53,24 @@ function view(box,key,agent,how,over,entered){
   try{await load()}catch{return over(tr('term_no_page'))}
   if(gone)return;if(x)x.reset();else make();settle();say(how,key,{cols:x.cols,rows:x.rows})}
  function make(){
-  x=new Terminal({fontFamily:FACE,fontSize:FONTS[0],theme:COLORS,cursorBlink:!matchMedia('(prefers-reduced-motion:reduce)').matches,scrollback:5000,minimumContrastRatio:4.5,allowProposedApi:true,linkHandler:{activate:(e,to)=>window.open(to)}});
+  x=new Terminal({fontFamily:FACE,fontSize:FONTS[0],theme:COLORS,cursorBlink:!matchMedia('(prefers-reduced-motion:reduce)').matches,scrollback:5000,minimumContrastRatio:4.5,allowProposedApi:true,linkHandler:{activate:(e,to)=>{if(!x.hasSelection())window.open(to)}}});
   fit=new FitAddon.FitAddon();x.loadAddon(fit);x.loadAddon(new Unicode11Addon.Unicode11Addon());x.unicode.activeVersion='11';x.open(screen);x.textarea.setAttribute('aria-label',tr('term_what'));
   x.onData(text=>{if(state!='works'||!live)return;say('type',key,{text});if(text.includes('\r'))entered?.()});
   x.attachCustomKeyEventHandler(e=>{const ctrl=e.ctrlKey&&!e.altKey&&!e.metaKey;
    if(ctrl&&e.keyCode==86)return false;                              // the browser pastes, as text
-   if(ctrl&&e.keyCode==67&&x.hasSelection())return false;            // and copies what is chosen
+   if(ctrl&&e.keyCode==67&&(e.shiftKey||x.hasSelection())){if(e.shiftKey&&e.type=='keydown')document.execCommand('copy');return false}            // and copies what is chosen
    if(e.key=='Enter'&&e.shiftKey&&!ctrl){if(e.type=='keydown'&&state=='works')say('type',key,{text:'\n'});e.preventDefault();return false}        // a new line, not the end of the message
    if(e.key=='ArrowLeft'&&!e.shiftKey&&!ctrl&&!e.altKey&&first(x,agent)){e.preventDefault();return false}
    return true});
-  // A picture is taken by Claude itself from the clipboard, by a key of its own.
-  screen.addEventListener('paste',e=>{const d=e.clipboardData;if(agent!='claude'||!d||d.getData('text/plain')||![...d.items].some(i=>i.type.startsWith('image/')))return;e.preventDefault();e.stopPropagation();if(state=='works')say('type',key,{text:'\x1bv'})},true);
-  eye.observe(screen)}
+  screen.addEventListener('copy',()=>{if(x.hasSelection())setTimeout(()=>x.clearSelection())},true);        // copied once: the next Ctrl+C is for the agent
+  // A picture is taken by the agent itself from the clipboard, by a key of its own: Claude in Windows leaves Ctrl+V to the terminal. The browser calls a picture without a file image.png.
+  screen.addEventListener('paste',e=>{const d=e.clipboardData,files=[...d?.files||[]];if(!files.length||d.getData('text/plain'))return;e.preventDefault();e.stopPropagation();if(files.length>1||files[0].name!='image.png')give(files);else if(state=='works'&&live)say('type',key,{text:agent=='claude'&&!linux?'\x1bv':'\x16'})},true);
+  const carried=e=>e.dataTransfer?.types.includes('Files');
+  screen.addEventListener('dragover',e=>{if(carried(e)){e.preventDefault();e.dataTransfer.dropEffect=state=='works'?'copy':'none'}});
+  screen.addEventListener('drop',e=>{if(carried(e)){e.preventDefault();give([...e.dataTransfer.files])}});
+  mouse=choosing(x,screen);eye.observe(screen)}
+ // The page does not know where a file lies, only the window does: it answers with the paths.
+ function give(files){if(state=='works'&&live&&files.length)HOST.postMessageWithAdditionalObjects({term:'files',key,linux:!!linux},files)}
  // A person who opens a chat wants its last page, not all of it played again. So it is drawn out of sight until the program has had its say:
  // the past comes from the keeper, and after it Claude may print the whole conversation itself, at its start or for another width.
  // Transparent and not hidden, or it could not take the focus.
@@ -65,10 +89,11 @@ function view(box,key,agent,how,over,entered){
   state(d){if(d.state=='lost'){how='join';return void open()}state=d.state;wait.hidden=state!='works'||seen;if(state=='works'){if(how=='open')how='look';if(x&&d.windows)x.options.windowsPty={backend:'conpty',buildNumber:d.windows};size='';settle();if(box.contains(document.activeElement)||api.wants)x.focus();api.wants=false}
    else if(state=='refused')over(d.why);
    else if(state=='ended'){if(!d.code)return over();live=true;show();words.textContent=tr('term_ended',{code:d.code})+' '+tr('term_ended_more');stop.hidden=false;x.options.cursorBlink=false}},
+  paths(text){if(state!='works'||!live)return;x.paste(text);x.focus()},
   focus(){api.wants=state=='opens';x?.focus()},
   /** The window was hidden: the program looked away meanwhile. */
   back(){if(state=='ended')return;if(kept.has(key))how='join';open()},
-  close(){gone=true;clearTimeout(later);clearInterval(lid);eye.disconnect();if(views.get(key)==api){views.delete(key);say('leave',key)}x?.dispose();box.replaceChildren()}};
+  close(){gone=true;clearTimeout(later);clearInterval(lid);eye.disconnect();mouse?.();if(views.get(key)==api){views.delete(key);say('leave',key)}x?.dispose();box.replaceChildren()}};
  again.onclick=()=>{say('calm',key);how='open';open();x?.focus()};
  views.get(key)?.close();views.set(key,api);open();return api}
 

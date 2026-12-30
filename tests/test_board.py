@@ -2841,11 +2841,11 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
     def test_a_terminal_stays_with_its_chat(self):
         """An arrow to the left on the empty line would open the list of all chats, and until the first word of a slow program the page says that it opens. What a chat said before is drawn out of sight."""
         script = """
-        const node=()=>({hidden:false,append(...x){(this.kids??=[]).push(...x)},replaceChildren(...x){this.kids=x},setAttribute(){},addEventListener(){},contains:()=>false,classList:{has:{},toggle(c,on){this.has[c]=on}},clientWidth:900,clientHeight:500});
-        let hears=null,lines=[],keys=null;const said=[],HOST={postMessage:m=>said.push(m),addEventListener:(_,f)=>hears=d=>f({data:d})};
+        const node=()=>({hidden:false,append(...x){(this.kids??=[]).push(...x)},replaceChildren(...x){this.kids=x},setAttribute(){},on:{},addEventListener(what,f){this.on[what]=f},contains:()=>false,classList:{has:{},toggle(c,on){this.has[c]=on}},clientWidth:900,clientHeight:500});
+        let hears=null,lines=[],keys=null,asks={},chosen=false,freed=null,written=[];const said=[],HOST={postMessage:m=>said.push(m),addEventListener:(_,f)=>hears=d=>f({data:d})};
         globalThis.document={createElement:node,addEventListener(){},hidden:false,head:{append(l,s){s.onload()}}};globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.matchMedia=()=>({matches:false});
         const active={cursorX:2,cursorY:1,baseY:0,get length(){return lines.length},getLine:n=>lines[n]==null?undefined:{translateToString:()=>lines[n]}};
-        globalThis.Terminal=class{options={};unicode={};textarea=node();buffer={active};loadAddon(){}open(){}onData(){}attachCustomKeyEventHandler(f){keys=f}resize(){}focus(){}reset(){}dispose(){}scrollToBottom(){}write(data,then){then?.()}};
+        globalThis.Terminal=class{options={};unicode={};textarea=node();buffer={active};loadAddon(){}open(){}onData(){}attachCustomKeyEventHandler(f){keys=f}resize(){}focus(){}reset(){}dispose(){}scrollToBottom(){}write(data,then){if(typeof data=='string'&&data)written.push(data);then?.()}parser={registerCsiHandler(id,f){asks[id.final]=f}};modes={mouseTrackingMode:'any'};hasSelection(){return chosen}onSelectionChange(f){freed=f}};
         globalThis.FitAddon={FitAddon:class{proposeDimensions(){return {cols:80,rows:24}}}};globalThis.Unicode11Addon={Unicode11Addon:class{}};
         const quiet=()=>new Promise(r=>setTimeout(r,700)),T=TERMINALS(HOST,x=>x),r=[],say=(n,x)=>x||r.push(n),left=()=>keys({key:'ArrowLeft',type:'keydown',preventDefault(){}});
         const opens=async agent=>{lines=[];const box=node();T.view(box,'chat-'+agent,agent,'open',()=>{});await new Promise(r=>setTimeout(r));return box.kids[1]};
@@ -2858,7 +2858,13 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         await talk(700);say('what the program prints again is played before the eyes',screen.classList.has.past&&!over.hidden);await quiet();say('the last page is not shown',!screen.classList.has.past&&over.hidden);
         await talk(400);say('a page that is shown hides again',!screen.classList.has.past);
         const again=node();T.view(again,key,'codex','join',()=>{});await new Promise(r=>setTimeout(r));hears({term:'state',key,state:'works'});hears({term:'live',key});await talk(3800);say('one that never stops is never shown',!again.kids[2].classList.has.past);
-        
+        // An agent asks for the mouse again and again: what the person has chosen must not be lost, and the last word of the agent is kept.
+        say('the mouse is not given',!asks.h([1003]));chosen=true;say('a choice is lost',asks.h([1003])&&asks.h([1003,1006])&&asks.l([1003])&&asks.h([1003]));say('other modes wait too',!asks.h([25])&&!asks.h([1003,2004]));
+        written=[];freed();say('the mouse came back too early',!written.length);chosen=false;freed();say('the mouse is lost: '+JSON.stringify(written),written.join()=='\x1b[?1003;1006h\x1b[?1003l\x1b[?1003h');
+        const file=(name,type='')=>({name,type}),pastes=async(agent,linux,...files)=>{const box=node();T.view(box,key,agent,'join',()=>{},null,linux);await new Promise(r=>setTimeout(r));hears({term:'state',key,state:'works'});hears({term:'live',key});said.length=0;HOST.postMessageWithAdditionalObjects=(m,f)=>said.push({...m,files:f.length});
+         box.kids[2].on.paste({clipboardData:{files,getData:()=>''},preventDefault(){},stopPropagation(){}});return said.find(m=>m.term=='type'||m.term=='files')},shot=file('image.png','image/png');
+        for(const [agent,linux,byte] of [['claude',false,'\x1bv'],['claude',true,'\x16'],['codex',false,'\x16'],['antigravity',false,'\x16']])say('a picture for '+agent+linux,(await pastes(agent,linux,shot))?.text==byte);
+        const two=await pastes('codex',true,file('a.txt'),shot);say('copied files',two?.term=='files'&&two.files==2&&two.linux);
         console.log(JSON.stringify(r))})()"""
         source = (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")
         done = subprocess.run([shutil.which("node"), "-e", source + script], capture_output=True, text=True, encoding="utf-8", timeout=60)

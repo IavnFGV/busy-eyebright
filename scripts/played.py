@@ -71,6 +71,25 @@ def tell(lines):
             page(max(1, lines - 130))
 
 
+def grab(file):
+    """Claude with its whole screen: takes the mouse, asks for it again every second and writes down all that it hears."""
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    kernel.GetStdHandle.restype = ctypes.c_void_p
+    kernel.SetConsoleMode(ctypes.c_void_p(kernel.GetStdHandle(-10)), 0x200)        # keys come as they are
+    sys.stdout.reconfigure(encoding="utf-8")
+    print("\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[3;1Hfirst words of the agent\x1b[4;1Hsecond line\x1b[6;1H> ", end="", flush=True)
+
+    def again():
+        while True:
+            print("\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h", end="", flush=True)
+            time.sleep(1)
+    threading.Thread(target=again, daemon=True).start()
+    with open(file, "ab", buffering=0) as out:
+        while True:
+            out.write(sys.stdin.buffer.raw.read(4096))
+
+
 def main():
     folder, name, *args = sys.argv[1:]
     if args == ["--version"]:
@@ -93,6 +112,8 @@ def main():
         sys.exit("Workspace not trusted.")
     if name == "claude" and "--resume" in args and "stream-json" not in args:
         how = json.loads(file.read_text(encoding="utf-8"))
+        if how.get("mouse"):
+            return grab(Path(folder, "heard.txt"))
         if how.get("lines"):
             return tell(how["lines"])
         return show(how.get("frames", 700), how.get("inline"))
