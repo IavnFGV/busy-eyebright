@@ -114,8 +114,7 @@ class Leads:
             raise texts.Refusal("board.lead_nobody")
         if given["agent"] not in ("claude", "codex"):
             raise texts.Refusal("board.lead_agent")
-        if key in self.coming:
-            return self.coming[key]
+        token = self.coming[key][0]["token"] if key in self.coming else secrets.token_hex(16)      # pressed again after a failure: what is chosen now counts
         may = []
         for h in [] if split else asked["may"]:
             h = {"agent": h["agent"], "account": h.get("account") if h["agent"] == "claude" else None, "model": h["model"]}
@@ -130,12 +129,12 @@ class Leads:
         if old:
             if self.stage(old, self.board.data.get("cards") or [])[0] == "works":
                 raise texts.Refusal("board.lead_works")
-            lead = {**old, "token": secrets.token_hex(16), "chat": chat, "past": [*old.get("past", []), old["chat"]][-20:], "may": may, "over": None, "halted": None}
+            lead = {**old, "token": token, "chat": chat, "past": [*old.get("past", []), old["chat"]][-20:], "may": may, "over": None, "halted": None}
             text = "\n\n".join(filter(None, (rules(lang), texts.say("board.lead_again", lang, state=json.dumps(self.told(old), ensure_ascii=False, indent=1)), old["text"], text)))
         else:
             if not text:
                 raise texts.Refusal("board.plan_empty")
-            lead = {"id": key, "at": time.time(), "token": secrets.token_hex(16), "place": given["place"], "folder": project["folder"], "project": project["project"], "git": bool(project.get("git")), "lang": lang,
+            lead = {"id": key, "at": time.time(), "token": token, "place": given["place"], "folder": project["folder"], "project": project["project"], "git": bool(project.get("git")), "lang": lang,
                     "title": short(asked.get("title") or text.split("\n")[0], 120), "text": text, "chat": chat, "may": may, "marks": list(given.get("marks") or []), "jobs": [], "split": split, "put": [], "over": None}
             text = rules(lang) + "\n\n" + text
         self.coming[key] = lead, text

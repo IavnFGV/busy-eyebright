@@ -184,6 +184,19 @@ class LeadCase(Helped):
         again = leading.Leads(self.board, self.home)
         self.assertEqual((again.all[0]["jobs"][0]["state"], len(again.hired)), ("ok", 3))
 
+    def test_another_choice_after_a_failure(self):
+        good = self.board.sender.begin
+
+        def fails(*_):
+            raise texts.Refusal("board.not_started", error="x")
+        self.board.sender.begin = fails
+        self.refused("board.not_started", self.lead)
+        self.assertEqual(self.board.leads.all, [])
+        self.board.sender.begin = good
+        self.lead(may=(("claude", "anna@example.com", "haiku"),))
+        self.assertEqual([h["model"] for h in self.board.leads.all[0]["may"]], ["haiku"])
+        self.assertEqual(len(list((self.home / "leads").glob("*.json"))), 1)
+
     def test_stop(self):
         self.lead()
         self.ask("plan", jobs=["Полить"])
