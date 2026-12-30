@@ -7,6 +7,7 @@ const COLORS={background:'#151413',foreground:'#E9E5E0',cursor:'#E9E5E0',cursorA
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const UNSEEN=8000;       // milliseconds: by then a program has asked its terminal all it wants to know
 const QUIET=250,LITTLE=2000,PATIENCE=3000;       // a program that has said less than so many bytes in so many milliseconds has drawn its page; one that never stops is shown anyway
+const LOADS={codex:'Resuming session…'},LOADING=30000,AFTER=1500;       // the line that stands on the screen while the agent silently reads its log; the conversation comes up to half a second after it is gone, and a short one or a question is not waited for longer
 const views=new Map(),told=new Set();
 let kept=new Map(),ready=null,heard=false;
 const say=(term,key,more)=>HOST.postMessage({term,key,...more});
@@ -42,7 +43,7 @@ function choosing(x,screen){
 /** agent: whose chat it is; how: open starts what is not there, look only looks at a chat in the background, join at one that is kept; over: called when there is nothing to look at any more, with why when it was refused;
  * entered: called when the person has pressed Enter there; linux: its program works in a Linux. */
 function view(box,key,agent,how,over,entered,linux){
- let x=null,fit=null,gone=false,mouse=null,state='opens',size='',later=0,live=false,seen=false,lid=0,came=0,drawn=0,slow=0;
+ let x=null,fit=null,gone=false,mouse=null,state='opens',size='',later=0,live=false,seen=false,lid=0,came=0,undrawn=0,drawn=0,slow=0;
  const screen=el('div','scr'),wait=el('p','note twait',tr('term_opens')),stop=el('div','tstop'),words=el('span'),again=el('button','',tr('term_again'));
  stop.hidden=true;stop.setAttribute('role','alert');stop.append(words,again);box.replaceChildren(stop,wait,screen);
  // The letters are as large as they can be while a line holds what agents draw for.
@@ -76,13 +77,18 @@ function view(box,key,agent,how,over,entered,linux){
  // Transparent and not hidden, or it could not take the focus.
  function shut(){live=seen=false;clearInterval(lid);screen.classList.toggle('past',true)}
  function show(){seen=true;clearInterval(lid);screen.classList.toggle('past',false);x.scrollToBottom();if(state=='works')wait.hidden=true}
- function settled(){clearInterval(lid);came=0;let from=0;lid=setInterval(()=>{const much=came;came=0;if(state!='works'||!written())return;from||=Date.now();if(much<LITTLE||Date.now()-from>=PATIENCE)show()},QUIET)}
+ function settled(){clearInterval(lid);came=0;let from=0,loaded=0,after=0;const began=Date.now();
+  // A large piece counts when it comes and when it is drawn: only then the keeper sends the next one.
+  lid=setInterval(()=>{const much=came,now=Date.now();came=0;if(state!='works'||!written())return;
+   if(now-began<LOADING&&loads()){loaded=now;after=0;return}
+   from||=now;after+=much;if(much<LITTLE&&!undrawn&&(!loaded||after>=LITTLE||now-loaded>=AFTER)||now-from>=PATIENCE)show()},QUIET)}
  // A program in a Linux is silent for seconds: till its first word the page says that the terminal opens.
  function written(){const b=x?.buffer.active;if(b)for(let i=0;i<b.length;i++)if(b.getLine(i).translateToString(true).trim())return true;return false}
+ function loads(){const b=x?.buffer.active,line=LOADS[agent];if(b&&line)for(let i=b.baseY;i<b.length;i++)if(b.getLine(i)?.translateToString(true).trim()==line)return true;return false}
  function tell(){if(drawn&&!gone)say('ack',key,{bytes:drawn});drawn=0}
  const api={key,get state(){return state},
   // The program waits when the page is far behind, so it hears how much is drawn, but not of every letter.
-  said(data){came+=data.length;x?.write(data,()=>{drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
+  said(data){came+=data.length;undrawn+=data.length;x?.write(data,()=>{undrawn-=data.length;if(data.length>=LITTLE)came+=data.length;drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
   // What was said before this window came is drawn in the sizes it was said for. The questions of the past have been answered long ago: a new answer would be typed into the program.
   sized(cols,rows){x?.write('',()=>{if(!live&&!gone)x.resize(cols,rows)})},
   live(){x?.write('',()=>{if(gone)return;live=true;size='';settle();settled()})},
