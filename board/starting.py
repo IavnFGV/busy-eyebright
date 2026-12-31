@@ -8,6 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import gate
 import mark
 import texts
 
@@ -116,11 +117,35 @@ def linux_script(agent, model=None):
     return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 
-def arguments(copy):
-    return ["--bg", "--settings", json.dumps({"worktree": {"bgIsolation": "worktree" if copy else "none"}})]
+# Of Claude Code that an architect leads, or that is one: nobody would answer its question. In the mode dontAsk it is refused all that is not named here, and says so in words.
+# Nothing here publishes or deletes by itself. Tests are programs of the project though: what they do is not looked at. The way of a pull request goes through board/gate.py, it looks at the
+# branch, the address and the checks. docs/architect.md
+CHECKS = ("python -m unittest", "python -X utf8 -m unittest", "python -m pytest", "pytest", "npm test", "dotnet test", "cargo test", "go test")
+COMMANDS = ("git add", "git commit", *CHECKS)
+WHOLE = ("python check.py",)            # exactly so, without anything behind
+LOOKS = ("git status", "git diff", "git log")
+ALLOWED = ["Edit(./**)", *(f"Bash({c})" for c in WHOLE), *(f"Bash({c} *)" for c in (*LOOKS, *COMMANDS)),
+           *(f"PowerShell({c})" for c in WHOLE), *(f"PowerShell({c}{end})" for c in (*LOOKS, *COMMANDS) for end in ("", " *"))]           # there " *" does not mean the bare command
+UNASKED = ["--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"]
 
 
-def launch(run, claude, text, copy, find=None, more=()):
+def may(language):
+    """The same in words: a helper that does not know it glues commands together, and Claude refuses the whole of them."""
+    return texts.say("board.lead_allowed", language, commands=", ".join((*LOOKS, *COMMANDS, *WHOLE)), way=gate.KNOWN)
+
+
+def by_itself(program):
+    """Settings of such a chat. program: how to start the gate, see lodging.gate."""
+    return {"permissions": {"allow": ALLOWED}, "hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", **program, "timeout": 170}]}]}}
+
+
+def arguments(copy, alone=None):
+    """alone: how to start the gate of a chat without the person. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
+    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **(by_itself(alone) if alone else {})}
+    return ["--settings", json.dumps(settings), *(UNASKED if alone else [])]
+
+
+def launch(run, claude, text, copy, find=None, more=(), alone=None):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):
@@ -132,7 +157,7 @@ def launch(run, claude, text, copy, find=None, more=()):
         return done.returncode, *(COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
 
     # The task goes through the input: on a command line quotes, & and a dash at the beginning would mean something.
-    code, out, err = ask([*arguments(copy), *more], text.encode("utf-8", "replace"))
+    code, out, err = ask(["--bg", *arguments(copy, alone), *more], text.encode("utf-8", "replace"))
     job = STARTED.search(out)
     if code or not job:
         if code == 127:

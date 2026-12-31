@@ -648,21 +648,39 @@ class Sender:
         self.board.leads.touch(given["session"], asked=at, was=was, halted=None)        # what was said before is no answer to this
         return told
 
-    def came(self, session, text):
-        """Whether a message is in the log of a chat, whenever it was sent."""
+    def whole(self, place, agent, text, files):
+        """A message as it stands in the log of the chat: with the paths of its files."""
+        return signed(agent, harmless(clean(text)), [self.seen(place, agent, self.files.get(f)) for f in dict.fromkeys(files)])
+
+    def size(self, session):
+        """How long the log of a chat is now."""
         try:
             place, chat, _, _ = self.board.find(session)
+            return os.path.getsize(self.log(place, chat))
+        except (texts.Refusal, OSError, TypeError):
+            return 0
+
+    def came(self, session, text, files=(), since=0):
+        """Whether a message is in the log of a chat. since: how long the log was before it, the same words may have been said earlier."""
+        try:
+            place, chat, _, _ = self.board.find(session)
+            text = self.whole(place, chat.agent_name, text, files)
         except texts.Refusal:
             return False
         log = Log(lambda: self.log(place, chat), chat.agent_name)
-        log.at = 0
-        return log.has(harmless(clean(text)))
+        log.at = since
+        return log.has(text)
 
-    def write(self, given):
-        """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
+    @staticmethod
+    def right(given):
         session, text, files, key = given["session"], given.get("text", ""), given.get("files") or [], given["key"]
         if not (isinstance(session, str) and isinstance(text, str) and isinstance(files, list) and isinstance(key, str) and 8 <= len(key) <= 64 and len(files) <= FILES):
             raise ValueError("wrong request")
+        return session, text, files, key
+
+    def write(self, given):
+        """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
+        session, text, files, key = self.right(given)
         with self.lock:
             letter = self.letters.get(key)
             mine = letter is None
@@ -759,8 +777,9 @@ class Sender:
             done = self.board.run(start, input=given, capture_output=True, timeout=120, creationflags=HIDDEN, **options)
             return done.returncode, *(starting.COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
         before = {live["job"] for live in place.live().values()}
+        more = [] if place.keeps(chat.session) else self.board.leads.arguments(chat.session, "claude")        # who is still kept has its own ones, and with any others Claude would begin a copy
         try:
-            code, out, err = claude(["--bg", "--resume", chat.session, *self.board.leads.arguments(chat.session, "claude")], text.encode("utf-8"))
+            code, out, err = claude(["--bg", "--resume", chat.session, *more], text.encode("utf-8"))
         except FileNotFoundError:
             raise texts.Refusal("board.no_claude") from None
         job = starting.STARTED.search(out)
