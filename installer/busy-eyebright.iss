@@ -63,6 +63,18 @@ ru.RunsNow=Сейчас работает:
 en.RunsNow=Running now:
 ru.CloseIt=Закрыть и продолжить?
 en.CloseIt=Close and continue?
+ru.LeadsWork=Архитекторы ещё работают
+en.LeadsWork=Architects are still at work
+ru.LeadsAbout=Их начала прежняя версия, и если продолжить сейчас, они останутся без инструментов посреди дела. Лучше подождать, пока они закончат, или завершить их чаты на доске.
+en.LeadsAbout=An older version has begun them. If you go on now, they lose their tools in the middle of the work. Better wait until they finish, or end their chats on the board.
+ru.LeadsLater=«Отмена» откроет прежнюю Очанку, обновить её можно позже.
+en.LeadsLater=Cancel opens the version you had. You can update it later.
+ru.LeadsBeside=Вместе с ними закроется:
+en.LeadsBeside=This will be closed too:
+ru.LeadsAgain=Подождать и проверить снова
+en.LeadsAgain=Wait and check again
+ru.LeadsStop=Остановить их и продолжить
+en.LeadsStop=Stop them and go on
 ru.Source=В этой папке лежит исходный код. Выберите другую.
 en.Source=This folder holds the source code. Choose another one.
 ru.Moving=Переношу данные прежней доски...
@@ -148,27 +160,49 @@ begin
   Result := PowerShell(Script, '-Root "' + ExpandConstant('{app}') + '" -Snapshot "' + ExpandConstant('{tmp}\running.txt') + '"' + Arguments, Code);
 end;
 
-{ Empty when nothing from the folder is running any more, otherwise the reason to stop. }
-function Free(Script: String; Silent: Boolean): String;
+{ Architects are never stopped without a word: the person waits for them, stops them or puts it off. Updating is True when the program has started Setup and is closed meanwhile. }
+function AskAboutLeads(Leads: TArrayOfString; Names: String; Updating: Boolean): Integer;
 var
-  Code: Integer;
+  Line: Integer;
+  Text: String;
+begin
+  Text := '';
+  for Line := 0 to GetArrayLength(Leads) - 1 do Text := Text + '– ' + Leads[Line] + #13#10;
+  Text := Text + #13#10 + CustomMessage('LeadsAbout');
+  if Updating then Text := Text + #13#10#13#10 + CustomMessage('LeadsLater');
+  if Names <> '' then Text := Text + #13#10#13#10 + CustomMessage('LeadsBeside') + #13#10 + Names;
+  Result := TaskDialogMsgBox(CustomMessage('LeadsWork'), Text, mbConfirmation, MB_YESNOCANCEL, [CustomMessage('LeadsAgain'), CustomMessage('LeadsStop')], 0);
+end;
+
+{ Empty when nothing from the folder is running any more, otherwise the reason to stop. }
+function Free(Script: String; Silent, Updating: Boolean): String;
+var
+  Code, Answer: Integer;
   Names: AnsiString;
+  Leads: TArrayOfString;
 begin
   Result := '';
   if not DirExists(ExpandConstant('{app}')) then exit;
   Result := CustomMessage('CannotTell');
-  if not Processes(Script, '', Code) then exit;
-  if Code = 0 then begin
-    Result := '';
-    exit;
-  end;
-  if Code <> 64 then exit;
+  repeat
+    if not Processes(Script, '', Code) then exit;
+    if Code = 0 then begin
+      Result := '';
+      exit;
+    end;
+    if Code <> 64 then exit;
+    Names := '';
+    LoadStringFromFile(ExpandConstant('{tmp}\running.txt.names'), Names);
+    if not LoadStringsFromFile(ExpandConstant('{tmp}\running.txt.leads'), Leads) then SetArrayLength(Leads, 0);
+    Log(Format('Running: %s, architects: %d', [String(Names), GetArrayLength(Leads)]));
+    Answer := IDCANCEL; { Nobody was asked, so nothing may be stopped. }
+    if (GetArrayLength(Leads) > 0) and (Updating or not Silent) then
+      Answer := AskAboutLeads(Leads, String(Names), Updating)
+    else if not Silent and (MsgBox(CustomMessage('RunsNow') + #13#10#13#10 + String(Names) + #13#10 + CustomMessage('CloseIt'),
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then Answer := IDNO;
+  until Answer <> IDYES; { Yes is to look again. }
   Result := CustomMessage('StillRuns');
-  LoadStringFromFile(ExpandConstant('{tmp}\running.txt.names'), Names);
-  Log('Running: ' + String(Names));
-  if Silent then exit; { Nobody was asked, so nothing may be stopped. }
-  if MsgBox(CustomMessage('RunsNow') + #13#10#13#10 + String(Names) + #13#10 + CustomMessage('CloseIt'),
-    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then exit;
+  if Answer <> IDNO then exit;
   if Processes(Script, ' -Stop', Code) and (Code = 0) then Result := '';
 end;
 
@@ -181,7 +215,7 @@ begin
   end;
   { The new script, also when an older version is being replaced. }
   ExtractTemporaryFile('processes.ps1');
-  Result := Free(ExpandConstant('{tmp}\processes.ps1'), WizardSilent);
+  Result := Free(ExpandConstant('{tmp}\processes.ps1'), WizardSilent, Relaunch);
 end;
 
 { ---------------------------------------------------------------- the old board, the skill and the data }
@@ -255,7 +289,7 @@ function InitializeUninstall(): Boolean;
 var
   Reason: String;
 begin
-  Reason := Free(ExpandConstant('{app}\installer\processes.ps1'), UninstallSilent);
+  Reason := Free(ExpandConstant('{app}\installer\processes.ps1'), UninstallSilent, False);
   Result := Reason = '';
   if not Result and not UninstallSilent then MsgBox(Reason, mbError, MB_OK);
 end;

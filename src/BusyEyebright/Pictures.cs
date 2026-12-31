@@ -161,7 +161,14 @@ internal static class Pictures
         app.Services.Checker.UseDemoRelease();
         app.Services.Find();
         (settings.Width, settings.Height) = (settings.MinWidth, settings.MinHeight);
-        await Everywhere(() => Sections("narrow")); // Also with a new version.
+        await Everywhere(async () =>
+        {
+            await Sections("narrow"); // Also with a new version.
+            settings.Section = 2;
+            settings.WaitFor(Speech.Russian ? ["Полить сад", "Починить лейку"] : ["Water the garden", "Mend the can"]);
+            await Shoot(settings, "update-waits");
+            settings.WaitFor([]);
+        });
         return (board, settings);
 
         string Name() => (Speech.Russian ? "" : "english-") + (app.Theme.Dark ? "dark" : "light");

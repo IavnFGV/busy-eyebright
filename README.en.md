@@ -131,6 +131,7 @@ Many things or one big task: give them to an architect. It starts chats of other
 - **You choose the models:** for the chat itself and for those the architect may use, account by account. It cannot take others.
 - **Everything is seen over the board:** who has which job, what is accepted and how it was checked, what was returned and why. Any helper can be opened, corrected or stopped, and "Stop everyone" stops the architect too.
 - **It has stopped or run out of its limit:** "Go on…" gives it to another model, nothing done is lost.
+- **You can update Eyebright while an architect works:** it and its helpers go on, and their tools wait for the new version. Architects begun in 1.26.1 or earlier are named by the update, which offers to wait for them.
 - Claude and Codex can lead, Antigravity can help too. There is no architect for projects in WSL yet. [How it works](docs/architect.md) (in Russian).
 
 ### Projects

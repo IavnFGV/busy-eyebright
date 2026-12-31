@@ -51,6 +51,7 @@ import keeping  # noqa: E402
 import leading  # noqa: E402
 import leaving  # noqa: E402
 import linking  # noqa: E402
+import lodging  # noqa: E402
 import night  # noqa: E402
 import opening  # noqa: E402
 import sending  # noqa: E402
@@ -2671,7 +2672,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):

@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using BusyGarden.Wpf;
 using BusyGarden.Wpf.Pages;
 
@@ -17,6 +18,10 @@ internal sealed class SettingsWindow : BusyGardenWindow
     private readonly ListBox sections = new();
     private readonly Grid pages = new() { Margin = new Thickness(22, 18, 14, 18) };
     private readonly UpdatePage updates = new();
+    private readonly TextBlock waits = Block("BodyText");
+    private readonly DockPanel updating;
+    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromSeconds(3) };
+    private string[] architects = [];
     private readonly ListBoxItem update;
     private readonly Ellipse dot = new() { Width = 8, Height = 8, Margin = new Thickness(8, 0, 0, 0) };
     private readonly List<Action> drawn = []; // Every text and every choice, to draw them again in another language or after a reset.
@@ -36,11 +41,17 @@ internal sealed class SettingsWindow : BusyGardenWindow
         Moves.SetPages(pages, true);
 
         var services = app.Services;
+        (waits.Margin, waits.Visibility) = (new Thickness(0, 0, 0, 14), Visibility.Collapsed);
+        AutomationProperties.SetLiveSetting(waits, AutomationLiveSetting.Polite);
+        DockPanel.SetDock(waits, Dock.Top);
+        updating = new() { Children = { waits, updates }, Margin = new Thickness(0, 0, 8, 0) };
         var feedback = new FeedbackPage();
         var source = new UpdateSource(services.App, services.Checker)
         {
             Download = services.Download, Install = services.Install, Installing = Peeking.Movie(),
             Daily = () => app.Settings.CheckUpdates, DailyChosen = on => { app.Settings.CheckUpdates = on; app.Keep(); },
+            Busy = () => architects.Length > 0,
+            Freeze = () => { LookForArchitects(); return architects.Length == 0; }, // One may have been woken since the last look.
             Close = () => { app.End("update"); return Task.CompletedTask; },
             Report = words =>
             {
@@ -49,6 +60,8 @@ internal sealed class SettingsWindow : BusyGardenWindow
             },
         };
         void Connect() => updates.Connect(source);
+        watch.Tick += (_, _) => LookForArchitects();
+        IsVisibleChanged += (_, _) => Watch();
         Connect();
         updates.Checked += services.Told;
         services.Found += Connect;
@@ -56,6 +69,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
         Speech.Changed += Redraw;
         Closed += (_, _) =>
         {
+            watch.Stop();
             services.Found -= Connect;
             services.Checked -= Mark;
             Speech.Changed -= Redraw;
@@ -64,7 +78,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
 
         Add("settings", () => Speech.Text("sections.work"), Scroll(Work()));
         Add("view", () => Speech.Text("sections.view"), Scroll(Look()));
-        update = Add("update", () => Speech.Text("sections.update"), updates, dot);
+        update = Add("update", () => Speech.Text("sections.update"), updating, dot);
         Add("write", () => Speech.Text("sections.write"), feedback);
         Add("about", () => Speech.Text("sections.about"), About(services));
         dot.SetResourceReference(Shape.FillProperty, "Accent");
@@ -94,7 +108,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
     /// <summary>The program is open again, but it is still the old one: says why and offers a report.</summary>
     internal void UpdateFailed(string problem)
     {
-        Section = pages.Children.IndexOf(updates);
+        Section = pages.Children.IndexOf(updating);
         updates.Failed(problem);
     }
 
@@ -124,12 +138,38 @@ internal sealed class SettingsWindow : BusyGardenWindow
     private void Turn()
     {
         for (var i = 0; i < pages.Children.Count; i++) pages.Children[i].Visibility = i == Section ? Visibility.Visible : Visibility.Collapsed;
-        if (pages.Children[Section] == updates && !app.Demo && !app.Still) updates.Begin();
+        Watch();
+        if (pages.Children[Section] == updating && !app.Demo && !app.Still) updates.Begin();
+    }
+
+    /// <summary>Only while the page of updates is before the eyes.</summary>
+    private void Watch()
+    {
+        watch.IsEnabled = IsVisible && Section >= 0 && pages.Children[Section] == updating && !app.Demo && !app.Still;
+        if (watch.IsEnabled) LookForArchitects();
+    }
+
+    private void LookForArchitects() => WaitFor(Architects.Old(app.Python));
+
+    /// <summary>Architects of an older version lose their tools when the program is replaced: the update names them and waits.</summary>
+    internal void WaitFor(string[] names)
+    {
+        var changed = !names.SequenceEqual(architects);
+        architects = names;
+        TellArchitects();
+        if (changed) updates.WorkChanged();
+    }
+
+    private void TellArchitects()
+    {
+        waits.Text = architects.Length == 0 ? "" : Speech.Text("architects.wait", string.Join(", ", architects.Select(name => Speech.Text("architects.name", name))));
+        waits.Visibility = architects.Length > 0 && app.Services.HasUpdate ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Mark()
     {
         Moves.SetDot(dot, app.Services.HasUpdate);
+        TellArchitects();
         AutomationProperties.SetName(update, app.Services.HasUpdate ? Speech.Text("sections.update-new") : Speech.Text("sections.update"));
     }
 

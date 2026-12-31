@@ -37,10 +37,30 @@ $data = "$work\data\busy-eyebright"
 $links = "$homeFolder\.claude\skills\board", "$homeFolder\.codex\skills\board"
 $before = @{}
 foreach ($name in 'USERPROFILE', 'HOME', 'LOCALAPPDATA') { $before[$name] = [Environment]::GetEnvironmentVariable($name) }
-$window = $worker = $oldBoard = $lock = $helper = $taken = $null
+$window = $worker = $oldBoard = $lock = $helper = $taken = $architect = $older = $dialog = $null
 Add-Type 'using System; using System.Runtime.InteropServices; public static class Hang {
     [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
-    [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process); }'
+    [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process); }
+public static class Asked {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr button, IntPtr data);
+    /// The open question of a process, zero when there is none.
+    public static IntPtr Find(int process) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, data) => {
+            int owner; var name = new System.Text.StringBuilder(64);
+            GetWindowThreadProcessId(window, out owner);
+            if (owner == process && IsWindowVisible(window) && GetClassName(window, name, 64) > 0 && name.ToString() == "#32770") found = window;
+            return found == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static void Press(IntPtr window, int button) { PostMessage(window, 0x466, (IntPtr)button, IntPtr.Zero); } // TDM_CLICK_BUTTON
+}'
 $ourTask = $false
 $utf8 = New-Object Text.UTF8Encoding($false)
 # With the UTF-8 code page Windows PowerShell starts the input of every program with a byte order mark.
@@ -136,6 +156,33 @@ function Leave($Process, $What, [switch]$WithoutBoard) {
     Check ($Process.WaitForExit(15000)) $What
     if (-not $WithoutBoard) { Check (Wait-For { -not (Find-Board).Count } 15) 'and takes its board with it' }
 }
+# The server of an architect as its chat starts it: from its paper, with lines of JSON.
+function Start-Architect($Command, $Arguments) {
+    $start = New-Object Diagnostics.ProcessStartInfo $Command
+    $start.Arguments = ($Arguments | ForEach-Object { "`"$_`"" }) -join ' '
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = $utf8
+    $start.WorkingDirectory = $work
+    [Diagnostics.Process]::Start($start)
+}
+function Send-Call($Process) { $Process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"state","arguments":{}}}'); $Process.StandardInput.Flush() }
+function Test-Answer($Process) {
+    $line = $Process.StandardOutput.ReadLineAsync()
+    if (-not $line.Wait(200000)) { return $false }
+    Write-Host "    $($line.Result)"
+    $told = ($line.Result | ConvertFrom-Json).result
+    -not $told.isError -and ($told.content[0].text | ConvertFrom-Json).goal -eq $leadTitle
+}
+# Setup as the updates window starts it, with an architect of an older version at work: it asks.
+function Start-Update {
+    $process = Start-Process $next -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/RELAUNCH=1', "/LOG=`"$work\setup.log`"", "/DIR=`"$app`"" -PassThru
+    $null = $process.Handle
+    $script:dialog = [IntPtr]::Zero
+    [void](Wait-For { Get-Process | Where-Object { $_.ProcessName -like 'BusyEyebright-*setup.tmp' } | ForEach-Object { if ($script:dialog -eq [IntPtr]::Zero) { $script:dialog = [Asked]::Find($_.Id) } }; $script:dialog -ne [IntPtr]::Zero } 60)
+    Check ($script:dialog -ne [IntPtr]::Zero) 'an update asks about the architect of an older version'
+    $process
+}
 function Read-Worker { $line = $worker.StandardOutput.ReadLineAsync(); if (-not $line.Wait(60000)) { throw 'The updater did not answer' }; $line.Result }
 
 $python = & "$PSScriptRoot\fetch-python.ps1" | Select-Object -Last 1
@@ -227,8 +274,22 @@ try {
     $taken.Dispose()
     Leave $helper 'the window of help leaves' -WithoutBoard
     Check ((Read-Text "$data\events.jsonl") -match '"operation":"crash".*WaitHandleCannotBeOpenedException') 'the failure is in the journal'
+
+    # An architect at work. Only its record is made up: the board gives it a paper, and its server is started by that.
+    $leadToken = '0123456789abcdef0123456789abcdef'
+    $leadTitle = -join [char[]](0x421, 0x430, 0x434)
+    $paper = "$data\leads\$($leadToken.Substring(0, 12)).json"
+    Write-Text "$data\board-leads.json" (ConvertTo-Json -Depth 5 @(, @{ id = 'trial-lead'; at = 1790000000; token = $leadToken; place = 'Windows'; folder = $work; project = 'garden'; git = $false; lang = 'ru'; title = $leadTitle
+        text = 'trial'; chat = @{ agent = 'codex'; account = $null; model = $null; session = 'trial'; asked = 0 }; may = @(); marks = @(); jobs = @(); split = $false; put = @(); over = $null }))
     $window = Start-Eyebright
     Hide-Window $window
+    Check (Wait-For { Test-Path $paper } 20) 'the board has written the paper of the architect'
+    $server = (Read-Text $paper | ConvertFrom-Json).mcpServers.eyebright
+    $script = $server.args[2]
+    Check ($server.command.StartsWith("$data\architect\") -and $script.StartsWith("$data\architect\") -and (Test-Path -LiteralPath $server.command) -and (Test-Path -LiteralPath $script)) 'it lives among the data and not in the program'
+    $architect = Start-Architect $server.command $server.args
+    Send-Call $architect
+    Check (Test-Answer $architect) 'its tools work'
 
     'old' | Set-Content "$app\app\old-module.dll"
     Check ((Install $next) -ne 0) 'a silent update refuses while the program runs'
@@ -240,6 +301,7 @@ try {
     [IO.File]::WriteAllLines($snapshot, [string[]]@($seen))
     Check ((Guard '-Stop') -eq 0 -and $window.WaitForExit(1000) -and $window.ExitCode -eq 0) 'after consent the program leaves by itself'
     Check (-not (Find-Board).Count) 'and its board too'
+    Check (-not $architect.HasExited) 'but not the architect'
 
     # The way of the button in the updates window, without downloading.
     $window = Start-Eyebright
@@ -266,6 +328,7 @@ try {
     Check (-not $worker.HasExited -and (Test-Path "$app\app\old-module.dll")) 'it waits for the program to leave'
     $oldId = $window.Id
     Leave $window 'the program leaves'
+    Send-Call $architect # In the middle of the update: nobody listens now.
     foreach ($i in 1..3000) { # The installer of the update is not seen.
         if ($worker.HasExited) { break }
         if (Get-Process | Where-Object { $_.ProcessName -like 'update*' -and $_.MainWindowHandle -ne [IntPtr]::Zero }) { throw 'FAILED: the installer has a window' }
@@ -278,6 +341,10 @@ try {
     $window = Get-Process -Id $new.ProcessId
     $null = $window.Handle
     Wait-Board 'with its board'
+    Check (-not $architect.HasExited) 'the architect works through the update'
+    Check (Test-Answer $architect) 'and what it asked in the middle of it is answered'
+    Send-Call $architect
+    Check (Test-Answer $architect) 'and what it asks after it'
     Show-Window $window
     Check ((Get-Item $exe).VersionInfo.ProductVersion.StartsWith((Get-Version $next))) 'it is the next build'
     Check (Wait-For { -not (Test-Path -LiteralPath $receipt) } 15) 'it has read how the update ended'
@@ -291,7 +358,29 @@ try {
     Check ((Get-ItemProperty $runKey).BusyEyebright -eq "`"$exe`"") 'the choice about Windows start is kept'
     Leave $window 'it leaves'
 
+    # An older version has begun its architects from its own folder: they are named, and nothing is stopped without a word.
+    $older = Start-Architect "$app\app\python\python.exe" @('-X', 'utf8', "$app\app\service\board\architect.py", $paper)
+    Check ((Guard) -eq 64) 'an architect of an older version is found'
+    Check (@(Get-Content "$snapshot.leads" -Encoding UTF8) -join '|' -eq $leadTitle -and -not (Get-Content "$snapshot.names")) 'by its name, and only it'
+    Check ((Install $next) -ne 0 -and -not $older.HasExited) 'a silent installer leaves it alone'
+    $setup = Start-Update
+    [Asked]::Press($dialog, 2)
+    Check ($setup.WaitForExit(60000) -and $setup.ExitCode -ne 0 -and -not $older.HasExited) 'put off: nothing is installed and the architect works'
+    $setup = Start-Update
+    $older.StandardInput.Close()
+    Check ($older.WaitForExit(10000)) 'the architect has finished'
+    [Asked]::Press($dialog, 6)
+    Check ($setup.WaitForExit(120000) -and $setup.ExitCode -eq 0) 'looked again: the update goes on'
+    $script:new = $null
+    [void](Wait-For { $script:new = Get-CimInstance Win32_Process -Filter "Name='BusyEyebright.exe'" | Where-Object { $_.ExecutablePath -eq $exe } | Select-Object -First 1; $script:new } 40)
+    Check $new 'and opens the program'
+    $window = Get-Process -Id $new.ProcessId
+    $null = $window.Handle
+    Wait-Board 'with its board again'
+    Leave $window 'it leaves again'
+
     Check ((Run "$app\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$work\setup.log`"")) -eq 0) 'uninstalls'
+    Check (-not $architect.HasExited) 'the architect is not stopped by that either'
     Check (Wait-For { -not (Test-Path $app) } 20) 'the folder is gone, with everything Python has compiled'
     foreach ($link in $links) { Check (-not (Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue)) 'the link to the skill is gone' }
     Check (Test-Path "$homeFolder\.claude\skills\other\SKILL.md") 'the skill of somebody else stays'
@@ -311,6 +400,7 @@ finally {
     if ($lock) { $lock.Dispose() }
     if ($worker -and -not $worker.HasExited) { try { $worker.StandardInput.Close() } catch { } }
     if ($taken) { $taken.Dispose() }
+    foreach ($process in $architect, $older) { if ($process -and -not $process.HasExited) { $process.Kill() } }
     foreach ($process in $window, $helper) { if ($process -and -not $process.HasExited) { $process.Kill() } }
     if ($oldBoard -and -not $oldBoard.HasExited) {
         # The one that watches first, or it would start the board again.

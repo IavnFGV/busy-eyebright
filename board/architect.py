@@ -2,6 +2,7 @@
 
 python -X utf8 architect.py <the paper the board has written>. Alone, without the rest of the board. Python 3.8+, no packages.
 """
+import http.client
 import json
 import sys
 import time
@@ -9,6 +10,10 @@ import urllib.error
 import urllib.request
 import uuid
 
+LONG = 230              # Codex waits 240 seconds for an answer, board/leading.py
+PATIENCE = 180          # the board is away while the program is updated
+PAUSE = 3
+ONCE = ("start_chat", "tell_chat")      # done twice they would do harm, all the others may be asked again
 TEXT, JOB = {"type": "string"}, {"type": "string", "description": "number of the job, from plan or state"}
 
 
@@ -36,22 +41,29 @@ TOOLS = [
 
 
 def pass_on(paper, name, given, key):
-    """The paper is read every time: the board may have started anew on another port."""
-    end = time.time() + 60
+    """The paper is read every time: the board may have started anew on another port, after an update too."""
+    began = time.time()
     while True:
-        with open(paper, encoding="utf-8") as file:
-            known = json.load(file)
-        body = json.dumps({"token": known["token"], "tool": name, "given": given, "key": key}).encode()
-        request = urllib.request.Request(f"http://127.0.0.1:{known['port']}/api/lead", body, {"Content-Type": "application/json"})
+        late, sent = time.time() - began, False
         try:
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=230) as answer:
+            with open(paper, encoding="utf-8") as file:
+                known = json.load(file)
+            body = json.dumps({"token": known["token"], "tool": name, "given": given, "key": key}).encode()
+            request = urllib.request.Request(f"http://127.0.0.1:{known['port']}/api/lead", body, {"Content-Type": "application/json"})
+            sent = True
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=max(5, LONG - late)) as answer:
                 return json.dumps(json.load(answer)["told"], ensure_ascii=False), False
         except urllib.error.HTTPError as error:
             return json.loads(error.read()).get("error") or str(error), True
-        except urllib.error.URLError as error:
-            if time.time() > end:
-                return f"The board does not answer: {error.reason}. The person may have closed it. Try again a little later.", True
-            time.sleep(3)
+        except FileNotFoundError:
+            return "The person has closed this work, or another architect goes on with it. You lead it no more.", True
+        except (OSError, http.client.HTTPException) as error:
+            reason = getattr(error, "reason", error)
+            if sent and name in ONCE and not isinstance(reason, ConnectionRefusedError):
+                return f"The board has gone while it was answering: {reason}. It is not known whether this was done. Call state and read_chat first, do not simply repeat it.", True
+            if late > PATIENCE or isinstance(reason, TimeoutError):
+                return f"The board does not answer: {reason}. The person may have closed it. Try again a little later.", True
+            time.sleep(PAUSE)
 
 
 def main(paper):
