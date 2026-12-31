@@ -180,7 +180,7 @@ class Leads:
                 may.append(h)
         old = self.find(asked["again"]) if asked.get("again") else None
         split = bool(old.get("split")) if old else split
-        rules = lambda lang: "\n".join([texts.say("board.lead_split_rules", lang) if split else texts.say("board.lead_rules", lang), *([starting.may(lang)] if given["agent"] == "claude" else [])])
+        rules = lambda lang: "\n".join([texts.say("board.lead_split_rules", lang) if split else texts.say("board.lead_rules", lang), self.access(given["agent"], given["place"], lang)])
         lang, text = given.get("lang") or "ru", str(given.get("text") or "").strip()
         chat = {"agent": given["agent"], "account": given.get("account") if given["agent"] == "claude" else None, "model": given.get("model") or None, "copy": False}
         carried = []
@@ -796,8 +796,21 @@ class Leads:
         for n, h in enumerate(lead["may"], 1):
             mine = [x for x in limits if x["service"] == h["agent"] and (h["agent"] != "claude" or (x.get("email") or "").lower() == (h["account"] or "").lower())]
             left = [{"hours": round(w[0] / 60), "left_percent": 100 if w[2] and w[2] < time.time() else max(0, round(100 - w[1]))} for x in mine[:1] for w in x["windows"]]
-            rows.append({"helper": str(n), "name": self.name(h), "limits": left})
+            rows.append({"helper": str(n), "name": self.name(h), "limits": left, "access": self.access(h["agent"], lead["place"], lead.get("lang") or "ru")})
         return {"helpers": rows, "at_once": AT_ONCE}
+
+    def access(self, agent, place, lang):
+        return starting.access(agent, self.board.places[place].home, lang)
+
+    def where(self, lead, folder):
+        """(the folder a helper begins in, whether it has git). Another project than that of the lead must be known to the board."""
+        if not folder:
+            return lead["folder"], lead.get("git")
+        here = next((c for c in self.board.choices() if c["place"] == lead["place"]), None)
+        project = self.board.named(str(folder), here["projects"]) if here else None
+        if not project:
+            raise texts.Refusal("board.lead_folder", folder=short(folder, 300))
+        return project["folder"], project.get("git")
 
     def start_chat(self, lead, a):
         job, task = self.one(lead, a), str(a["task"]).strip()
@@ -809,6 +822,7 @@ class Leads:
         if not n.isdigit() or not 0 < int(n) <= len(lead["may"]):
             raise texts.Refusal("board.lead_helper")
         h, cards = lead["may"][int(n) - 1], self.board.data.get("cards") or []
+        folder, git = self.where(lead, a.get("folder"))
         with self.lock:
             busy = sum(self.job(j, cards)[0] in WORKS for j in lead["jobs"]) + sum(owner == lead["id"] for owner, _ in self.starting)
             if self.job(job, cards)[0] in WORKS or (lead["id"], job["id"]) in self.starting:
@@ -822,9 +836,9 @@ class Leads:
             self.replace(lead, job)
             lang, at, words = lead.get("lang") or "ru", time.time(), self.unread(lead, job["chat"]) if job.get("chat") else []
             said = words and self.spoken(lead, h["agent"], words)          # the person wrote to the earlier chat, and it has not read it
-            text = "\n\n".join(filter(None, (task, said and texts.say("board.lead_words", lang, text=said), texts.say("board.lead_helper_rules", lang), h["agent"] == "claude" and starting.may(lang))))
-            copy = h["agent"] == "claude" and lead.get("git") and a.get("copy") is not False
-            told = self.board.start({"key": a["key"], "place": lead["place"], "folder": lead["folder"], "agent": h["agent"], "account": h["account"], "model": h["model"], "text": text, "copy": bool(copy), "planned": True}, quiet=True)
+            text = "\n\n".join(filter(None, (task, said and texts.say("board.lead_words", lang, text=said), texts.say("board.lead_helper_rules", lang), self.access(h["agent"], lead["place"], lang))))
+            copy = h["agent"] == "claude" and git and a.get("copy") is not False
+            told = self.board.start({"key": a["key"], "place": lead["place"], "folder": folder, "agent": h["agent"], "account": h["account"], "model": h["model"], "text": text, "copy": bool(copy), "planned": True}, quiet=True)
             if told.get("waits") or not told.get("session"):
                 raise texts.Refusal("board.lead_unknown")
             with self.lock:

@@ -1,7 +1,8 @@
-"""Lets a chat of Claude Code that an architect leads finish its work with a pull request: a PreToolUse hook, see starting.by_itself and docs/architect.md
+"""Keeps a chat of Claude Code that an architect leads from what cannot be taken back: a PreToolUse hook, see starting.by_itself and docs/architect.md
 
-The mode dontAsk refuses everything that is not in starting.ALLOWED. A pattern there cannot say "not into main", "only here" or "only after green checks", so these few commands
-are read here word by word. What is not known here gets no answer, and Claude refuses it as before; the same when this file is missing or fails.
+Such a chat works as it likes, in any folder its task names. Here stands only what needs the plain words of the person: releases, publishing, force, tags and pushes into the main
+branch, deleting and settings of repositories, writing where the person may not write. A merge is let through when the commit, the review and the checks are right.
+It guards against mistakes and is no sandbox: a program of the project can do anything the person can. When the gate itself fails, the command is refused (code 2).
 Python 3.8+, no packages. Alone, without the rest of the board.
 """
 import json
@@ -9,81 +10,177 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 MAIN = ("main", "master")
-BRANCH = re.compile(r"(?!.*(?:\.\.|//|@\{|\.lock$|/$|\.$))[A-Za-z0-9][A-Za-z0-9._/-]{0,120}")
+LONG = 140              # seconds for all questions together: Claude waits 170 for the gate, and then runs the command without it
 HOME = re.compile(r"(?:https://(?:[^@/]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?")
-PLAIN = re.compile(r"[A-Za-z0-9_./:=+-]")
-KNOWN = "git fetch origin main; git switch -c <branch> [origin/main]; git push -u origin HEAD; gh issue create --title '…' --body '…'; gh pr create --title '…' --body '…' [--base main] [--draft]; " \
-        "gh issue view N; gh pr view N; gh pr checks N [--watch]; gh run view N [--log-failed]; gh pr merge N --merge|--squash|--rebase --match-head-commit <SHA>"
+MERGE = "gh pr merge N --merge|--squash|--rebase --match-head-commit <SHA>"
+UNKNOWN = "\0"          # in a word: what only the shell knows
+SHELLS = ("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression")
+AROUND = ("command", "env", "sudo", "time", "timeout", "nohup", "nice", "exec", "xargs", "builtin", "wsl", "if", "then", "else", "elif", "do", "while", "until", "!")
+PUBLISH = (("npm", "publish"), ("pnpm", "publish"), ("yarn", "publish"), ("cargo", "publish"), ("twine", "upload"), ("dotnet", "nuget", "push"), ("docker", "push"))
+# What gh may do. READS changes nothing on GitHub, WRITES needs a repository the person may write to, all the rest is refused.
+READS = {"issue": ("view", "list", "status"), "pr": ("view", "list", "status", "checks", "diff", "checkout"), "run": ("view", "list", "watch", "download"), "workflow": ("view", "list"), "repo": ("view", "list", "clone"),
+         "release": ("view", "list", "download"), "label": ("list",), "cache": ("list",), "secret": ("list",), "variable": ("list", "get"), "gist": ("view", "list"), "auth": ("status",), "ruleset": ("view", "list", "check")}
+ALONE = ("search", "status", "browse", "help", "version", "--version", "--help")
+WRITES = {"issue": ("create", "edit", "comment", "close", "reopen", "develop"), "pr": ("create", "edit", "ready", "comment", "review", "close", "reopen", "update-branch"), "run": ("rerun",), "label": ("create", "edit")}
 
 
 class No(Exception):
-    """A command of ours, but not now or not so: the chat hears why."""
+    """Not now or not so: the chat hears why."""
 
 
-def words(command, shell):
-    """The command as separate words, or None when a shell could make anything else of it: a second command, a variable, a file."""
-    found, now, quote, ended = [], None, None, False
-    if shell == "PowerShell" and re.search("[\u2018-\u201f\\\\]", command):         # it takes curly quotes for quotes, and a \ before a quote changes the words
-        return None
-    for c in command.strip():
-        if quote:
-            if c == quote:
-                quote, ended = None, True
-            elif quote == '"' and c in "$`\\" or shell == "PowerShell" and c == '"' or c == "\0":
-                return None
-            else:
-                now += c
-        elif c == " ":
+def heredocs(text):
+    """The text of a here-document is no command, unless a shell reads it."""
+    def left(found):
+        begins = text[text.rfind("\n", 0, found.start()) + 1:found.start()]
+        return found[3] + ("\n" + found[4] if re.search(r"(^|[\s;&|])(ba|z|da)?sh\b[^|;&]*$", begins) else "")
+    return re.sub(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(.*?)(?:\n)?^[ \t]*\2[ \t]*$", left, text, flags=re.S | re.M)
+
+
+def commands(text, shell="Bash"):
+    """Every command of a line as its words, those inside $( ) too. ValueError when a quote does not end."""
+    power = shell == "PowerShell"
+    text = re.sub(r"@(['\"])[ \t]*\r?\n.*?\n\1@", "''", text, flags=re.S) if power else heredocs(text)
+    text, found, n, escape = text.replace("\r\n", "\n"), [], len(text), "`" if power else "\\"
+    n = len(text)
+
+    def inside(i):
+        """A $( that begins at i: where it ends. Its commands are found on the way."""
+        return line(i + 2, True)
+
+    def variable(i):
+        """(where it ends, whether it was one)."""
+        if text.startswith("$(", i):
+            return inside(i)
+        known = re.compile(r"\$(\{[^}]*\}|[\w:]+|[?!@*#$])").match(text, i)
+        return known.end() if known else None
+
+    def line(i, nested):
+        words, now, skip = [], None, False
+
+        def over():
+            nonlocal now, skip
+            if now is not None and not skip:
+                words.append(now)
             if now is not None:
-                found.append(now)
-            now, ended = None, False
-        elif ended:             # 'a''b' is not the same in every shell
-            return None
-        elif c in "'\"":
-            now, quote = now or "", c
-        elif PLAIN.fullmatch(c):
-            now = (now or "") + c
-        else:
-            return None
-    if quote:
-        return None
-    return found if now is None else [*found, now]
+                skip = False
+            now = None
+
+        def done():
+            nonlocal words, skip
+            over()
+            skip = False
+            if words:
+                found.append(words)
+            words = []
+        while i < n:
+            c = text[i]
+            if c == escape and i + 1 < n:
+                if text[i + 1] != "\n":
+                    now = (now or "") + text[i + 1]
+                i += 2
+            elif c == "'" or power and c in "\u2018\u2019\u201a\u201b":
+                end = i + 1
+                now = now or ""
+                while True:
+                    if end >= n:
+                        raise ValueError("a quote does not end")
+                    if text[end] == "'" or power and text[end] in "\u2018\u2019\u201a\u201b":
+                        if power and text[end + 1:end + 2] in ("'", "\u2018", "\u2019", "\u201a", "\u201b"):
+                            now, end = now + "'", end + 2
+                            continue
+                        break
+                    now, end = now + text[end], end + 1
+                i = end + 1
+            elif c == '"' or power and c in "\u201c\u201d\u201e":
+                now, i = now or "", i + 1
+                while True:
+                    if i >= n:
+                        raise ValueError("a quote does not end")
+                    c = text[i]
+                    if c == '"' or power and c in "\u201c\u201d\u201e":
+                        i += 1
+                        break
+                    if c == escape and i + 1 < n and (power or text[i + 1] in '"\\$`\n'):
+                        now, i = now + ("" if text[i + 1] == "\n" else text[i + 1]), i + 2
+                    elif c == "$" and (end := variable(i)):
+                        now, i = now + UNKNOWN, end
+                    elif c == "`" and not power:
+                        now, i = now + UNKNOWN, ticks(i)
+                    else:
+                        now, i = now + c, i + 1
+            elif c == "$" and (end := variable(i)):
+                now, i = (now or "") + UNKNOWN, end
+            elif c == "`":
+                now, i = (now or "") + UNKNOWN, ticks(i)
+            elif c == "#" and now is None:
+                i = text.find("\n", i) if "\n" in text[i:] else n
+            elif c == ">" or c == "<" and not power:
+                if now and re.fullmatch(r"\d+|\*", now):
+                    now = None
+                over()
+                same = re.compile(r"[<>]{1,3}(&(\d+|-))?").match(text, i)
+                skip, i = not same[1], same.end()
+                if text[i:i + 1] == "&":
+                    i += 1
+            elif c == ")" and nested:
+                done()
+                return i + 1
+            elif c in ";&|\n(){}":
+                if c in "{}" and now is not None:         # origin/{a,b}, @{u}
+                    now += c
+                else:
+                    done()
+                i += 1
+            elif c.isspace():
+                over()
+                i += 1
+            else:
+                now, i = (now or "") + c, i + 1
+        if nested:
+            raise ValueError("a parenthesis does not end")
+        done()
+        return i
+
+    def ticks(i):
+        end = text.find("`", i + 1)
+        if end < 0:
+            raise ValueError("a quote does not end")
+        found.extend(commands(text[i + 1:end], shell))
+        return end + 1
+    line(0, False)
+    return found
 
 
-def options(given, flags=(), values=()):
-    """(plain words, {option: value}); None when there is anything unknown or said twice. values: {short or long name: long name}."""
-    rest, found, given = [], {}, list(given)
-    while given:
-        word = given.pop(0)
+def program(word):
+    name = re.split(r"[\\/]", word)[-1].lower()
+    return re.sub(r"\.(exe|cmd|bat|ps1)$", "", name)
+
+
+def option(words, *names):
+    """The value of an option, None when it is not there."""
+    for i, word in enumerate(words):
         name, equals, value = word.partition("=")
-        if not word.startswith("-"):
-            rest.append(word)
-            continue
-        if name in values:
-            name = values[name]
-            if not equals:
-                if not given:
-                    return None
-                value = given.pop(0)
-        elif word in flags:
-            value = True
-        else:
-            return None
-        if name in found:
-            return None
-        found[name] = value
-    return rest, found
+        if name in names:
+            return value if equals else (words[i + 1] if i + 1 < len(words) else "")
+        short = next((x for x in names if len(x) == 2 and word.startswith(x) and not word.startswith("--")), None)
+        if short:
+            return word[2:]
+    return None
 
 
 class Gate:
     def __init__(self, folder, run=subprocess.run):
-        self.folder, self.run, self.known = folder, run, None
+        self.folder, self.run, self.until = folder or os.getcwd(), run, time.monotonic() + LONG
 
     def ask(self, *args, codes=(0,)):
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise No("GitHub answers too slowly, try again.")
         try:
-            done = self.run(list(args), cwd=self.folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=40, creationflags=0x08000000 if sys.platform == "win32" else 0)
+            done = self.run(list(args), cwd=self.folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=min(40, left), creationflags=0x08000000 if sys.platform == "win32" else 0)
         except (OSError, subprocess.SubprocessError) as error:
             raise No(f"{args[0]}: {error}") from None
         if done.returncode not in codes:
@@ -96,102 +193,179 @@ class Gate:
         except ValueError:
             raise No(f"{' '.join(args[:3])}: no answer") from None
 
-    def origin(self):
-        """The address must be the only one: otherwise a push or gh could choose another."""
-        if self.ask("git", "remote").split() != ["origin"]:
-            raise No("The project must have one remote, origin.")
+    def move(self, where):
+        """cd inside the line: what goes after it is about another folder."""
+        if UNKNOWN in where or where == "-":
+            self.folder = None
+        elif self.folder:
+            drive = re.match(r"/(?:mnt/)?([a-zA-Z])(/.*|$)", where) if sys.platform == "win32" else None        # as Git Bash writes it
+            where = f"{drive[1]}:{drive[2] or '/'}" if drive else os.path.expanduser(where)
+            self.folder = os.path.join(self.folder, where)
+
+    def look(self, text, shell, depth=0):
+        try:
+            found = commands(text, shell)
+        except ValueError:
+            if re.search(r"\b(git\s.*\bpush|gh\s|publish)\b", text, re.S):
+                raise No("This line cannot be read. Run the command of git or gh by itself, with a long text in a file.") from None
+            return
+        for words in found:
+            self.command(words, shell, depth)
+
+    def command(self, words, shell, depth):
+        given = {}
+        while words and re.fullmatch(r"\w+=.*", words[0], re.S):
+            name, _, value = words[0].partition("=")
+            given[name], words = value, words[1:]
+        if not words:
+            return
+        name = program(words[0])
+        if name in AROUND:
+            at = next((i for i, w in enumerate(words) if i and program(w) in ("git", "gh", *SHELLS, *(p[0] for p in PUBLISH))), None)
+            if at is None:
+                return
+            given.update(w.split("=", 1) for w in words[1:at] if re.match(r"\w+=", w))
+            words, name = words[at:], program(words[at])
+        if name in ("cd", "chdir", "pushd", "set-location", "sl"):
+            where = next((w for w in words[1:] if not re.fullmatch(r"-(LiteralPath|Path|P|L)|/d", w, re.I)), None)
+            if where:
+                self.move(where)
+        elif name in SHELLS and depth < 3:
+            at = 0 if name in ("eval", "iex", "invoke-expression") else next((i for i, w in enumerate(words) if re.fullmatch(r"-\w*c|-c\w*|/c", w, re.I) and i), None)
+            if at is not None:
+                folder = self.folder
+                self.look(" ".join(words[at + 1:]), "PowerShell" if name in ("pwsh", "powershell", "iex", "invoke-expression") else "Bash", depth + 1)
+                self.folder = folder if at else self.folder
+        elif any(tuple([name, *words[1:]][:len(p)]) == p for p in PUBLISH):
+            raise No("Publishing needs the plain words of the person.")
+        elif name == "git":
+            self.git(words[1:])
+        elif name == "gh":
+            if words[1:2] and (given.keys() & {"GH_REPO", "GH_HOST"}):
+                raise No("Name the repository with -R, not with a variable.")
+            self.github(words[1:])
+
+    # git
+
+    def git(self, words):
+        folder = self.folder
+        try:
+            while words and words[0].startswith("-"):
+                if words[0] == "-C" and len(words) > 1:
+                    self.move(words[1])
+                    words = words[2:]
+                elif words[0] in ("-c", "--git-dir", "--work-tree", "--namespace"):
+                    words = words[2:]
+                else:
+                    words = words[1:]
+            if words[:1] == ["push"]:
+                self.push(words[1:])
+            elif words[:2] == ["remote", "set-url"]:
+                raise No("The address of a repository is changed only by the person.")
+        finally:
+            self.folder = folder
+
+    def here(self):
+        if not self.folder or not os.path.isdir(self.folder):
+            raise No("Not clear in which folder. Go there with cd by itself first.")
+
+    def push(self, words):
+        self.here()
+        bare = [w for w in words if not w.startswith("-")]
+        if any(UNKNOWN in w for w in words):
+            raise No("Name the branch in plain words: git push -u origin HEAD.")
+        for w in words:
+            if re.fullmatch(r"--(force.*|mirror|delete|tags|follow-tags|all|branches|prune|receive-pack.*|exec.*|repo.*)|-[a-zA-Z]*[fd][a-zA-Z]*", w):
+                raise No(f"git push {w} cannot be taken back or takes more than your branch.")
+        if "-o" in words or "--push-option" in words:
+            raise No("git push without options of the server.")
+        if bare and bare[0] != "origin":
+            raise No("Push only to origin.")
         there, back = (self.ask("git", "remote", "get-url", *way, "--all", "origin").splitlines() for way in ((), ("--push",)))
         if len(there) != 1 or there != back:
             raise No("origin must have one address.")
-        return there[0]
-
-    def home(self):
-        """OWNER/NAME on GitHub and its main branch."""
-        if self.known:
-            return self.known
-        found = HOME.fullmatch(self.origin())
-        if not found or any(os.environ.get(x) for x in ("GH_REPO", "GH_HOST")):
-            raise No("origin is not a repository on github.com.")
-        about = self.json("gh", "repo", "view", found[1], "--json", "isFork,defaultBranchRef,nameWithOwner")
-        if about["isFork"]:         # gh would write to the one it is made from
-            raise No("The project is a fork, a pull request would go to somebody else.")
-        self.known = about["nameWithOwner"], about["defaultBranchRef"]["name"]
-        return self.known
-
-    def branch(self):
         now = self.ask("git", "symbolic-ref", "--short", "HEAD", codes=(0, 128))
-        main = self.ask("git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD", codes=(0, 128)).partition("/")[2]
-        if not BRANCH.fullmatch(now) or now in (*MAIN, main):
-            raise No("Work in a branch of its own first: git switch -c <branch>.")
-        return now
+        main = (*MAIN, self.ask("git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD", codes=(0, 128)).partition("/")[2])
+        for ref in bare[1:] or ["HEAD"]:
+            source, _, target = ref.partition(":")
+            if ref.startswith("+") or not source:
+                raise No("Force and deleting a branch need the plain words of the person.")
+            source = now if source in ("HEAD", "@") else source[11:] if source.startswith("refs/heads/") else source
+            target = target or source
+            target = target[11:] if target.startswith("refs/heads/") else target
+            if not source or not target or target in main or target.startswith("refs/") or target == "HEAD":
+                raise No("Push a branch of its own, not the main one: git switch -c <branch>.")
+            if source != now and not self.ask("git", "rev-parse", "--verify", "--quiet", f"refs/heads/{source}", codes=(0, 1)):
+                raise No(f"{source} is not a branch. Tags are pushed only by the plain words of the person.")
+        if self.ask("git", "config", "--get", "push.followTags", codes=(0, 1)) not in ("", "false"):
+            raise No("git is set to send tags along (push.followTags).")
 
-    def number(self, rest, kind):
-        """A number, or a link into this very repository."""
-        if len(rest) != 1:
-            return False
-        link = re.fullmatch(rf"https://github\.com/([^/]+/[^/]+)/{kind}/\d+", rest[0])
-        if link and link[1].lower() != self.home()[0].lower():
-            raise No("Only this project may be read.")
-        return bool(link or rest[0].isdigit())
+    # GitHub
 
-    def said(self, found):
-        return bool((found.get("--title") or "").strip() and (found.get("--body") or "").strip())
+    def github(self, words):
+        what, do = (words + ["", ""])[:2]
+        if not what or what in ALONE or do in ("--help", "-h", ""):
+            return
+        if what == "api":
+            return self.api(words[1:])
+        if do in READS.get(what, ()):
+            return
+        if what == "pr" and do == "merge":
+            return self.merge(words[2:])
+        if do not in WRITES.get(what, ()):
+            raise No(f"gh {what} {do} needs the plain words of the person.")
+        self.writable(words[2:], what == "pr" and do == "create")
 
-    def may(self, given):
-        """True: let it through. None: not known here."""
-        if given[:2] == ["git", "fetch"]:
-            return given[2:] in (["origin"], *(["origin", x] for x in MAIN)) and bool(self.origin()) or None
-        if given[:3] in (["git", "switch", "-c"], ["git", "checkout", "-b"]):
-            name, start = given[3:4], given[4:]
-            return bool(name and BRANCH.fullmatch(name[0]) and name[0] not in MAIN and start in ([], *([f"origin/{x}"] for x in MAIN), *([x] for x in MAIN))) or None
-        if given[:2] == ["git", "push"]:
-            rest = given[3:] if given[2:3] in (["-u"], ["--set-upstream"]) else given[2:]
-            if len(rest) != 2 or rest[0] != "origin":
-                return None
-            now = self.branch()
-            if rest[1] not in ("HEAD", now):
-                return None
-            self.origin()
-            if self.ask("git", "config", "--get", "push.followTags", codes=(0, 1)) not in ("", "false"):
-                raise No("git is set to send tags along (push.followTags).")
-            return True
-        return self.github(given[1:3], given[3:]) if given[:1] == ["gh"] else None
+    @staticmethod
+    def api(words):
+        """Reading only: what is written has commands of its own, and they are looked at."""
+        method = option(words, "-X", "--method")
+        fields = any(re.match(r"(-f|-F|--field|--raw-field|--input)", w) for w in words)
+        asks = "graphql" in words and method in (None, "POST") and "--input" not in words and not any("mutation" in w or "=@" in w or UNKNOWN in w for w in words)
+        if not asks and (method.upper() != "GET" if method is not None else fields):
+            raise No("gh api only reads. To write there are gh issue and gh pr.")
 
-    def github(self, what, rest):
-        texts = {"-t": "--title", "--title": "--title", "-b": "--body", "--body": "--body"}
-        if what == ["issue", "create"]:
-            found = options(rest, values=texts)
-            return found and not found[0] and self.said(found[1]) and bool(self.home()) or None
-        if what == ["pr", "create"]:
-            found = options(rest, ("--draft", "-d"), {**texts, "-B": "--base", "--base": "--base", "-H": "--head", "--head": "--head"})
-            if not found or found[0] or not self.said(found[1]):
-                return None
-            now, main = self.branch(), self.home()[1]
-            if found[1].get("--base", main) != main or found[1].get("--head", now) != now or now == main:
-                raise No(f"A pull request goes from this branch, {now}, into {main}.")
-            return True
-        if what in (["issue", "view"], ["pr", "view"]):
-            found = options(rest, ("--comments", "-c"), {"--json": "--json"})
-            return found and self.number(found[0], "issues" if what[0] == "issue" else "pull") and bool(self.home()) or None
-        if what == ["pr", "checks"]:
-            found = options(rest, ("--watch", "--fail-fast", "--required"), {"--interval": "--interval", "-i": "--interval", "--json": "--json"})
-            return found and (not found[0] or self.number(found[0], "pull")) and bool(self.home()) or None
-        if what == ["run", "view"]:
-            found = options(rest, ("--log", "--log-failed"), {"--job": "--job", "-j": "--job"})
-            return found and len(found[0]) < 2 and all(x.isdigit() for x in (*found[0], *filter(None, [found[1].get("--job")]))) and bool(found[0] or found[1].get("--job")) and bool(self.home()) or None
-        if what == ["pr", "merge"]:
-            return self.merge(rest)
-        return None
+    def about(self, words):
+        """The repository a command is about, as GitHub knows it."""
+        named = option(words, "-R", "--repo")
+        if named is None:
+            link = next((re.match(r"https://github\.com/([^/]+/[^/]+)/(?:issues|pull)/\d+", w) for w in words if w.startswith("https://github.com/")), None) if words and words[0].startswith("https://") else None
+            named = link and link[1]
+        origin = None
+        if named is None:
+            self.here()
+            found = HOME.fullmatch(self.ask("git", "remote", "get-url", "origin"))
+            if not found or any(os.environ.get(x) for x in ("GH_REPO", "GH_HOST")):
+                raise No("origin is not a repository on github.com.")
+            origin = named = found[1]
+        named = re.sub(r"^(https://)?github\.com/", "", named)
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", named):
+            raise No("Name the repository in plain words: -R OWNER/NAME.")
+        about = self.json("gh", "repo", "view", named, "--json", "isFork,defaultBranchRef,nameWithOwner,viewerPermission")
+        if origin and about["isFork"]:         # gh would write to the one it is made from
+            raise No("The project is a fork. Name the repository: -R OWNER/NAME.")
+        if about["viewerPermission"] not in ("ADMIN", "MAINTAIN", "WRITE"):
+            raise No(f"{about['nameWithOwner']} belongs to somebody else. Writing there needs the plain words of the person.")
+        return about
 
-    def merge(self, rest):
-        ways = {"--merge", "--squash", "--rebase"}
-        found = options(rest, ways, {"--match-head-commit": "--match-head-commit"})
-        if not found or len(found[0]) != 1 or not found[0][0].isdigit() or len(ways & set(found[1])) != 1:
-            return None
-        number, sha = found[0][0], found[1].get("--match-head-commit", "")
+    def writable(self, words, creates=False):
+        about = self.about(words)
+        if creates and option(words, "-H", "--head") is None:
+            self.here()
+            if self.ask("git", "symbolic-ref", "--short", "HEAD", codes=(0, 128)) in ("", *MAIN, about["defaultBranchRef"]["name"]):
+                raise No("Work in a branch of its own first: git switch -c <branch>.")
+
+    def merge(self, words):
+        sha = option(words, "--match-head-commit") or ""
+        number = words[0] if words else ""
+        link = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/pull/(\d+)", number)
+        number = link[1] if link else number
+        if not number.isdigit() or any(re.match(r"--(admin|auto|disable-auto)", w) for w in words):
+            raise No(f"Write it so: {MERGE}")
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise No("Name the commit that was checked: --match-head-commit <the whole SHA>.")
-        home, main = self.home()
+            raise No(f"Name the commit that was checked: {MERGE}")
+        about = self.about(words)
+        home, main = about["nameWithOwner"], about["defaultBranchRef"]["name"]
         pr = self.json("gh", "pr", "view", number, "-R", home, "--json", "state,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,reviewDecision")
         if pr["state"] != "OPEN" or pr["isDraft"] or pr["isCrossRepository"] or pr["baseRefName"] != main:
             raise No(f"Only an open pull request of this project into {main} may be merged.")
@@ -199,8 +373,9 @@ class Gate:
             raise No("The pull request waits for a review.")
         if pr["headRefOid"] != sha:
             raise No("The pull request has another last commit.")
+        self.here()
         if self.ask("git", "rev-parse", "--verify", "--quiet", f"refs/heads/{pr['headRefName']}", codes=(0, 1)) != sha:
-            raise No("This pull request was not made here: there is no such branch with this commit.")
+            raise No("This pull request was not made here: there is no such branch with this commit in this folder.")
         checks = self.json("gh", "pr", "checks", number, "-R", home, "--json", "name,bucket", codes=(0, 1, 8))
         bad = [x["name"] for x in checks if x["bucket"] not in ("pass", "skipping")]
         # Right after a push GitHub names only some of the checks, so the runs of this very commit must be there and over.
@@ -210,26 +385,28 @@ class Gate:
         bad += [x["workflowName"] for x in last.values() if x["status"] != "completed" or x["conclusion"] not in ("success", "skipped", "neutral")]
         if bad:
             raise No("Checks are not green: " + ", ".join(sorted(set(bad)))[:200])
+        if not checks and not last and not self.json("gh", "workflow", "list", "-R", home, "--json", "name"):
+            return          # the project has no checks at all
         if not any(x["bucket"] == "pass" for x in checks) or not any(x["conclusion"] == "success" for x in last.values()):
             raise No("There are no green checks of this commit.")
-        return True
 
 
 def answer(asked, run=subprocess.run):
-    """What Claude hears, None when it decides without us."""
-    given = words(str((asked.get("tool_input") or {}).get("command") or ""), asked.get("tool_name"))
-    if asked.get("tool_name") not in ("Bash", "PowerShell") or not given or given[0] not in ("git", "gh"):
+    """What Claude hears, None when nothing is against it."""
+    if asked.get("tool_name") not in ("Bash", "PowerShell"):
         return None
     try:
-        if not Gate(asked.get("cwd") or None, run).may(given):
-            return None
-        decision, why = "allow", "Eyebright: the usual way of a pull request"
+        Gate(asked.get("cwd"), run).look(str((asked.get("tool_input") or {}).get("command") or ""), asked["tool_name"])
     except No as no:
-        decision, why = "deny", f"Eyebright: {no}"
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why}}
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": f"Refused by Eyebright, not by Claude or the system: {no}"}}
+    return None
 
 
 if __name__ == "__main__":
-    told = answer(json.load(sys.stdin))
+    try:
+        told = answer(json.load(sys.stdin))
+    except Exception as error:          # 2 refuses the command, with any other code it would run
+        print(f"The gate of Eyebright has failed: {type(error).__name__}: {error}", file=sys.stderr)
+        sys.exit(2)
     if told:
         print(json.dumps(told))

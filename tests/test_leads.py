@@ -103,7 +103,7 @@ class LeadCase(Helped):
         self.assertEqual([(j["job"], j["state"]) for j in jobs], [("1", "not started"), ("2", "not started")])
         self.assertEqual([h["name"] for h in self.ask("helpers")["helpers"]], ["codex gpt-6-luna", "claude anna sonnet"])
         self.assertEqual(self.ask("start_chat", job="1", helper="1", task="Полей помидоры")["state"], "works")
-        self.assertTrue(self.begun[1][1].endswith(texts.say("board.lead_helper_rules")))
+        self.assertTrue(self.begun[1][1].endswith(texts.say("board.lead_helper_rules") + "\n\n" + starting.access("codex", self.home, "ru")))
         self.assertFalse([a for a in self.begun[1][0] if "mcp_servers" in a])           # a helper cannot begin others
         self.refused("board.lead_busy", self.ask, "start_chat", job="1", helper="1", task="ещё")
         self.refused("board.lead_busy", self.ask, "accept", job="1", checked="посмотрел")
@@ -137,7 +137,7 @@ class LeadCase(Helped):
         self.assertEqual(args[-2:], ["--model", "sonnet"])
         self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, **starting.by_itself(self.board.leads.lodging.gate())})
         self.assertTrue({"--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"} < set(args))
-        self.assertTrue(self.calls[0][1]["input"].decode().endswith(starting.may("ru")))
+        self.assertTrue(self.calls[0][1]["input"].decode().endswith(starting.access("claude", self.home, "ru")))
         self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
         # It goes on as it began, after a new start of the board too.
         again_leads = leading.Leads(self.board, self.home)
@@ -163,14 +163,59 @@ class LeadCase(Helped):
         self.assertEqual(self.windows, [])          # nobody asked for a window
 
     def test_what_claude_may_without_the_person(self):
-        """The list is narrow: no whole tool, no program that takes any code, nothing that goes out."""
-        for rule in starting.ALLOWED:
-            tool, _, what = rule.partition("(")
-            self.assertIn(tool, ("Edit", "Bash", "PowerShell"))
-            self.assertFalse(what in ("", "*)", "python *)", "git *)", "gh *)", "npm *)", "dotnet *)"), rule)
-            self.assertFalse([w for w in ("push", "tag", "merge", "release", "create", "rm", "curl", "mark", "-c") if w in what.rstrip(")").split()], rule)
+        """Whole tools and no list of commands. The connectors of the person stay closed, and the worst is refused even without the gate."""
+        told = starting.by_itself({"command": "x", "args": []})
+        self.assertTrue({"Read", "Edit", "Write", "Bash", "PowerShell"} <= set(told["permissions"]["allow"]))
+        self.assertFalse([rule for rule in told["permissions"]["allow"] if "mcp" in rule or "(" in rule])
+        self.assertTrue({"Bash(gh release create *)", "PowerShell(git push --force)"} <= set(told["permissions"]["deny"]))
+        self.assertNotIn("bypass", json.dumps(told) + str(starting.UNASKED))
+
+    def test_the_sandbox_of_codex(self):
+        """What the person has set stays, and without it the usual work is possible."""
+        folder, file = Path(self.given["folder"]), self.home / ".codex" / "config.toml"
+        told = starting.careful(self.home, folder)
+        self.assertTrue({'sandbox_mode="workspace-write"', 'approval_policy="never"', "sandbox_workspace_write.network_access=true"} < set(told))
+        self.assertEqual(json.loads(told[-1].partition("=")[2]), [str(folder.parent), str(folder / ".git")])
+        for text, full in (('sandbox_mode = "danger-full-access" # так', True), ('profile = "a"\n[profiles.a]\nsandbox_mode = "danger-full-access"', True), ('[profiles.a]\nsandbox_mode = "danger-full-access"', False),
+                           ('sandbox_mode = "read-only"', False), ("не toml", False)):
+            file.write_text(text, encoding="utf-8")
+            self.assertEqual(starting.careful(self.home, folder) == ["-c", 'approval_policy="never"'], full, text)
+            self.assertEqual(starting.access("codex", self.home, "ru"), texts.say("board.lead_access_codex_full" if full else "board.lead_access_codex", "ru"))
+        file.write_text('[sandbox_workspace_write]\nwritable_roots = ["D:/x"]\n', encoding="utf-8")
+        self.assertFalse([a for a in starting.careful(self.home, folder) if "writable_roots" in a])
+        # The same when the chat goes on.
+        file.unlink()
+        session, seen = self.lead(), []
+        self.assertTrue(set(told) < set(self.begun[0][0]))
+        sender, place = self.board.sender, next(iter(self.board.places.values()))
+        chat = types.SimpleNamespace(session=session, home=str(folder), hired=True, turn=None, tool=None)
+        sender.follow = lambda letter, chat, start, *_: seen.append(start) or ("came", "")
+        with unittest.mock.patch.object(board.sending, "Server", lambda *a: types.SimpleNamespace(ask=lambda *a, **k: {}, close=lambda: None)):
+            sender.codex({}, place, chat, None, "Полей ещё", [], None)
+        self.assertTrue(set(told) < set(seen[0]))
+
+    def test_a_job_in_another_project(self):
+        other = self.home / "projects" / "orchard"
+        (other / ".git").mkdir(parents=True)
+        self.chat("seen-orchard", (9, "user", "делай"), (8, "agent", "Готово."), cwd=str(other))
+        self.board.refresh()
+        self.lead()
+        self.ask("plan", jobs=["Полить", "Обрезать"])
+        self.calls.clear()
+        self.board.wait = lambda *a: self.full
+        self.refused("board.lead_folder", self.ask, "start_chat", job="1", helper="2", task="x", folder=str(self.home / "secret"))
+        self.assertEqual(self.calls, [])
+        self.assertTrue(self.ask("start_chat", job="1", helper="2", task="x", folder=str(other))["own_copy"])
+        self.assertEqual(Path(self.calls[0][1]["cwd"]), other)
+
+    def test_everyone_hears_what_is_open(self):
+        self.lead(may=(("codex", None, "gpt-6-luna"), ("claude", "anna@example.com", "sonnet")))
+        for h, agent in zip(self.ask("helpers")["helpers"], ("codex", "claude")):
+            self.assertEqual(h["access"], starting.access(agent, self.home, "ru"))
         for lang in ("ru", "en"):
-            self.assertTrue(all(c in starting.may(lang) for c in ("git commit", "python check.py", "gh pr merge", *starting.CHECKS)))
+            for agent in ("claude", "codex", "antigravity"):
+                self.assertNotIn("{", starting.access(agent, self.home, lang))
+            self.assertIn("--match-head-commit", starting.access("claude", self.home, lang))
 
     def test_claude_as_an_architect(self):
         self.board.wait = lambda *a: self.full
@@ -182,7 +227,7 @@ class LeadCase(Helped):
         self.assertEqual((paper["port"], paper["token"]), (8770, self.board.leads.all[0]["token"]))
         self.assertEqual(self.board.leads.arguments(self.full, "claude"), args[args.index("--settings"):args.index("--model")] + args[-2:])          # the same when it is woken
         self.assertIn("--permission-mode=dontAsk", args)
-        self.assertTrue(self.calls[0][1]["input"].decode().startswith(texts.say("board.lead_rules") + "\n" + starting.may("ru")))
+        self.assertTrue(self.calls[0][1]["input"].decode().startswith(texts.say("board.lead_rules") + "\n" + starting.access("claude", self.home, "ru")))
         self.assertEqual(self.board.leads.arguments("other", "claude"), [])
 
     def test_what_is_not_allowed(self):
