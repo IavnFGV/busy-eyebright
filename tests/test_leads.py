@@ -144,7 +144,7 @@ class LeadCase(Helped):
         again = again_leads.arguments(self.full, "claude")
         self.assertEqual(again, args[args.index("--settings"):args.index("--model")])
         # Claude makes a copy of a chat it still keeps when it is given anything beside its number.
-        self.board.leads, place = again_leads, self.board.places["Windows"]
+        self.board.leads, place = again_leads, next(iter(self.board.places.values()))
         chat = types.SimpleNamespace(session=self.full, home=None)
         for kept in (False, True):
             self.calls.clear()
