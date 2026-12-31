@@ -27,8 +27,8 @@ TOOLS = [
     tool("helpers", "The models the person allows you to use, with what is left of their limits."),
     tool("start_chat", "Start a new chat for a job. It sees only what you write here: give it the goal, the files, what must not be changed and how to check. Returns at once.", ["job", "helper", "task"],
          job=JOB, helper={**TEXT, "description": "number of the helper, from helpers"}, task=TEXT, copy={"type": "boolean", "description": "work in a git worktree of its own; true unless you say false, only for Claude"}),
-    tool("read_chat", "State and last words of the chat of a job: works, back (works on your correction), done, asks (it needs an answer), stuck, stopped.", ["job"],
-         job=JOB, wait={"type": "number", "description": "seconds to wait until it is done, 45 at most"}),
+    tool("read_chat", "State and last words of the chat of a job: works, back (works on your correction), done, asks (it needs an answer), stuck, stopped. "
+         "Returns at once. Do not call it again and again: when all jobs are handed out, end your turn, and you will be called when a helper is done, asks or is stuck.", ["job"], job=JOB),
     tool("tell_chat", "Write to the chat of a job: return a mistake or answer its question.", ["job", "text"], job=JOB, text=TEXT, why={**TEXT, "description": "one line for the person: what was wrong"}),
     tool("stop_chat", "Stop the chat of a job that hangs or does something wrong.", ["job"], job=JOB),
     tool("accept", "The job is done and you have checked it yourself.", ["job", "checked"], job=JOB, checked={**TEXT, "description": "one line for the person: how you have checked it"},
@@ -38,6 +38,20 @@ TOOLS = [
     tool("state", "All jobs as they are now."),
     tool("finish", "Everything is done. The person gets your summary.", ["summary"], summary=TEXT, by_hand={**TEXT, "description": "what only the person can check, if anything"}, not_done={**TEXT, "description": "what is left and why, if anything"}),
 ]
+
+
+# An architect that has begun before the board could wake it waits inside its turn, as its rules say.
+WAITS = tool("read_chat", "State and last words of the chat of a job: works, back (works on your correction), done, asks (it needs an answer), stuck, stopped.", ["job"],
+             job=JOB, wait={"type": "number", "description": "seconds to wait until it is done, 45 at most"})
+
+
+def tools(paper):
+    try:
+        with open(paper, encoding="utf-8") as file:
+            wakes = json.load(file).get("wakes")
+    except (OSError, ValueError):
+        wakes = True
+    return TOOLS if wakes else [WAITS if t["name"] == "read_chat" else t for t in TOOLS]
 
 
 def pass_on(paper, name, given, key):
@@ -80,7 +94,7 @@ def main(paper):
         elif what == "ping":
             answer["result"] = {}
         elif what == "tools/list":
-            answer["result"] = {"tools": TOOLS}
+            answer["result"] = {"tools": tools(paper)}
         elif what == "tools/call":
             try:
                 text, bad = pass_on(paper, given.get("name"), given.get("arguments") or {}, uuid.uuid4().hex)

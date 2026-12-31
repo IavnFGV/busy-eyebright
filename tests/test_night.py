@@ -222,6 +222,26 @@ class NightCase(unittest.TestCase):
         self.go(self.card(col="ok"), seconds=night.CALM + night.COUNT + 90)
         self.assertEqual(len(self.offs), 1)
 
+    def test_an_architect_that_will_be_woken_is_not_done(self):
+        """Its turn is over, its helpers too, and the letter cannot be typed: a doubt, that by force lasts an hour."""
+        for force in (False, True):
+            self.night = self.make()
+            self.night.start([self.card()], False, True, force)
+            waits = self.card(col="ok", waits=True)
+            self.go(waits, seconds=3000)
+            self.assertEqual((self.stages(), self.offs), ({"a": "works"}, []))
+            self.go(waits, seconds=2000)
+            self.assertEqual(len(self.offs), force)
+        self.night = self.make()
+        self.night.start([self.card()], False, True)
+        self.go(self.card(col="ok"), seconds=700)
+        self.assertEqual(len(self.offs), 2)
+
+    def test_what_an_architect_decides_about_is_not_restarted(self):
+        self.night.start([self.card()], True, True)
+        self.go(self.card(col="stuck", kept=True), seconds=60)
+        self.assertEqual((self.acts, self.stages()), ([], {"a": "failed"}))
+
     def test_a_question_is_never_answered(self):
         self.night.start([self.card()], True, True)
         self.go(self.card(col="ask", q=["Удалить старое?"], reply={"how": "wait"}), seconds=7200)

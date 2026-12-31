@@ -1127,6 +1127,7 @@ class Board:
             self.items[key].update(event)
 
     def watch_over(self, now):
+        self.leads.step(self.data["cards"], now)
         self.night.step(self.data["cards"], now)
         with self.lock:
             self.data = {**self.data, "night": self.night.told(now)}
@@ -1156,6 +1157,16 @@ class Board:
             if told and told["done"]:
                 return {"at": told["at"], "text": told["text"]}
         return {"at": reply.get("at") or 0, "text": reply.get("text") or ""}
+
+    def waits(self, session):
+        """Whether a chat stands in the middle of its turn and waits for a yes or for a choice: any message would be taken for the answer."""
+        chat = next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None)
+        return (self.lives.get(session) or {}).get("status") == "waiting" or bool(chat and chat.tool and chat.tool.get("q"))
+
+    def runs(self, session):
+        """Whether a program still holds a chat of an architect and may change something. One that rests in a window of the person changes nothing."""
+        live = next(filter(None, (place.live().get(session) for place in list(self.places.values()))), None)
+        return self.sender.answers(session) or bool(live and (live["job"] or live["status"] != "idle"))
 
     def show_leads(self):
         with self.lock:
@@ -1448,8 +1459,9 @@ class Board:
         def whose(session):         # the chat itself may be gone, what it has spent is remembered
             info = about.get(session)
             return (info["agent"], info["email"]) if info else self.ledger.owner(session)
-        left = leaving.listed(self.items, cards, self.project_of, now, whose)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": self.leads.shown(cards), "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        left, leads = leaving.listed(self.items, cards, self.project_of, now, whose), self.leads.shown(cards)
+        self.leads.mark(cards)
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def watch(self, chat, info, place, now):
         """What is wrong with a chat that counts as busy, None when it works."""
@@ -2221,9 +2233,9 @@ class Board:
             data = self.data
         # A new question in a chat that waits already is a new id: the eye must notice it.
         waits = [{"id": next((n["id"] for n in c["notes"] if n["col"] == "ask" and n["at"] == c["at"]), c["id"]), "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
-                 for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old")]
+                 for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old") and not c.get("kept")]
         now = time.time()
-        news, stale = self.told_of.news(data["cards"], now) if data["ready"] else [], self.stale(now)
+        news, stale = self.told_of.news([c for c in data["cards"] if not c.get("kept")], now) if data["ready"] else [], self.stale(now)
         if stale and f"board|{int(stale)}" not in self.told_of.ids:
             news.insert(0, {"id": f"board|{int(stale)}", "why": "board", "at": stale, "project": "", "title": ""})
         soon = self.night.told(now)

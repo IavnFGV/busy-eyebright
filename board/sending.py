@@ -628,6 +628,16 @@ class Sender:
         self.board.leads.touch(given["session"], asked=at, was=was, halted=None)        # what was said before is no answer to this
         return told
 
+    def came(self, session, text):
+        """Whether a message is in the log of a chat, whenever it was sent."""
+        try:
+            place, chat, _, _ = self.board.find(session)
+        except texts.Refusal:
+            return False
+        log = Log(lambda: self.log(place, chat), chat.agent_name)
+        log.at = 0
+        return log.has(harmless(clean(text)))
+
     def write(self, given):
         """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
         session, text, files, key = given["session"], given.get("text", ""), given.get("files") or [], given["key"]
