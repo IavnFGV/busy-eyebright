@@ -908,6 +908,23 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
         self.ask("accept", job="1", checked="мокро", marks=["k7m2p", "other"])
         self.assertEqual((self.board.items["k7m2p"]["col"], self.board.items["k7m2p"]["note"]), ("ok", "мокро"))
 
+    def test_left_tasks_outlive_done_and_the_architect(self):
+        session = self.lead(may=(), lead={"split": True})
+        self.ask("leave", title="Полить помидоры", note="Лейка в сарае")
+        later = self.board.leads.all[0]["put"][0]
+        board.mark.write(self.board.marks, {"id": "h4nd2", "col": "hand", "at": self.now, "title": "Посмотреть на перец", "cwd": self.given["folder"], "project": "garden", "session": session})
+        self.ask("finish", summary="Два дела")
+        self.answered(0, "Разобрал на дела.")
+        card = lambda: next(c for c in self.board.data["cards"] if c["session"] == session)
+        self.assertEqual(sorted(n["id"] for n in card()["notes"]), sorted([later, "h4nd2"]))
+        for _ in range(2):
+            self.assertTrue(self.board.move(card()["id"], "ok"))
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 5: at):
+            self.board.leads.press({"id": self.shown()["id"], "what": "close"})
+        self.board.refresh()
+        self.assertEqual({k: x["col"] for k, x in board.mark.read(self.board.marks).items() if k in (later, "h4nd2")}, {later: "later", "h4nd2": "hand"})
+        self.assertEqual(sorted(x["id"] for x in self.board.data["left"]), sorted([later, "h4nd2"]))
+
     def test_only_split(self):
         session = self.lead(may=(), lead={"split": True})
         self.assertTrue(self.begun[0][1].startswith(texts.say("board.lead_split_rules")))

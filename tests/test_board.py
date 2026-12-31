@@ -1513,14 +1513,25 @@ class Case(unittest.TestCase):
         self.mark("h1", "hand", 5)
         self.mark("l1", "later", 5)
         self.assertTrue(self.board.move(self.cards()["a"]["id"], "ok"))
-        self.assertEqual(self.cards()["a"]["col"], "later")            # what is postponed is not lost with the rest
-        self.assertTrue(self.board.move(self.cards()["a"]["id"], "ok"))
-        self.assertEqual([c["col"] for c in self.restarted().data["cards"]], ["ok"])
-        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items() if not k.startswith("s:")}, {"h1": "ok", "l1": "ok"})
+        self.assertTrue(self.board.move(self.cards()["a"]["id"], "ok"))        # a second press closes nothing either
+        card = self.restarted().data["cards"][0]
+        self.assertEqual((card["col"], card["ended"]), ("hand", True))         # the chat is done, its tasks are not
+        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items() if not k.startswith("s:")}, {"h1": "hand", "l1": "later"})
+        self.assertEqual(sorted(x["id"] for x in self.board.data["left"]), ["h1", "l1"])
+        self.assertTrue(self.board.move("h1", "ok"))           # a task is closed by its own button
+        self.assertTrue(self.board.move("l1", "ok"))
+        self.assertEqual(([c["col"] for c in self.restarted().data["cards"]], self.board.data["left"]), (["ok"], []))
         self.assertTrue(self.board.move(self.cards()["a"]["id"], "later"))
         self.assertEqual([c["col"] for c in self.restarted().data["cards"]], ["later"])
         self.assertTrue(self.board.move(self.cards()["a"]["id"], "ask"))
         self.assertEqual([c["col"] for c in self.restarted().data["cards"]], ["ask"])
+
+    def test_done_on_a_chat_that_is_gone_closes_its_question_and_its_own_mark(self):
+        self.mark("s:gone:1", "later", 5, "gone")
+        self.mark("l1", "later", 5, "gone")
+        self.mark("q1", "ask", 4, "gone", q=["Так?"])
+        self.assertTrue(self.board.move(self.cards()["Отметка q1"]["id"], "ok"))
+        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items()}, {"s:gone:1": "ok", "l1": "later", "q1": "ok"})
 
     def test_a_chat_that_has_said_done_stays_for_a_day(self):
         self.chat("a", (9, "user", "делай"), (8, "agent", "Выпустил."))
@@ -1547,8 +1558,9 @@ class Case(unittest.TestCase):
         lost, own = sorted(self.cards().values(), key=lambda c: not c.get("lost"))
         self.assertEqual((lost["lost"], lost["col"], len(lost["notes"]), lost["title"]), (True, "hand", 2, "Отметка x2x2x"))
         self.assertEqual((own["id"], own.get("lost"), own["col"]), ("x3x3x", None, "later"))
-        self.assertTrue(self.board.move(lost["id"], "ok"))
-        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items()}, {"x1x1x": "later", "x2x2x": "ok", "x3x3x": "later"})
+        self.assertTrue(self.board.move(lost["id"], "ok"))          # a chat that is gone takes none of its tasks with it
+        self.assertEqual({k: i["col"] for k, i in mark.read(self.board.marks).items()}, {"x1x1x": "later", "x2x2x": "hand", "x3x3x": "later"})
+        self.assertTrue(self.board.move("x2x2x", "ok"))
         self.assertTrue(self.board.move("x3x3x", "ok"))
         self.assertEqual(self.cards()["Сам"]["col"], "ok")
 

@@ -450,7 +450,7 @@ const command=c=>{const win=c.place=='Windows',q=x=>"'"+(win?x.replace(/['‘’
 async function ask(what,c,b){off(b,true);try{const r=await fetch('/api/'+what+'?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:c.session})}),d=await r.json();if(!r.ok)throw Error(d.error);off(b,false);toast(tr(what=='open'?'opening':'stopped'));load();return true}catch(e){off(b,false);say(b,e instanceof TypeError?tr(LOST):e.message)}}
 const say=(b,x)=>{const p=$('#panel').open?$('#err'):b.closest('.chat')?.querySelector('.ferr');if(!p)return toast(x);p.textContent=x;p.hidden=false};
 const app=c=>c.app=='claude-vscode'||c.app=='codex-vscode'?tr('in_vscode'):c.app=='codex-desktop'?tr('in_codex'):c.app=='claude-desktop'?tr('in_claude'):tr('in_terminal',{place:c.place});
-async function move(c,to,b){off(b,true);try{const r=await fetch('/api/move?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:c.id,col:to})});if(!r.ok)throw 0;await load();toast(tr('moved',{column:tr('col_'+(c.session&&find(c.session)?.col||to))}))}catch{off(b,false);toast(tr('not_moved'))}}
+async function move(c,to,b){off(b,true);try{const r=await fetch('/api/move?lang='+LANG,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:c.id,col:to})});if(!r.ok)throw 0;await load();toast(tr('moved',{column:tr('col_'+(to!='ok'&&c.session&&find(c.session)?.col||to))}))}catch{off(b,false);toast(tr('not_moved'))}}
 // One chat: beside the board or in a column of a window of its own. Its log is asked for in pieces: the end first, then what is new every two seconds, and what is older by a button.
 let every=false;
 // term: a chat of Codex or Antigravity begun from here keeps the number it got before its own one was known.
@@ -594,7 +594,7 @@ function actions(c,H,native){const main=ALONE||c.reply&&c.reply.how!='no'?'':'pr
   else add('open',tr('open'),c.opens=='window'?tr('why_opens_window'):taken(c)||other&&(c.app=='codex-other'?tr('started_other'):tr('started_in',{where:app(c)})),o=>TERM&&native?native(c):ask('open',c,o),main);
   add('copy',tr('copy'),c.opens?tr('why_opens'):taken(c),o=>{const s=command(c);navigator.clipboard.writeText(s).then(()=>toast(tr('copied',{place:c.place})),()=>say(o,s))});}
  const runs=c.col=='now'&&tr('why_running');
- add('ok',tr('done'),runs||c.col=='ok'&&tr('why_done'),o=>move(c,'ok',o));add('later',tr('postpone'),runs||c.col=='ok'&&tr('why_done')||c.col=='later'&&tr('why_later'),o=>move(c,'later',o));
+ add('ok',tr('done'),runs||(c.col=='ok'||c.ended&&c.col!='ask')&&tr('why_done')||c.lost&&!c.notes.some(n=>n.col=='ask'||n.id.startsWith('s:'))&&tr('why_one_by_one'),o=>move(c,'ok',o));add('later',tr('postpone'),runs||c.col=='ok'&&tr('why_done')||c.col=='later'&&tr('why_later'),o=>move(c,'later',o));
  add('ask',tr('back_to_ask'),runs||c.col!='later'&&c.col!='ok'&&tr('why_back'),o=>move(c,'ask',o),'quiet');return m}
 const off=(b,x)=>{if(b.closest('.does'))b.ariaDisabled=String(x);else b.disabled=x};
 // Two ways off a chat that is kept here: to the background, where it goes on, or to its end. Any other can only be put away.
