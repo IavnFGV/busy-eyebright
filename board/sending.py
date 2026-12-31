@@ -31,6 +31,7 @@ LONGEST = 20_000        # letters of an answer
 TYPED = 8_000           # of one that is typed into a console: longer ones were not tried
 FILE, FILES = 30_000_000, 10
 UNSENT, SENT = 86400, 30 * 86400        # how long files are kept: a chat may come back to one it has got
+LEAVES = 60             # seconds a program has to leave after its answer
 PIECE = 400             # letters pasted at once: Claude folds a long paste into a note about it
 COLS, ROWS = 140, 45
 BEGIN, END = "\x1b[200~", "\x1b[201~"
@@ -238,6 +239,9 @@ def box(cells, pale=False):
             if end:
                 return "\n".join([words(cells[i][1:], pale), *(words(cells[j], pale) for j in range(i + 1, end))]).strip()
             return None
+        if re.match("─+ ↑ \\d+ more ─", rows[i - 1]) and not rows[i].startswith("──"):         # a long text: only its end is seen, without the sign of its beginning
+            end = next((j for j in range(i, len(rows)) if rows[j].startswith("──")), None)
+            return "\n".join(words(cells[j], pale) for j in range(i, end)).strip() if end else None
     return None
 
 
@@ -509,11 +513,17 @@ def born(pid):
         kernel.CloseHandle(handle)
 
 
+def since(at):
+    """What born() says as usual seconds: Windows counts from the year 1601."""
+    return at / 1e7 - 11644473600
+
+
 class Left:
     """A program that was started before the board itself was started anew."""
 
     def __init__(self, pid, at):
         self.pid, self.at = pid, at
+        self.since = since(at)
 
     def poll(self):
         return None if born(self.pid) == self.at else 0
@@ -534,7 +544,17 @@ class Sender:
         self.ended = {}         # when the person or an architect has stopped such a program
         self.running = {k: Left(*x) for k, x in keeping.read(self.store, dict).items() if isinstance(x, list) and len(x) == 2} if WIN else {}
 
+    def finished(self, session, turned, last, now):
+        """A program of Codex may stay after its answer for ever, and the chat would look at work. turned, last: when its last turn has begun and when it was over."""
+        process = self.running.get(session)
+        started = getattr(process, "since", None)
+        if started and turned > started - 2 and now - last > LEAVES and self.answers(session):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                self.kill(process)
+
     def runs(self, session, process):
+        at = WIN and process.poll() is None and born(process.pid)
+        process.since = since(at) if at else time.time()
         with self.lock:
             self.running[session] = process
             if WIN:
@@ -627,6 +647,16 @@ class Sender:
         told = self.write(given)
         self.board.leads.touch(given["session"], asked=at, was=was, halted=None)        # what was said before is no answer to this
         return told
+
+    def came(self, session, text):
+        """Whether a message is in the log of a chat, whenever it was sent."""
+        try:
+            place, chat, _, _ = self.board.find(session)
+        except texts.Refusal:
+            return False
+        log = Log(lambda: self.log(place, chat), chat.agent_name)
+        log.at = 0
+        return log.has(harmless(clean(text)))
 
     def write(self, given):
         """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
@@ -808,12 +838,13 @@ class Sender:
                 raise texts.Refusal("board.many_questions")
             if ready is None or not same():
                 raise texts.Refusal("board.not_ready")
-            if ready:
+            stands = not asks and len(letters(ready)) >= 20 and letters(text).endswith(letters(ready))         # typed the last time, and it was not seen then
+            if ready and not stands:
                 raise texts.Refusal("board.has_draft")
-            for piece in pieces(text):
+            for piece in [] if stands else pieces(text):
                 console.type(piece)
                 time.sleep(0.03)
-            if text.endswith(("\\", '"')):       # before Enter the first would mean a new line, and after the name of a file a hint may be open
+            if not stands and text.endswith(("\\", '"')):       # before Enter the first would mean a new line, and after the name of a file a hint may be open
                 console.type(BEGIN + " " + END)
             tail = letters(text)[-8:]
             whole = (lambda cells: box(cells, True)) if not asks else choice

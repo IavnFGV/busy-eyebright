@@ -126,8 +126,8 @@ class Night:
         if key in self.acting:
             return
         found = stage(card)
-        if found == "done" and not self.idle(key):
-            found = "works"         # the chat has said its last word, but what it has begun still goes on
+        if found == "done" and (card.get("waits") or not self.idle(key)):
+            found = "works"         # the chat has said its last word, but what it has begun still goes on; an architect will be woken by the board
             chat.setdefault("tail", now)
         else:
             chat.pop("tail", None)
@@ -144,7 +144,7 @@ class Night:
                 chat["note"] = "\n".join(card.get("q") or [])[:KEPT]
             elif found in ("stuck", "limit", "failed"):
                 chat["note"] = str(card.get("trouble") or card.get("note") or "")[:300]
-                if self.now["restart"] and (chat["limits"] < LIMITS if found == "limit" else chat["tries"] < TRIES):
+                if self.now["restart"] and not card.get("kept") and (chat["limits"] < LIMITS if found == "limit" else chat["tries"] < TRIES):
                     after = max(now, (self.renews(card) or now + AGAIN) + 60) if found == "limit" else now
                     if after < self.now["since"] + LONGEST:         # a weekly limit may renew in days, nobody waits for it
                         chat["next"] = after

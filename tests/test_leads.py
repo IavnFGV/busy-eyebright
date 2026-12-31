@@ -41,6 +41,7 @@ class LeadCase(Helped):
             {"slug": "gpt-6-luna", "visibility": "list", "priority": 3}, {"slug": "gpt-reserve", "visibility": "hide", "priority": 0}]}))
         self.board.awake, self.begun, self.replies, self.processes = lambda: None, [], [], []
         self.board.leads.port = 8770
+        self.board.leads.begin = lambda job: job()          # a letter is written at once, not beside the board
 
         def begin(start, options, words):
             key = CODEX.format(len(self.begun))
@@ -175,6 +176,7 @@ class LeadCase(Helped):
         self.ask("accept", job="1", checked="мокро")
         key = self.shown()["id"]
         self.refused("board.lead_works", self.lead, key="press-0002", lead={"again": key})
+        self.board.leads.all[0]["reminded"] = True
         self.answered(0, "Лимит")
         self.assertEqual(self.shown()["stage"], "stopped")
         self.lead(key="press-0002", text="", lead={"again": key})
@@ -236,6 +238,271 @@ class LeadCase(Helped):
         self.board.stop(session)
         card = next(c for c in self.board.data["cards"] if c["session"] == session)
         self.assertEqual((card["windowless"], card["col"], card["note"]), (False, "stuck", texts.say("board.cut")))
+
+    def woken(self):
+        """What the board has written to the architect by itself."""
+        return [r["text"] for r in self.replies if r["session"] == self.board.leads.all[0]["chat"]["session"] and r["key"].startswith("wake-")]
+
+    def led(self, jobs=2):
+        """An architect that has handed out its jobs."""
+        session = self.lead()
+        self.ask("plan", jobs=[f"Грядка {n + 1}" for n in range(jobs)])
+        for n in range(jobs):
+            self.ask("start_chat", job=str(n + 1), helper="1", task="Полей")
+        return session
+
+    def turn(self, text="Раздал.", n=0):
+        """The architect ends its turn. After a letter that is a later one."""
+        self.board.leads.all[0]["chat"].update(asked=time.time(), was=0)
+        self.answered(n, text)
+
+    def test_an_architect_is_woken_once(self):
+        self.led()
+        self.turn()
+        self.assertEqual((self.shown()["stage"], self.shown()["busy"], self.woken()), ("waits", True, []))
+        self.refused("board.lead_works", self.board.leads.press, {"id": self.shown()["id"], "what": "close"})
+        self.assertTrue(next(c for c in self.board.data["cards"] if c["session"] == CODEX.format(0))["waits"])
+        self.answered(1, "Полил всё, кроме перца.")
+        self.assertEqual(len(self.woken()), 1)
+        for part in ("Письмо 1 ", "Дело 1 «Грядка 1» – помощник закончил", "Полил всё, кроме перца."):
+            self.assertIn(part, self.woken()[0])
+        self.assertNotIn("Грядка 2", self.woken()[0])
+        self.assertEqual(self.shown()["stage"], "works")           # it has got the letter
+        self.board.refresh()
+        self.turn("Принял первое.")
+        self.assertEqual((len(self.woken()), self.shown()["stage"]), (1, "waits"))
+        # Returned to the helper, it is news again when that is done.
+        self.ask("tell_chat", job="1", text="Полей и перец")
+        self.answered(1, "Полил и перец.")
+        self.assertIn("Полил и перец.", self.woken()[1])
+        self.assertEqual(len(self.woken()), 2)
+
+    def test_a_program_that_does_not_leave(self):
+        self.led(1)
+        self.turn()
+        killed, process = [], self.processes[1]
+        self.board.sender.kill = lambda p: killed.append(p) or setattr(p, "over", 1)
+        process.since = time.time() - 300
+        self.answered(1, "Полита.")
+        process.over, self.board.leads.all[0]["heard"] = None, {}
+        self.board.refresh()
+        self.assertEqual(killed, [])            # it has a minute to leave
+        with unittest.mock.patch.object(board.sending, "LEAVES", -5):
+            process.since = time.time() + 300           # it has been started for the next message
+            self.board.refresh()
+            self.assertEqual(killed, [])
+            process.since = time.time() - 300
+            self.board.refresh()
+        self.assertEqual((killed, self.shown()["jobs"][0]["state"]), ([process], "done"))
+
+    def test_two_events_are_one_letter(self):
+        self.led()
+        self.answered(1, "Первая полита.")
+        self.answered(2, "Чем поливать вторую?")
+        self.assertEqual(self.woken(), [])          # its turn goes on
+        self.turn()
+        self.assertEqual(len(self.woken()), 1)
+        for part in ("Дело 1 «Грядка 1» – помощник закончил.\nПервая полита.", "Дело 2 «Грядка 2» – помощник спрашивает.\nЧем поливать вторую?"):
+            self.assertIn(part, self.woken()[0])
+
+    def test_what_the_architect_has_read_is_no_news(self):
+        self.led()
+        self.answered(1, "Полита.")
+        self.assertEqual(self.ask("read_chat", job="1", wait=45)["state"], "done")
+        self.assertIn("end your turn", self.ask("read_chat", job="2", wait=45)["next"])         # and it does not wait
+        self.turn()
+        self.assertEqual((self.woken(), self.shown()["stage"]), ([], "waits"))
+
+    def test_the_end_without_finish(self):
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        self.turn("Всё.")
+        self.assertEqual(len(self.woken()), 1)
+        self.assertIn("finish", self.woken()[0])
+        self.turn("Точно всё.")
+        for _ in range(3):
+            self.board.refresh()
+        self.assertEqual((len(self.woken()), self.shown()["stage"]), (1, "stopped"))
+
+    def test_a_question_to_the_person_is_no_end(self):
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("read_chat", job="1")
+        self.turn("Какую лейку взять?")
+        self.assertEqual((self.woken(), self.shown()["stage"]), ([], "asks"))
+
+    def test_a_letter_does_not_answer_a_permission(self):
+        self.led(1)
+        self.turn()
+        with unittest.mock.patch.object(self.board, "waits", lambda session: session == CODEX.format(0)):
+            self.answered(1, "Полита.")
+            self.assertEqual(self.woken(), [])
+        self.board.refresh()
+        self.assertEqual(len(self.woken()), 1)
+
+    def test_the_board_was_closed(self):
+        """Between the event and the letter, and then between the letter and its mark."""
+        self.led(1)
+        self.turn()
+        leads = self.board.leads
+        leads.step = lambda *_: None            # it is closed at this moment
+        self.answered(1, "Полита.")
+
+        def anew():
+            again = self.board.leads = leading.Leads(self.board, self.home)
+            again.port, again.begin = 8770, lambda job: job()
+            self.board.refresh()
+        anew()
+        self.assertEqual(len(self.woken()), 1)
+        lead = self.board.leads.all[0]
+        self.assertEqual((lead["letter"], lead["heard"]["1"].split("|")[0]), (None, CODEX.format(1)))
+        anew()
+        self.assertEqual(len(self.woken()), 1)
+        for came, letters in ((True, 1), (False, 2)):
+            lead = self.board.leads.all[0]
+            lead.update(letter={"n": 1, "text": self.woken()[0], "heard": lead["heard"], "before": {"asked": lead["chat"]["asked"], "was": 0}}, heard={}, reminded=True)
+            lead["chat"].update(asked=time.time() - 300, was=0)
+            self.board.leads.keep()
+            self.board.sender.came = lambda session, text: came
+            anew()
+            self.board.refresh()
+            self.assertEqual((len([w for w in self.woken() if "Полита." in w]), self.board.leads.all[0]["letter"]), (letters, None))
+
+    def test_a_letter_that_is_not_taken(self):
+        self.led(1)
+        self.turn()
+        good, tried = self.board.sender.write, []
+
+        def drafted(given):
+            tried.append(given)
+            raise texts.Refusal("board.has_draft")
+        self.board.sender.write = drafted
+        self.answered(1, "Полита.")
+        told = self.shown()
+        self.assertEqual((told["stage"], told["asleep"]["code"], len(tried)), ("waits", "board.has_draft", 1))
+        self.board.refresh()
+        self.assertEqual(len(tried), 1)         # not at every look
+        self.board.sender.write = good
+        self.board.leads.later = {k: (0, *x[1:]) for k, x in self.board.leads.later.items()}
+        self.board.refresh()
+        self.assertIn("Полита.", self.woken()[0])
+        self.assertEqual((self.shown()["asleep"], len(self.woken())), (None, 1))
+
+    def test_a_letter_left_in_the_line(self):
+        """The same words go on from there: a new letter would find somebody's draft."""
+        self.led(1)
+        self.turn()
+        tried = []
+
+        def left(given):
+            tried.append(given["text"])
+            raise texts.Refusal("board.left_typed" if len(tried) == 1 else "board.has_draft")
+        good, self.board.sender.write, self.board.sender.came = self.board.sender.write, left, lambda session, text: False
+        self.answered(1, "Полита.")
+        for n in range(3):
+            if n == 2:
+                self.board.sender.write = good
+            self.board.leads.later = {k: (0, *x[1:]) for k, x in self.board.leads.later.items()}
+            self.board.refresh()
+        self.assertEqual((len(tried), self.woken(), self.shown()["asleep"], self.board.leads.all[0]["letter"]), (3, [tried[0]], None, None))
+        self.assertEqual(len(set(tried)), 1)
+
+    def test_nobody_knows_whether_a_letter_has_come(self):
+        self.led(1)
+        self.turn()
+        good, self.board.sender.write = self.board.sender.write, lambda given: {"state": "unknown"}
+        asked = self.board.leads.all[0]["chat"]["asked"]
+        self.answered(1, "Полита.")
+        self.board.sender.write, self.board.sender.came = good, lambda session, text: False
+        self.board.refresh()
+        self.assertEqual((self.shown()["stage"], self.woken()), ("works", []))       # it may still come
+        self.board.leads.all[0]["chat"]["asked"] = self.board.leads.all[0]["letter"]["asked"] = time.time() - 300
+        self.board.refresh()
+        self.assertEqual(self.board.leads.all[0]["chat"]["asked"], asked)
+        self.board.refresh()
+        self.assertIn("Полита.", self.woken()[0])
+
+    def test_who_was_stopped_is_not_woken(self):
+        self.led()
+        self.turn()
+        self.board.sender.kill = lambda process: setattr(process, "over", 1)
+        self.board.leads.press({"id": self.shown()["id"], "what": "stop"})
+        for _ in range(3):
+            self.board.refresh()
+        told = self.shown()
+        self.assertEqual((self.woken(), told["stage"], [j["state"] for j in told["jobs"]]), ([], "stopped", ["stopped"] * 2))
+        self.assertEqual({c["session"] for c in self.board.data["cards"] if c.get("kept")}, {CODEX.format(0)})       # the night does not wake it either
+        # The person stops one of the helpers: that is news.
+        self.board.leads.all[0]["chat"]["halted"] = None
+        self.board.refresh()
+        self.assertIn("помощник остановлен", self.woken()[0])
+
+    def test_a_limit_is_not_knocked_at(self):
+        self.led(1)
+        self.board.leads.all[0]["chat"].update(asked=time.time(), was=0)
+        self.codex_id, self.now = lambda _: CODEX.format(0), time.time() + 1
+        self.codex(0, (0.01, "user", "делай"), (0, "error", {"codex_error_info": "usage_limit_exceeded"}), entry="codex_exec", source="exec", cwd=self.given["folder"])
+        self.processes[0].over = 0
+        self.answered(1, "Полита.")
+        for _ in range(3):
+            self.board.refresh()
+        self.assertEqual((self.woken(), self.shown()["stage"], self.shown()["text"]), ([], "stopped", texts.say("board.codex_limit")))
+
+    def test_an_architect_of_an_earlier_version(self):
+        self.led(1)
+        lead = self.board.leads.all[0]
+        del lead["wakes"]
+        self.board.leads.serve(9000)
+        with unittest.mock.patch.object(architect, "open", open, create=True):
+            self.assertIn("wait", next(t for t in architect.tools(self.board.leads.paper(lead)) if t["name"] == "read_chat")["inputSchema"]["properties"])
+        with unittest.mock.patch.object(leading.time, "sleep", side_effect=lambda _: self.answered(1, "Полита.")):
+            self.assertEqual(self.ask("read_chat", job="1", wait=45)["words"], "Полита.")
+        self.turn()
+        self.assertEqual((self.woken(), self.shown()["stage"]), ([], "stopped"))
+        lead["wakes"] = True
+        self.board.leads.serve(9000)
+        self.assertNotIn("wait", next(t for t in architect.tools(self.board.leads.paper(lead)) if t["name"] == "read_chat")["inputSchema"]["properties"])
+
+    def test_an_earlier_chat_of_a_job(self):
+        self.led(1)
+        killed = []
+        self.board.sender.kill = lambda process: killed.append(process) or setattr(process, "over", 1)
+        self.answered(1, "Чем поливать?")
+        self.processes[1].over = None           # it has asked, and its program is still there
+        with unittest.mock.patch.object(leading.Leads, "look", lambda leads, chat, cards: ("asks", "Чем поливать?") if chat["session"] == CODEX.format(1) and not chat.get("halted") else ("works", "")):
+            self.ask("start_chat", job="1", helper="1", task="Полей из лейки")
+        self.assertEqual(killed, [self.processes[1]])
+        again = self.board.leads = leading.Leads(self.board, self.home)
+        self.assertEqual((again.all[0]["jobs"][0]["chat"]["session"], [c["session"] for c in again.all[0]["jobs"][0]["past"]]), (CODEX.format(2), [CODEX.format(1)]))
+        self.assertIn(CODEX.format(1), again.hired)
+        self.board.refresh()
+        card = next(c for c in self.board.data["cards"] if c["session"] == CODEX.format(1))
+        self.assertEqual((card["aside"], card["title"], [w for w in self.board.state()["waits"] if w["title"] == card["title"]]), (True, "Грядка 1", []))
+        # It has come to life again: "stop all" is about it too.
+        self.processes[1].over = None
+        again.all[0]["jobs"][0]["past"][0]["halted"] = None
+        self.board.sender.running[CODEX.format(1)] = self.processes[1]
+        again.press({"id": again.all[0]["id"], "what": "stop"})
+        self.assertEqual(killed.count(self.processes[1]), 2)
+
+    def test_chats_of_a_closed_work_stay_away(self):
+        self.led()
+        for n in (1, 2):
+            self.answered(n, "Полита?")
+            self.ask("accept", job=str(n), checked="мокро")
+        self.ask("finish", summary="Полито")
+        self.turn("Всё.")
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 5: at):        # the made-up logs are a second ahead
+            self.board.leads.press({"id": self.shown()["id"], "what": "close"})
+        for _ in range(2):
+            self.board.refresh()
+            self.assertEqual((self.board.data["leads"], {c["session"]: c.get("aside") for c in self.board.data["cards"] if c["session"] in self.board.leads.away}), ([], {CODEX.format(n): True for n in range(3)}))
+            self.board.leads = leading.Leads(self.board, self.home)
+        # The person goes on with one of them.
+        self.board.leads.away[CODEX.format(1)][0] -= 100
+        self.board.refresh()
+        self.assertEqual([c["session"] for c in self.board.data["cards"] if not c.get("aside") and c["session"] in self.board.leads.away], [CODEX.format(1)])
 
     def test_marks_are_closed_by_accept(self):
         board.mark.write(self.board.marks, {"id": "k7m2p", "col": "later", "at": self.now, "title": "Полить", "cwd": self.given["folder"], "project": "garden"})

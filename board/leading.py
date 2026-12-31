@@ -1,7 +1,9 @@
 """An architect: a chat that does not do the tasks itself. Through the board it starts other chats for them, reads and corrects them and tells when all is done.
 
 It is an MCP server for that chat: board/architect.py speaks to the chat, and passes every call here. A chat may do only what its token allows: start the helpers
-the person has chosen, and write to those it has started itself. When it stops, another one goes on from what is kept here. docs/architect.md. Python 3.8+, no packages.
+the person has chosen, and write to those it has started itself. When it stops, another one goes on from what is kept here.
+
+It does not wait for its helpers: it ends its turn, and step() writes to it when something has happened to them. docs/architect.md. Python 3.8+, no packages.
 """
 import contextlib
 import json
@@ -27,8 +29,12 @@ LONG = 2000             # letters of a word about a job
 FRESH = 60              # seconds after a message while the cards may still show what was before it
 WAIT = 45               # an answer to the architect must come before its program loses patience
 READS = 150             # seconds a call may wait until a board that has just started has read the chats; less than the patience of architect.py
+PAUSES = (15, 30, 60, 120)      # seconds until a letter that was not taken is tried again
+LETTER, WORDS = 10, 2000        # helpers in one letter and letters of all their words: read_chat gives the rest
 PLAIN = re.compile(r"[\w.:-]{1,80}")
 WORKS = ("works", "back")
+TOLD = {"done": lambda *a, **k: texts.say("board.lead_done", *a, **k), "asks": lambda *a, **k: texts.say("board.lead_asks", *a, **k),
+        "stuck": lambda *a, **k: texts.say("board.lead_stuck", *a, **k), "stopped": lambda *a, **k: texts.say("board.lead_stopped", *a, **k)}
 
 
 def helper_key(h):
@@ -47,15 +53,27 @@ class Leads:
         self.lock, self.lost, self.port = threading.RLock(), None, None
         self.coming = {}        # by the key of the press: a lead whose chat has not begun yet
         self.starting = {}      # jobs whose chats begin at this moment
+        self.writing, self.later, self.stops = set(), {}, {}        # leads that are being written to; {lead: (when to try again, how often it was tried, why it is not woken)}; when a chat was stopped
+        self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
+        self.shut = folder / "board-led.json"       # {chat: [when its work was put away, its name]}: they must not come out into the columns
         try:
             self.all = [x for x in keeping.read(self.file, list) if isinstance(x, dict) and x.get("id") and isinstance(x.get("jobs"), list)]
+            self.away = {k: x for k, x in keeping.read(self.shut, dict).items() if isinstance(x, list) and len(x) == 2}
         except OSError as error:
-            self.all, self.lost = [], error
+            self.all, self.away, self.lost = [], {}, error
         self.known()
 
     def known(self):
         """The chats of the leads, for those who read logs: programs start them, but they are shown as chats of the person."""
-        self.hired = {c["session"] for x in self.all for c in [x["chat"], *x.get("past", []), *(j["chat"] for j in x["jobs"] if j.get("chat"))] if c.get("session")}
+        self.hired = {c["session"] for x in self.all for c in self.chats(x) if c.get("session")} | set(self.away)
+
+    @staticmethod
+    def past(lead):
+        """Chats that others have replaced: earlier architects and earlier helpers of the same jobs."""
+        return [*lead.get("past", []), *(c for j in lead["jobs"] for c in j.get("past", []))]
+
+    def chats(self, lead):
+        return [lead["chat"], *(j["chat"] for j in lead["jobs"] if j.get("chat")), *self.past(lead)]
 
     def keep(self):
         if self.lost:
@@ -85,7 +103,7 @@ class Leads:
         return paper, server
 
     def hand_paper(self, lead, server):
-        keeping.write(self.paper(lead), {"port": self.port, "token": lead["token"], "mcpServers": {SERVER: server}})
+        keeping.write(self.paper(lead), {"port": self.port, "token": lead["token"], "wakes": bool(lead.get("wakes")), "mcpServers": {SERVER: server}})
 
     def serve(self, port):
         """The board may listen on another port after a new start. Those who work now read it from their papers."""
@@ -142,15 +160,17 @@ class Leads:
         lang, text = given.get("lang") or "ru", str(given.get("text") or "").strip()
         chat = {"agent": given["agent"], "account": given.get("account") if given["agent"] == "claude" else None, "model": given.get("model") or None}
         if old:
-            if self.stage(old, self.board.data.get("cards") or [])[0] == "works":
+            cards = self.board.data.get("cards") or []
+            if self.stage(old, cards)[0] in ("works", "waits"):
                 raise texts.Refusal("board.lead_works")
-            lead = {**old, "token": token, "chat": chat, "past": [*old.get("past", []), old["chat"]][-20:], "may": may, "over": None, "halted": None}
+            heard = {**old.get("heard", {}), **{j["id"]: key for j, key, _, _ in self.news(old, cards)}}        # the new one reads of them in its task
+            lead = {**old, "token": token, "chat": chat, "past": [*old.get("past", []), old["chat"]], "may": may, "over": None, "halted": None, "wakes": True, "heard": heard, "letter": None, "reminded": False}
             text = "\n\n".join(filter(None, (rules(lang), texts.say("board.lead_again", lang, state=json.dumps(self.told(old), ensure_ascii=False, indent=1)), old["text"], text)))
         else:
             if not text:
                 raise texts.Refusal("board.plan_empty")
             lead = {"id": key, "at": time.time(), "token": token, "place": given["place"], "folder": project["folder"], "project": project["project"], "git": bool(project.get("git")), "lang": lang,
-                    "title": short(asked.get("title") or text.split("\n")[0], 120), "text": text, "chat": chat, "may": may, "marks": list(given.get("marks") or []), "jobs": [], "split": split, "put": [], "over": None}
+                    "title": short(asked.get("title") or text.split("\n")[0], 120), "text": text, "chat": chat, "may": may, "marks": list(given.get("marks") or []), "jobs": [], "split": split, "put": [], "over": None, "wakes": True}
             text = rules(lang) + "\n\n" + text
         self.coming[key] = lead, text
         return lead, text
@@ -171,16 +191,21 @@ class Leads:
     def card(session, cards):
         return next((c for c in cards if session and c.get("session") == session), None)
 
+    def said(self, chat):
+        """The answer to the last message."""
+        said = self.board.answer(chat.get("session"))
+        if said["at"] < (chat.get("asked") or 0) - 1 or said["at"] <= (chat.get("was") or 0):         # that was before it
+            return {"at": 0, "text": ""}
+        return said
+
     def look(self, chat, cards):
         """How the last message to a chat goes: (works, asks, done, stuck or stopped; words)."""
-        session, asked, now = chat.get("session"), chat.get("asked") or 0, time.time()
-        if chat.get("halted"):
+        session, asked, now, card = chat.get("session"), chat.get("asked") or 0, time.time(), self.card(chat.get("session"), cards)
+        if chat.get("halted") and not (card and (card.get("user") or 0) > chat["halted"] + 5):        # the person may have gone on with it in its terminal
             return "stopped", ""
         if self.board.sender.answers(session):
             return "works", ""
-        card, said = self.card(session, cards), self.board.answer(session)
-        if said["at"] < asked - 1 or said["at"] <= (chat.get("was") or 0):         # that was before the last message
-            said = {"at": 0, "text": ""}
+        said = self.said(chat)
         if not card or card.get("lost"):        # one that has ended long ago has no card
             if said["text"]:
                 return "done", said["text"]
@@ -198,11 +223,141 @@ class Leads:
         return ("works", "") if now - asked < FRESH else ("stuck", card.get("note") or texts.say("board.lead_silent"))
 
     def stage(self, lead, cards):
-        """How the lead itself goes: works, asks, done, or stopped before the end; words."""
+        """How the lead itself goes: works, waits for its helpers or for a letter about them, asks, done, or stopped before the end; words."""
         if lead.get("over"):
             return "done", lead["over"]["text"]
         how, words = self.look(lead["chat"], cards)
+        if how == "done" and lead.get("wakes") and (not lead.get("reminded") or lead.get("letter") or self.works(lead, cards) or self.news(lead, cards)):
+            return "waits", ""
         return ("works", "") if how == "works" else ("asks", words) if how == "asks" else ("stopped", words if how == "stuck" else "")
+
+    def works(self, lead, cards):
+        """Whether a helper works."""
+        return any(self.job(j, cards)[0] in WORKS for j in lead["jobs"])
+
+    # The architect sleeps while its helpers work, and is woken by a letter
+
+    def event(self, job, cards):
+        """What has happened to the helper of a job since the last message to it: (a name that does not change, state, words). None while it works."""
+        if job["state"] != "given":
+            return None
+        how, words = self.look(job["chat"], cards)
+        if how in WORKS:
+            return None
+        chat = job["chat"]
+        kind = how if how in ("stuck", "stopped") else "waits" if self.board.waits(chat["session"]) else "said"        # whether the last words ask something is only a guess, and it may change
+        return f"{chat['session']}|{chat.get('asked')}|{kind}|{self.said(chat)['at']}", how, words
+
+    def news(self, lead, cards):
+        """What the architect has not heard yet: [(job, name of the event, state, words)]."""
+        found = [(j, self.event(j, cards)) for j in lead["jobs"]]
+        return [(j, *e) for j, e in found if e and lead.get("heard", {}).get(j["id"]) != e[0]]
+
+    def hear(self, lead, job, cards):
+        """The architect knows it by itself, no letter is needed."""
+        event = self.event(job, cards)
+        if event and lead.get("wakes") and lead.get("heard", {}).get(job["id"]) != event[0]:
+            with self.lock:
+                lead.setdefault("heard", {})[job["id"]] = event[0]
+                self.keep()
+
+    def step(self, cards, now):
+        """One look at the board: who is to be woken. Only one whose turn is over, and never one that the person has stopped or whose limit has run out."""
+        for lead in list(self.all):
+            key = lead["id"]
+            if not lead.get("wakes") or lead.get("over") or key in self.writing:
+                continue
+            how, _ = self.look(lead["chat"], cards)
+            if how in ("works", "stopped"):
+                self.later.pop(key, None)
+                continue
+            if key in self.later and now < self.later[key][0]:
+                continue
+            if lead.get("letter"):      # the board was closed while it wrote, or could not see whether the letter had come
+                self.write(lead, self.check)
+            elif how in ("done", "asks") and not self.board.waits(lead["chat"]["session"]):       # a letter must not answer a question about a permission
+                letter = self.letter(lead, cards, how)
+                if letter:
+                    self.write(lead, lambda lead, letter=letter: self.wake(lead, letter))
+                else:
+                    self.later.pop(key, None)
+
+    def write(self, lead, job):
+        """Beside the board: typing into a chat may take a minute."""
+        self.writing.add(lead["id"])
+
+        def run():
+            try:
+                job(lead)
+            finally:
+                self.writing.discard(lead["id"])
+                self.board.show_leads()
+        self.begin(run)
+
+    def letter(self, lead, cards, how):
+        lang, n, news = lead.get("lang") or "ru", lead.get("letters", 0) + 1, self.news(lead, cards)[:LETTER]
+        if news:
+            text = texts.say("board.lead_wake", lang, n=n, news="\n\n".join(
+                "\n".join(filter(None, (TOLD[state](lang, job=j["id"], title=short(j["title"], 100)), short(words, WORDS // len(news))))) for j, _, state, words in news))
+        elif how == "done" and not lead.get("reminded") and not self.works(lead, cards):
+            left = "; ".join(j["title"] for j in lead["jobs"] if j["state"] != "ok")
+            text = texts.say("board.lead_remind", lang, n=n) + (" " + texts.say("board.lead_left", lang, jobs=short(left, 500)) if left else "")
+        else:
+            return None
+        return {"n": n, "text": text, "heard": {j["id"]: key for j, key, _, _ in news}}
+
+    def wake(self, lead, letter):
+        """The letter is written down before it is sent: when the board is closed in between, the log of the chat tells whether it has come."""
+        chat, began = lead["chat"], time.time()
+        letter["before"] = {k: chat.get(k) for k in ("asked", "was")}
+        try:
+            with self.lock:
+                lead.update(letter=letter, letters=letter["n"])
+                self.keep()
+            told = self.board.sender.reply({"session": chat["session"], "text": letter["text"], "files": [], "key": "wake-" + secrets.token_hex(8)})["state"]
+        except Exception as error:      # the letter must outlive any failure
+            sure = isinstance(error, (ValueError, KeyError)) and getattr(error, "key", "") != "board.not_saved"        # surely nothing was sent
+            self.put_off(lead, error)
+            if getattr(error, "key", "") == "board.left_typed":
+                letter["typed"] = True          # it stands in the line of the chat: only the same words can be sent on from there
+            with self.lock, contextlib.suppress(texts.Refusal):
+                if sure and not letter.get("typed"):
+                    lead["letter"] = None
+                self.keep()
+            return
+        if self.stops.get(chat["session"], 0) > began:
+            self.touch(chat["session"], halted=self.stops[chat["session"]])         # the person was faster
+        if told == "unknown":
+            with self.lock, contextlib.suppress(texts.Refusal):
+                letter["asked"] = chat.get("asked")
+                self.keep()
+            return self.put_off(lead)
+        self.settle(lead, letter)
+
+    def check(self, lead):
+        """Whether a letter has come after all. If not, all is as before it, and what has happened is told in a new one."""
+        letter, chat = lead["letter"], lead["chat"]
+        if self.board.sender.came(chat["session"], letter["text"]):
+            return self.settle(lead, letter)
+        if letter.get("typed"):
+            return self.wake(lead, letter)
+        with self.lock, contextlib.suppress(texts.Refusal):
+            if letter.get("asked", chat.get("asked")) == chat.get("asked"):          # nobody has written to it since
+                chat.update(letter["before"])
+            lead["letter"] = None
+            self.keep()
+
+    def settle(self, lead, letter):
+        self.later.pop(lead["id"], None)
+        with self.lock, contextlib.suppress(texts.Refusal):
+            lead.update(letter=None, heard={**lead.get("heard", {}), **letter["heard"]}, reminded=not letter["heard"])
+            self.keep()
+
+    def put_off(self, lead, why=None):
+        n = self.later.get(lead["id"], (0, 0, None))[1]
+        if why is not None:
+            why = {"code": why.key, "given": {k: str(v)[:300] for k, v in why.given.items()}} if isinstance(why, texts.Refusal) else {"code": "board.not_sent", "given": {"error": str(why)[:300] or type(why).__name__}}
+        self.later[lead["id"]] = time.time() + PAUSES[min(n, len(PAUSES) - 1)], n + 1, why
 
     def job(self, job, cards):
         how, words = job["state"], ""
@@ -214,7 +369,30 @@ class Leads:
 
     def names(self):
         """A chat of an architect or of a helper begins with our rules, they are no name for it."""
-        return {**{j["chat"].get("session"): j["title"] for x in self.all for j in x["jobs"] if j.get("chat")}, **{x["chat"].get("session"): x["title"] for x in self.all}}
+        return {**{k: title for k, (_, title) in self.away.items() if title}, **{c.get("session"): j["title"] for x in self.all for j in x["jobs"] if j.get("chat") for c in [*j.get("past", []), j["chat"]]},
+                **{c.get("session"): x["title"] for x in self.all for c in [*x.get("past", []), x["chat"]]}}
+
+    def mark(self, cards):
+        """What the board must know about these chats. aside: it is not in the columns; kept: an architect decides about it, or it was stopped on purpose, so nobody else goes on with it;
+        waits: an architect that will be woken."""
+        aside, kept, waits = set(), set(), set()
+        for lead in self.all:
+            stage = self.stage(lead, cards)[0]
+            aside |= {c.get("session") for c in self.past(lead)}
+            kept |= {c.get("session") for c in self.chats(lead) if c.get("halted")}
+            if stage == "waits":
+                waits.add(lead["chat"].get("session"))
+            if lead.get("wakes") and stage in ("works", "waits"):
+                kept |= {j["chat"].get("session") for j in lead["jobs"] if j.get("chat")}
+        for card in cards:
+            session = card.get("session")
+            shut = self.away.get(session)
+            if session and (session in aside or shut and not card.get("works") and (card.get("user") or 0) <= shut[0]):         # the person may go on with a chat of a work put away
+                card["aside"] = card["kept"] = True
+            if session in kept:
+                card["kept"] = True
+            if session in waits:
+                card["waits"] = True
 
     def shown(self, cards):
         found = []
@@ -226,7 +404,8 @@ class Leads:
                 jobs.append({"id": j["id"], "title": j["title"], "state": state, "said": short(j.get("said") if state in ("ok", "back") else said if state in ("stuck", "asks") else "", 300), "at": (j.get("chat") or {}).get("asked"),
                              **{k: (j.get("chat") or {}).get(k) for k in ("agent", "account", "model", "session")}})
             found.append({"id": lead["id"], "at": lead["at"], "project": lead["project"], "place": lead["place"], "folder": lead["folder"], "title": lead["title"], "stage": how, "text": short(words), "hand": (lead.get("over") or {}).get("hand") or "",
-                          **{k: lead["chat"].get(k) for k in ("agent", "account", "model", "session")}, "may": lead["may"], "split": bool(lead.get("split")), "put": len(lead.get("put") or []), "jobs": jobs})
+                          **{k: lead["chat"].get(k) for k in ("agent", "account", "model", "session")}, "may": lead["may"], "split": bool(lead.get("split")), "put": len(lead.get("put") or []), "jobs": jobs,
+                          "asleep": how in ("waits", "asks") and self.later.get(lead["id"], (0, 0, None))[2] or None, "busy": how in ("works", "waits") or any(self.look(c, cards)[0] == "works" for c in self.chats(lead)[1:])})
         return sorted(found, key=lambda x: -x["at"])
 
     # What the person does
@@ -234,20 +413,28 @@ class Leads:
     def press(self, given):
         lead = self.find(str(given["id"]))
         what = given["what"]
+        cards = self.board.data.get("cards") or []
         if what == "stop":
-            failed = None
-            for chat in [lead["chat"], *(j["chat"] for j in lead["jobs"] if j["state"] == "given")]:
-                if self.look(chat, self.board.data.get("cards") or [])[0] == "works":
-                    try:
+            failed, past = None, self.past(lead)
+            if self.look(lead["chat"], cards)[0] != "works":
+                self.halted(lead["chat"]["session"])        # its turn is over, but it must not be woken
+            for chat in [lead["chat"], *(j["chat"] for j in lead["jobs"] if j["state"] == "given"), *past]:
+                how = self.look(chat, cards)[0]
+                try:
+                    if how == "works" or chat is not lead["chat"] and (how != "done" or chat in past) and self.board.runs(chat["session"]):
                         self.board.stop(chat["session"])
-                    except texts.Refusal as error:
-                        failed = error
+                except texts.Refusal as error:
+                    failed = error
             if failed:
                 raise failed
         elif what == "close":
             with self.lock:
-                if self.stage(lead, self.board.data.get("cards") or [])[0] == "works":
+                if self.stage(lead, cards)[0] in ("works", "waits") or any(self.look(c, cards)[0] == "works" for c in self.chats(lead)[1:]):
                     raise texts.Refusal("board.lead_works")
+                names = self.names()
+                away = {**self.away, **{c["session"]: [time.time(), names.get(c["session"])] for c in self.chats(lead) if c.get("session")}}
+                keeping.write(self.shut, away)
+                self.away = away
                 self.all = [x for x in self.all if x is not lead]
                 self.keep()
                 self.paper(lead).unlink(missing_ok=True)
@@ -257,7 +444,7 @@ class Leads:
                 raise texts.Refusal("board.no_bug")
             told = self.board.sender.reply({"session": lead["chat"]["session"], "text": texts.say("board.lead_bug", lead.get("lang") or "ru", text=text), "files": [], "key": given["key"]})
             with self.lock:
-                lead["over"] = None
+                lead.update(over=None, reminded=False)
                 self.keep()
             return told
         else:
@@ -266,11 +453,12 @@ class Leads:
 
     def halted(self, session):
         """The person or the architect has stopped a chat."""
-        self.touch(session, halted=time.time())
+        self.stops[session] = time.time()
+        self.touch(session, halted=self.stops[session])
 
     def touch(self, session, **what):
         with self.lock:
-            chats = [c for x in self.all for c in [x["chat"], *(j["chat"] for j in x["jobs"] if j.get("chat"))] if c.get("session") == session]
+            chats = [c for x in self.all for c in self.chats(x) if c.get("session") == session]
             for chat in chats:
                 chat.update(what)
             if chats:
@@ -364,19 +552,27 @@ class Leads:
                 raise texts.Refusal("board.lead_enough", n=MOST)
             self.starting[lead["id"], job["id"]] = True
         try:
+            self.replace(lead, job)
             text, at = task + "\n\n" + texts.say("board.lead_helper_rules", lead.get("lang") or "ru"), time.time()
             copy = h["agent"] == "claude" and lead.get("git") and a.get("copy") is not False
             told = self.board.start({"key": a["key"], "place": lead["place"], "folder": lead["folder"], "agent": h["agent"], "account": h["account"], "model": h["model"], "text": text, "copy": bool(copy), "planned": True}, quiet=True)
             if told.get("waits") or not told.get("session"):
                 raise texts.Refusal("board.lead_unknown")
             with self.lock:
-                job.update(state="given", back=0, said="", chat={**h, "session": told["session"], "asked": at})
-                lead["used"] = lead.get("used", 0) + 1
+                job.update(state="given", back=0, said="", chat={**h, "session": told["session"], "asked": at}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
+                lead.update(used=lead.get("used", 0) + 1, reminded=False)
                 self.keep()
         finally:
             self.starting.pop((lead["id"], job["id"]), None)
         self.board.show_leads()
         return {"job": job["id"], "state": "works", "own_copy": bool(copy)}
+
+    def replace(self, lead, job):
+        """The earlier chat of a job is stopped before another one begins: two would change the same files."""
+        session = (job.get("chat") or {}).get("session")
+        if session and self.board.runs(session):
+            self.board.stop(session)
+            self.hear(lead, job, self.board.data.get("cards") or [])
 
     def begun(self, lead, a):
         job = self.one(lead, a)
@@ -386,7 +582,7 @@ class Leads:
 
     def read_chat(self, lead, a):
         job = self.begun(lead, a)
-        end = time.time() + min(WAIT, max(0, float(a.get("wait") or 0)))
+        end = time.time() + (0 if lead.get("wakes") else min(WAIT, max(0, float(a.get("wait") or 0))))
         while True:
             state, words = self.job(job, self.board.data.get("cards") or [])
             if state not in WORKS or time.time() >= end or job["state"] == "ok":
@@ -394,13 +590,16 @@ class Leads:
             time.sleep(.5)
         if job["state"] == "ok":
             words = self.board.answer(job["chat"]["session"])["text"]
-        return {"job": job["id"], "state": state, "words": short(words, 20000)}
+        if state not in WORKS:
+            self.hear(lead, job, self.board.data.get("cards") or [])
+        return {"job": job["id"], "state": state, "words": short(words, 20000), **({"next": "Do not wait: end your turn, you will be called."} if lead.get("wakes") and state in WORKS else {})}
 
     def tell_chat(self, lead, a):
         job, text = self.begun(lead, a), str(a["text"]).strip()
         told = self.board.sender.reply({"session": job["chat"]["session"], "text": text, "files": [], "key": a["key"]})
         with self.lock:
             job.update(state="given", back=job.get("back", 0) + 1, said=short(a.get("why") or text, 300))
+            lead["reminded"] = False
             self.keep()
         self.board.show_leads()
         return {"job": job["id"], "sent": told["state"]}
@@ -408,6 +607,7 @@ class Leads:
     def stop_chat(self, lead, a):
         job = self.begun(lead, a)
         self.board.stop(job["chat"]["session"])
+        self.hear(lead, job, self.board.data.get("cards") or [])
         return {"job": job["id"], "state": "stopped"}
 
     def accept(self, lead, a):
@@ -445,7 +645,7 @@ class Leads:
     def finish(self, lead, a):
         cards = self.board.data.get("cards") or []
         left = [j["title"] for j in lead["jobs"] if j["state"] != "ok"]
-        if any(self.job(j, cards)[0] in WORKS for j in lead["jobs"]):
+        if self.works(lead, cards):
             raise texts.Refusal("board.lead_busy")
         if left and not a.get("not_done"):
             raise texts.Refusal("board.lead_left", jobs="; ".join(left)[:500])
@@ -453,7 +653,7 @@ class Leads:
         if not words:
             raise ValueError("summary is empty")
         with self.lock:
-            lead["over"] = {"at": time.time(), "text": words, "hand": short(a.get("by_hand"))}
+            lead["letter"], lead["over"] = None, {"at": time.time(), "text": words, "hand": short(a.get("by_hand"))}
             self.keep()
         self.board.show_leads()
         return {"finished": True}
