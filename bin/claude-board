@@ -133,6 +133,14 @@ def short(text, size=160):
     return text if len(text) <= size else text[:size - 1].rstrip() + "…"
 
 
+def begins_as_architect():
+    """How the first words of an architect look in Chat.first: our rules stand before its task, and 1.26.0 began them with the same words."""
+    return {short(texts.say(rules, lang), 70) for rules in ("board.lead_rules", "board.lead_split_rules") for lang in ("ru", "en")}
+
+
+ARCHITECT = begins_as_architect()
+
+
 def listed(folder):
     try:
         with os.scandir(folder) as found:
@@ -183,6 +191,11 @@ class Chat:
     @property
     def helper(self):
         return helps(self.path)
+
+    @property
+    def architect(self):
+        """Known by its task, so also when its work is closed and forgotten."""
+        return self.first in ARCHITECT
 
     @property
     def main(self):
@@ -333,6 +346,10 @@ class Codex(Chat):
     def helper(self):
         """Started by a program or another agent, not by a person. A chat that an architect has begun through the board is shown."""
         return not self.hired and (self.source in ("subagent", "exec", "mcp") or (self.entry or "").startswith("codex_exec"))
+
+    @property
+    def architect(self):
+        return super().architect and self.source != "subagent"         # a helper may begin with a copy of the talk of its chat
 
     @property
     def main(self):
@@ -1104,7 +1121,7 @@ class Board:
                     if chat.agent_name == "antigravity":
                         chat.know(self.told[place.name].get(chat.session))
                     chat.update()
-                    chat.hired = chat.session in self.leads.hired
+                    chat.hired = chat.session in self.leads.hired or chat.architect
                     self.chats[path], self.where[path] = chat, place.name
                     fresh.add(path)
             except OSError as error:
@@ -1471,8 +1488,9 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
-        names = self.leads.names()
+        names, architects = self.leads.names(), self.leads.architects | {c.session for c in self.chats.values() if c.architect and not c.helper}
         for card in cards:
+            card["architect"] = card.get("session") in architects
             card["title"] = names.get(card.get("session"), card["title"])
             card["watch"] = watching.settled(card, now, self.left)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
@@ -2496,6 +2514,16 @@ class Board:
                 events.append({"id": key, "col": column, "at": at, **{k: card[k] for k in ("title", "q", "note", "why", "session", "place") if card.get(k)}, "shown": card["project"]})
         self.record(events)
         return True
+
+    def put_away(self, session):
+        """The person has closed the work of an architect: its chat stands in "Done" for a day from now, whatever it has said last."""
+        card = next((c for c in self.data.get("cards", []) if c.get("session") == session), None)
+        chat = next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None)
+        if card:
+            self.move(card["id"], "ok")
+        elif chat and chat.reply:       # it ended more than a day ago
+            self.record([{"id": f"s:{session}:{chat.reply['id']}", "col": "ok", "at": time.time(), "title": chat.title or chat.first, "session": session, "place": self.where.get(chat.path),
+                          "shown": self.project(self.links.whose(self.where.get(chat.path), chat.home, chat.place()))}])
 
 
 def page():
