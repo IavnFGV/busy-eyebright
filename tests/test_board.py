@@ -2614,11 +2614,11 @@ console.log(JSON.stringify([signs(['anna.sokolova.studio'],['anna.sokolova.schoo
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
         part = next(x for x in source.splitlines() if x.startswith("const plain="))
         rule = source[source.index("m.state!='refused'"):source.index(");if(n>=0)letters().splice")]
-        script = "const tr=0,LOC='en';" + part + "const seen=(m,i)=>" + rule + """;
-const m={state:'came',from:1000,files:[],text:'one\\n two'};console.log(JSON.stringify([seen(m,{at:1001,what:' one two '}),seen(m,{at:5,what:'one two'}),seen(m,{at:1001,what:'three'}),seen({...m,state:'refused'},{at:1001,what:'one two'}),seen({...m,text:'x'.repeat(9000)},{at:1001,what:'x'.repeat(4000)+'…'}),seen({...m,text:'',files:[1]},{at:1001,what:'other'}),seen({...m,text:'',files:[1]},{at:1001,what:'',files:['a.png']})]))"""
+        script = "const tr=0,LOC='en',KEPT=['waits','goes','rests','read'];" + part + "const seen=(m,i)=>" + rule + """;
+const m={state:'came',from:1000,files:[],text:'one\\n two'};console.log(JSON.stringify([seen(m,{at:1001,what:' one two '}),seen(m,{at:5,what:'one two'}),seen(m,{at:1001,what:'three'}),seen({...m,state:'refused'},{at:1001,what:'one two'}),seen({...m,state:'waits'},{at:1001,what:'one two'}),seen({...m,text:'x'.repeat(9000)},{at:1001,what:'x'.repeat(4000)+'…'}),seen({...m,text:'',files:[1]},{at:1001,what:'other'}),seen({...m,text:'',files:[1]},{at:1001,what:'',files:['a.png']})]))"""
         done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.decode())
-        self.assertEqual(json.loads(done.stdout), [True, False, False, False, True, False, True])
+        self.assertEqual(json.loads(done.stdout), [True, False, False, False, False, True, False, True])
 
     def test_limits_on_the_page_are_only_text(self):
         source = (ROOT / "board" / "page.html").read_text(encoding="utf-8")
@@ -3181,7 +3181,7 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page + (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
-        for start, ends in (("reply_", "busy wait closed limit"), ("sent_", "sending came queued unknown"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
+        for start, ends in (("reply_", "busy wait closed limit later"), ("sent_", "sending came queued unknown waits goes rests read"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
                             ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other"),
                             ("now_", "read edit write delete run find web helper skill other"), ("helper_", "works done cut"),
                             ("watch_", "command request helper silent no_log begins waits git"), ("todo_", "command request helper silent no_log begins waits git")):

@@ -998,7 +998,7 @@ class Board:
             self.line = None
         self.lock, self.starting, self.resuming = threading.Lock(), threading.Lock(), threading.Lock()        # resuming: two at once would make a copy of the chat
         self.awake, self.program = stay_awake, asking.program
-        self.sender = sending.Sender(self, folder, self.plans.held)
+        self.sender = sending.Sender(self, folder, lambda: {*self.plans.held(), *self.leads.held()})
         self.opening = opening.Openings(folder / "board-opening.json", self.store)      # chats of Codex and Antigravity begun from here
         self.leads, self.models = leading.Leads(self, folder), leading.Models(self)     # architects and the chats they have begun
         self.made, self.begun, self.agreeing = {}, {}, {}      # chats started from here: by the key of the press, and those the logs do not know yet; folders the person is asked to trust
@@ -1170,6 +1170,14 @@ class Board:
         """Whether a program still holds a chat of an architect and may change something. One that rests in a window of the person changes nothing."""
         live = next(filter(None, (place.live().get(session) for place in list(self.places.values()))), None)
         return self.sender.answers(session) or bool(live and (live["job"] or live["status"] != "idle"))
+
+    def permission(self, session):
+        """Since when a chat of Claude waits for a yes that only the person may give; 0 when it does not. A question in words is another thing."""
+        live = self.lives.get(session) or {}
+        if live.get("status") != "waiting" or live.get("waits") == "input needed":
+            return 0
+        chat = next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None)
+        return max(chat.last if chat else 0, live.get("at") or 0) or time.time()
 
     def show_leads(self):
         with self.lock:
@@ -2034,7 +2042,7 @@ class Board:
                 return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
             try:
                 job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None,
-                                               [*starting.model_arguments(model), *tools])
+                                               [*starting.model_arguments(model), *tools], leads or quiet)
             except texts.Refusal as error:
                 if error.key != "board.not_trusted" or not WIN or quiet:
                     if asked:
@@ -2655,6 +2663,8 @@ def handler(board, port):
                 elif path == "/api/led":
                     told = board.leads.press(given)
                     board.show_leads()
+                elif path == "/api/unsend":
+                    board.leads.unsend(given)
                 elif path == "/api/entered":
                     board.opening.entered(str(given["session"]))
                 elif path == "/api/closed":
@@ -2664,7 +2674,7 @@ def handler(board, port):
                 elif does:
                     with journal.asked(does, **board.facts(given)) as fact:
                         given["lang"] = lang
-                        told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.sender.reply, "/api/look": board.look, "/api/terminal": board.terminal, "/api/open": lambda given: board.open(str(given["session"])),
+                        told = {"/api/start": board.start, "/api/run": board.run_planned, "/api/reply": board.leads.reply, "/api/look": board.look, "/api/terminal": board.terminal, "/api/open": lambda given: board.open(str(given["session"])),
                                 "/api/stop": lambda given: board.stop(str(given["session"]))}[path](given) or {}
                         fact.update(state=told.get("state"), often=bool(told.get("waits")))      # the page asks again and again until the person has answered Claude
                 elif path == "/api/quit":

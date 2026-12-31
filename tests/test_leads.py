@@ -134,7 +134,14 @@ class LeadCase(Helped):
         self.assertTrue(self.ask("start_chat", job="1", helper="2", task="Полей")["own_copy"])
         args = self.calls[0][0]
         self.assertEqual(args[-2:], ["--model", "sonnet"])
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}})
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, "permissions": {"denyInsteadOfPrompting": True}})
+        self.assertTrue({"--permission-mode=auto", "--disallowedTools=AskUserQuestion"} < set(args))
+        self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
+        # It goes on as it began, after a new start of the board too.
+        again = leading.Leads(self.board, self.home).arguments(self.full, "claude")
+        self.assertEqual(again, args[args.index("--settings"):args.index("--model")])
+        self.board.leads.all[0]["jobs"][0]["chat"].pop("copy")          # begun before this was kept: nothing is said about its copy
+        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"denyInsteadOfPrompting": True}})
         self.answer = (1, "", "Workspace not trusted")
         self.ask("plan", jobs=["Полить", "Ещё"])
         self.refused("board.not_trusted", self.ask, "start_chat", job="2", helper="2", task="Полей")
@@ -148,7 +155,8 @@ class LeadCase(Helped):
         self.assertEqual(args[-1], "--allowedTools=mcp__eyebright")
         paper = json.loads(Path(args[-2].partition("=")[2]).read_text(encoding="utf-8"))
         self.assertEqual((paper["port"], paper["token"]), (8770, self.board.leads.all[0]["token"]))
-        self.assertEqual(self.board.leads.arguments(self.full, "claude"), args[-2:])          # the same when it is woken
+        self.assertEqual(self.board.leads.arguments(self.full, "claude"), args[args.index("--settings"):args.index("--model")] + args[-2:])          # the same when it is woken
+        self.assertIn("--permission-mode=auto", args)
         self.assertEqual(self.board.leads.arguments("other", "claude"), [])
 
     def test_what_is_not_allowed(self):
@@ -366,7 +374,7 @@ class LeadCase(Helped):
             lead.update(letter={"n": 1, "text": self.woken()[0], "heard": lead["heard"], "before": {"asked": lead["chat"]["asked"], "was": 0}}, heard={}, reminded=True)
             lead["chat"].update(asked=time.time() - 300, was=0)
             self.board.leads.keep()
-            self.board.sender.came = lambda session, text: came
+            self.board.sender.came = lambda session, text, *_: came
             anew()
             self.board.refresh()
             self.assertEqual((len([w for w in self.woken() if "Полита." in w]), self.board.leads.all[0]["letter"]), (letters, None))
@@ -400,7 +408,7 @@ class LeadCase(Helped):
         def left(given):
             tried.append(given["text"])
             raise texts.Refusal("board.left_typed" if len(tried) == 1 else "board.has_draft")
-        good, self.board.sender.write, self.board.sender.came = self.board.sender.write, left, lambda session, text: False
+        good, self.board.sender.write, self.board.sender.came = self.board.sender.write, left, lambda session, text, *_: False
         self.answered(1, "Полита.")
         for n in range(3):
             if n == 2:
@@ -416,7 +424,7 @@ class LeadCase(Helped):
         good, self.board.sender.write = self.board.sender.write, lambda given: {"state": "unknown"}
         asked = self.board.leads.all[0]["chat"]["asked"]
         self.answered(1, "Полита.")
-        self.board.sender.write, self.board.sender.came = good, lambda session, text: False
+        self.board.sender.write, self.board.sender.came = good, lambda session, text, *_: False
         self.board.refresh()
         self.assertEqual((self.shown()["stage"], self.woken()), ("works", []))       # it may still come
         self.board.leads.all[0]["chat"]["asked"] = self.board.leads.all[0]["letter"]["asked"] = time.time() - 300
@@ -450,6 +458,243 @@ class LeadCase(Helped):
         for _ in range(3):
             self.board.refresh()
         self.assertEqual((self.woken(), self.shown()["stage"], self.shown()["text"]), ([], "stopped", texts.say("board.codex_limit")))
+
+    # The person says something at any moment
+
+    def say(self, text, n=0, key=None, **more):
+        """As the real sender does it: a chat whose program is still there refuses."""
+        write = self.board.sender.write
+
+        def real(given):
+            if self.board.sender.answers(given["session"]):
+                raise texts.Refusal("board.still_answers")
+            return write(given)
+        with unittest.mock.patch.object(self.board.sender, "write", real):
+            return self.board.leads.reply({"session": CODEX.format(n), "text": text, "key": key or f"press-{time.time_ns()}", **more})["state"]
+
+    def letters(self, n=0):
+        self.board.show_leads()
+        return [(w["text"], w["state"]) for w in next(c for c in self.board.data["cards"] if c.get("session") == CODEX.format(n)).get("letters", [])]
+
+    def heard(self, n=0):
+        return [r["text"] for r in self.replies if r["session"] == CODEX.format(n)]
+
+    def anew(self):
+        self.board.leads = leading.Leads(self.board, self.home)
+        self.board.leads.port, self.board.leads.begin = 8770, lambda job: job()
+        self.board.refresh()
+
+    def begun_log(self, n=0):
+        """The chat is in the middle of its turn, and the board sees it."""
+        self.codex_id, self.now = lambda _: CODEX.format(n), time.time()
+        self.codex(n, (0.01, "user", "делай"), entry="codex_exec", source="exec", cwd=self.given["folder"])
+        self.board.refresh()
+
+    def test_a_word_to_an_architect_that_waits_goes_at_once(self):
+        self.led(1)
+        self.turn()
+        self.assertEqual((self.say("Поливай из бочки"), self.heard()), ("came", ["Поливай из бочки"]))
+        self.assertNotIn("words", self.board.leads.all[0])
+
+    def test_a_word_in_the_middle_of_a_turn(self):
+        self.led(1)
+        self.begun_log()
+        for _ in range(2):          # the same press twice
+            self.assertEqual(self.say("Поливай из бочки", key="press-word-1"), "waits")
+        self.assertEqual((self.heard(), self.letters(), self.shown()["letters"]), ([], [("Поливай из бочки", "waits")], 1))
+        self.assertEqual(next(c for c in self.board.data["cards"] if c["session"] == CODEX.format(0))["reply"], {"how": "later"})
+        self.anew()
+        self.assertEqual((self.heard(), self.letters()), ([], [("Поливай из бочки", "waits")]))
+        self.assertEqual(self.say("И розы тоже"), "waits")
+        self.turn()
+        self.assertEqual(self.heard(), ["Поливай из бочки\n\nИ розы тоже"])
+        self.assertEqual([state for _, state in self.letters()], ["read"] * 2)
+        self.assertEqual(self.say("Поливай из бочки", key="press-word-1"), "came")          # pressed once more after a new start
+        self.anew()
+        self.turn()
+        self.assertEqual(len([h for h in self.heard() if "бочки" in h]), 1)
+
+    def test_a_word_goes_with_the_news(self):
+        self.led(1)
+        self.say("Поливай из бочки")
+        self.answered(1, "Полита.")
+        self.assertEqual(self.heard(), [])
+        self.turn()
+        self.assertEqual(len(self.heard()), 1)
+        self.assertLess(self.heard()[0].index("Полита."), self.heard()[0].index(texts.say("board.lead_words", text="Поливай из бочки")))
+
+    def test_finish_hands_the_word_over(self):
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        self.say("Ещё розы")
+        call = lambda key: self.board.leads.call({"token": self.board.leads.all[0]["token"], "tool": "finish", "given": {"summary": "Всё"}, "key": key})
+        for _ in range(2):          # its answer was lost, and the program of the architect has asked again
+            with self.assertRaises(texts.Refusal) as said:
+                call("call-finish-1")
+            self.assertEqual((said.exception.key, "Ещё розы" in str(said.exception)), ("board.lead_unread", True))
+        self.assertIsNone(self.board.leads.all[0]["over"])
+        call("call-finish-2")
+        self.turn()
+        self.assertEqual((self.shown()["stage"], self.heard()), ("done", []))
+
+    def test_a_word_after_the_end(self):
+        """The program is still there for a moment after finish."""
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        self.ask("finish", summary="Всё")
+        self.assertEqual(self.say("Спасибо, а розы?"), "waits")
+        self.turn()
+        self.assertEqual(self.heard(), ["Спасибо, а розы?"])
+
+    def test_a_word_is_taken_back(self):
+        self.led(1)
+        self.begun_log()
+        self.say("Поливай из бочки", key="press-word-1")
+        self.board.leads.unsend({"key": "press-word-1"})
+        self.assertEqual(self.letters(), [])
+        self.say("Поливай из лейки", key="press-word-2")
+        self.turn()
+        self.assertEqual(self.heard(), ["Поливай из лейки"])
+        for key in ("press-word-1", "press-word-2"):
+            self.refused("board.letter_gone", self.board.leads.unsend, {"key": key})
+
+    def test_a_word_to_a_helper(self):
+        """Its turn is over, but it is not done: the word comes first, and the architect hears only what was answered to it."""
+        self.led(1)
+        self.turn()
+        self.begun_log(1)
+        self.assertEqual((self.say("Из бочки", 1), self.letters(1)), ("waits", [("Из бочки", "waits")]))
+        self.answered(1, "Полита из шланга.")
+        self.assertEqual((self.heard(1), self.heard(), self.shown()["jobs"][0]["state"]), (["Из бочки"], [], "works"))
+        self.answered(1, "Полита из бочки.")
+        self.assertEqual((len(self.heard(1)), len(self.woken())), (1, 1))
+        self.assertIn("из бочки", self.woken()[0])
+
+    def test_a_word_to_a_helper_whose_job_goes_to_another(self):
+        self.led(1)
+        self.begun_log(1)
+        self.say("Из бочки", 1)
+        self.board.sender.kill = lambda process: setattr(process, "over", 1)
+        self.ask("stop_chat", job="1")
+        self.board.refresh()
+        self.assertEqual((self.heard(1), self.letters(1)), ([], [("Из бочки", "rests")]))        # the person or the architect has stopped it: it is not woken
+        self.assertIn("Из бочки", self.ask("start_chat", job="1", helper="1", task="Полей")["the_person_wrote"])
+        self.assertIn(texts.say("board.lead_words", text="Из бочки"), self.begun[-1][1])
+        self.assertEqual(self.board.leads.unread(self.board.leads.all[0], {"session": CODEX.format(1)}), [])
+
+    def test_words_to_a_stopped_chat_go_with_the_next_one(self):
+        self.led(1)
+        self.begun_log()
+        self.say("Из бочки")
+        self.board.sender.kill = lambda process: setattr(process, "over", 1)
+        self.board.stop(CODEX.format(0))
+        self.board.refresh()
+        self.assertEqual((self.heard(), self.letters()), ([], [("Из бочки", "rests")]))
+        self.say("Продолжай")
+        self.board.refresh()
+        self.assertEqual(self.heard(), ["Из бочки\n\nПродолжай"])
+
+    def test_another_architect_reads_the_word(self):
+        self.led(1)
+        self.begun_log()
+        self.say("Из бочки")
+        self.board.sender.kill = lambda process: setattr(process, "over", 1)
+        self.board.leads.press({"id": self.shown()["id"], "what": "stop"})
+        self.board.refresh()
+        self.lead(key="press-0002", lead={"again": self.shown()["id"]})
+        self.assertIn(texts.say("board.lead_words", text="Из бочки"), self.begun[-1][1])
+        self.assertTrue(all(w["read"] for w in self.board.leads.all[0]["words"]))
+
+    def closed_while_sent(self, came):
+        self.led(1)
+        self.begun_log()
+        self.say("Из бочки")
+        self.board.sender.reply, reply = lambda given: self.replies.append(given) or sys.exit(), self.board.sender.reply        # it dies just after the message has gone
+        with self.assertRaises(SystemExit):
+            self.turn()
+        self.board.sender.reply, self.board.sender.came = reply, lambda *_: came
+        self.refused("board.letter_gone", self.board.leads.unsend, {"key": self.board.leads.all[0]["words"][0]["id"]})
+        self.anew()
+        self.board.refresh()
+        self.assertEqual(self.letters()[0][1], "read")
+        return self.heard().count("Из бочки")
+
+    def test_the_board_was_closed_and_the_word_has_come(self):
+        self.assertEqual(self.closed_while_sent(True), 1)
+
+    def test_the_board_was_closed_and_the_word_has_not_come(self):
+        self.assertEqual(self.closed_while_sent(False), 2)
+
+    def test_the_same_words_said_earlier_are_not_this_letter(self):
+        self.led(1)
+        self.begun_log()
+        came = lambda text, since=0: self.board.sender.came(CODEX.format(0), text, (), since)
+        self.assertEqual((came("делай"), came("делай", self.board.sender.size(CODEX.format(0))), came("поливай")), (True, False, False))
+
+    def test_a_limit_keeps_the_word(self):
+        self.led(1)
+        self.say("Из бочки")
+        self.board.leads.all[0]["chat"].update(asked=time.time(), was=0)
+        self.codex_id, self.now = lambda _: CODEX.format(0), time.time() + 1
+        self.codex(0, (0.01, "user", "делай"), (0, "error", {"codex_error_info": "usage_limit_exceeded"}), entry="codex_exec", source="exec", cwd=self.given["folder"])
+        self.processes[0].over = 0
+        for _ in range(2):
+            self.board.refresh()
+        self.assertEqual((self.heard(), self.letters()), ([], [("Из бочки", "rests")]))
+
+    def test_a_word_that_is_not_taken(self):
+        self.led(1)
+        self.begun_log(1)
+        self.turn()
+        self.say("Из бочки", 1)
+        with unittest.mock.patch.object(self.board.sender, "write", side_effect=texts.Refusal("board.already_open")):
+            self.answered(1, "Полита.")
+            self.board.show_leads()
+            told = next(c for c in self.board.data["cards"] if c["session"] == CODEX.format(1))["letters"][0]
+        self.assertEqual((told["state"], told["why"]["code"]), ("waits", "board.already_open"))
+        self.board.leads.later = {k: (0, *x[1:]) for k, x in self.board.leads.later.items()}
+        self.board.refresh()
+        self.assertEqual(self.heard(1), ["Из бочки"])
+
+    def test_files_and_limits_of_words(self):
+        self.led(1)
+        body = io.BytesIO(b"text")
+        file = self.board.sender.files.put("a.txt", body.read, 4)
+        self.board.run = lambda args, **o: subprocess.CompletedProcess(args, 0, b"", b"")
+        self.assertEqual(self.say("", files=[file]), "waits")
+        self.assertIn(file, self.board.leads.held())
+        self.refused("board.long_reply", self.say, "я" * (leading.SAID + 1))
+        self.assertRaises(ValueError, self.say, "  ")
+        self.say("я" * leading.SAID)
+        self.turn()
+        self.assertEqual((self.replies[-1]["files"], len(self.heard()[-1])), ([file], leading.SAID))
+        self.assertEqual(self.board.leads.held(), set())
+
+    def test_other_chats_are_written_to_as_before(self):
+        self.led(1)
+        with unittest.mock.patch.object(self.board.sender, "reply", side_effect=texts.Refusal("board.still_answers")):
+            self.refused("board.still_answers", self.board.leads.reply, {"session": "other", "text": "а", "key": "press-other"})
+
+    def test_a_helper_that_stands_at_a_permission(self):
+        """After a minute it is stuck, and the architect hears why; the person is not called."""
+        self.board.wait = lambda *a: self.full
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        self.ask("start_chat", job="1", helper="2", task="Полей")
+        self.turn()
+        chat = self.board.leads.all[0]["jobs"][0]["chat"]
+        state = lambda: self.board.leads.look(chat, self.board.data["cards"])
+        for waits, ago, how in (("permission prompt", 10, "works"), ("permission prompt", 90, "stuck"), ("dialog open", 90, "stuck")):
+            chat["asked"] = time.time() - ago
+            self.board.lives[self.full] = {"status": "waiting", "waits": waits, "at": time.time() - ago, "job": "1", "folder": self.home}
+            self.assertEqual(state()[0], how)
+        self.assertEqual(state()[1], texts.say("board.lead_permission"))
+        self.board.leads.step(self.board.data["cards"], time.time())
+        self.assertIn(texts.say("board.lead_permission"), self.woken()[-1])
+        self.board.lives[self.full]["waits"] = "input needed"
+        self.assertEqual(self.board.permission(self.full), 0)
 
     def test_an_architect_of_an_earlier_version(self):
         self.led(1)
@@ -569,8 +814,8 @@ class LeadCase(Helped):
         press = lambda **given: self.board.leads.press({"id": lead["id"], "what": "bug", "key": "press-bug-2", **given})
         self.refused("board.no_bug", press, job="2", text=" ")
         self.refused("board.lead_not_asked", press, job="4", text="Сухо")
-        with unittest.mock.patch.object(self.board.sender, "write", side_effect=texts.Refusal("board.is_sending")):
-            self.refused("board.is_sending", press, job="2", text="Трещит")
+        with unittest.mock.patch.object(self.board.sender, "write", side_effect=texts.Refusal("board.has_draft")):
+            self.refused("board.has_draft", press, job="2", text="Трещит")
         self.assertEqual((self.states()[1][0], bool(lead["over"])), ("hand", True))         # nothing was sent, nothing has changed
         press(job="2", text="Трещит")
         self.assertEqual((self.replies[-1]["session"], self.replies[-1]["text"]), (CODEX.format(0), texts.say("board.lead_job_bug", job="2", title="Грядка 2", text="Трещит")))
@@ -608,6 +853,18 @@ J('wait','works','back','done','asks','stuck','stopped','ok','hand','undone','le
         self.assertEqual(done.returncode, 0, done.stderr.decode())
         self.assertEqual(json.loads(done.stdout.decode()), ["сделано 1 из 3", "готово 4, ждут вас 2", "готово 1, ждёт вас 1, не сделано 1, не принято 1, ещё в работе 1",
                                                             "Дело <«Стерео»>, (<«Стерео»>) и where, a/k7m2p.", "«Стерео»", "<«Провод»> «Закрыто»", "<«Провод»>", True])
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_the_page_keeps_the_words_that_wait(self):
+        """The service knows them: they are there after a reload, a refused one stays beside them, and one taken back in another window goes away."""
+        source = (test_board.ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = "let D={now:100},drawn=0;const mail={a:[{key:'r',state:'refused',at:50,files:[]},{key:'w',state:'waits',at:60,files:['f']},{key:'gone',state:'waits',at:60,files:[]},{key:'new',state:'waits',at:101,files:[]}]},key=c=>c.k,api={},draw=()=>drawn++;" \
+            + source[source.index(" const KEPT=["):source.index(" async function unsend(")] + """
+const c={k:'a',session:'s',letters:[{key:'w',text:'x',files:1,at:70,state:'read'},{key:'o',text:'other window',files:0,at:80,state:'waits'}]};sync(c);sync(c);
+console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,mail.a[3].text]))"""
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout.decode()), [[["r", "refused", 0], ["new", "waits", 0], ["w", "read", 1], ["o", "waits", 0]], 1, "other window"])
 
     def test_marks_are_closed_by_accept(self):
         board.mark.write(self.board.marks, {"id": "k7m2p", "col": "later", "at": self.now, "title": "Полить", "cwd": self.given["folder"], "project": "garden"})

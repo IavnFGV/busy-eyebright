@@ -116,11 +116,19 @@ def linux_script(agent, model=None):
     return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 
-def arguments(copy):
-    return ["--bg", "--settings", json.dumps({"worktree": {"bgIsolation": "worktree" if copy else "none"}})]
+# Of Claude Code that an architect leads, or that is one: nobody would answer its question. In the mode auto Claude itself decides what is harmless, and what is left it would ask
+# about: after three refusals in a row, by the rules of the project. With this setting it is refused such a thing and says so in words. docs/architect.md
+ALONE = {"permissions": {"denyInsteadOfPrompting": True}}
+UNASKED = ["--permission-mode=auto", "--disallowedTools=AskUserQuestion"]
 
 
-def launch(run, claude, text, copy, find=None, more=()):
+def arguments(copy, alone=False):
+    """copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
+    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **(ALONE if alone else {})}
+    return ["--settings", json.dumps(settings), *(UNASKED if alone else [])]
+
+
+def launch(run, claude, text, copy, find=None, more=(), alone=False):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):
@@ -132,7 +140,7 @@ def launch(run, claude, text, copy, find=None, more=()):
         return done.returncode, *(COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
 
     # The task goes through the input: on a command line quotes, & and a dash at the beginning would mean something.
-    code, out, err = ask([*arguments(copy), *more], text.encode("utf-8", "replace"))
+    code, out, err = ask(["--bg", *arguments(copy, alone), *more], text.encode("utf-8", "replace"))
     job = STARTED.search(out)
     if code or not job:
         if code == 127:
