@@ -61,7 +61,7 @@ class Leads:
         self.starting = {}      # jobs whose chats begin at this moment
         self.writing, self.later, self.stops = set(), {}, {}        # leads that are being written to; {lead: (when to try again, how often it was tried, why it is not woken)}; when a chat was stopped
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
-        self.shut = folder / "board-led.json"       # {chat: [when its work was put away, its name]}: they must not come out into the columns
+        self.shut = folder / "board-led.json"       # {chat: [when its work was put away, its name]}: they must not come out into the columns. The architect itself stays there, it has 0 for the time
         try:
             self.all = [x for x in keeping.read(self.file, list) if isinstance(x, dict) and x.get("id") and isinstance(x.get("jobs"), list)]
             self.away = {k: x for k, x in keeping.read(self.shut, dict).items() if isinstance(x, list) and len(x) == 2}
@@ -72,6 +72,7 @@ class Leads:
     def known(self):
         """The chats of the leads, for those who read logs: programs start them, but they are shown as chats of the person."""
         self.hired = {c["session"] for x in self.all for c in self.chats(x) if c.get("session")} | set(self.away)
+        self.architects = {c["session"] for x in self.all for c in [x["chat"], *x.get("past", [])] if c.get("session")} | {k for k, (at, _) in self.away.items() if not at}
 
     @staticmethod
     def past(lead):
@@ -663,12 +664,13 @@ class Leads:
                 if hand and given.get("sure") is not True:
                     raise texts.Refusal("board.lead_unchecked", n=len(hand))
                 names = self.names()
-                away = {**self.away, **{c["session"]: [time.time(), names.get(c["session"])] for c in self.chats(lead) if c.get("session")}}
+                away = {**self.away, **{c["session"]: [0 if c is lead["chat"] else time.time(), names.get(c["session"])] for c in self.chats(lead) if c.get("session")}}
                 keeping.write(self.shut, away)
                 self.away = away
                 self.all = [x for x in self.all if x is not lead]
                 self.keep()
                 self.paper(lead).unlink(missing_ok=True)
+            self.board.put_away(lead["chat"].get("session"))
         elif what == "works":
             with self.lock:
                 job = self.asked(lead, given)

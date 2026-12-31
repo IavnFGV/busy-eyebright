@@ -777,12 +777,62 @@ class LeadCase(Helped):
             self.board.leads.press({"id": self.shown()["id"], "what": "close"})
         for _ in range(2):
             self.board.refresh()
-            self.assertEqual((self.board.data["leads"], {c["session"]: c.get("aside") for c in self.board.data["cards"] if c["session"] in self.board.leads.away}), ([], {CODEX.format(n): True for n in range(3)}))
+            self.assertEqual((self.board.data["leads"], {c["session"]: c.get("aside") for c in self.board.data["cards"] if c["session"] in self.board.leads.away}), ([], {CODEX.format(0): None, CODEX.format(1): True, CODEX.format(2): True}))
             self.board.leads = leading.Leads(self.board, self.home)
         # The person goes on with one of them.
         self.board.leads.away[CODEX.format(1)][0] -= 100
         self.board.refresh()
-        self.assertEqual([c["session"] for c in self.board.data["cards"] if not c.get("aside") and c["session"] in self.board.leads.away], [CODEX.format(1)])
+        self.assertEqual({c["session"] for c in self.board.data["cards"] if not c.get("aside") and c["session"] in self.board.leads.away}, {CODEX.format(0), CODEX.format(1)})
+
+    def in_columns(self):
+        """What the page shows in the columns: {chat: (column, whether it is signed as an architect)}."""
+        self.board.refresh()
+        led = {s for x in self.board.data["leads"] for s in (x["session"], *(j["session"] for j in x["jobs"]))}
+        return {c["session"]: (c["col"], c["architect"]) for c in self.board.data["cards"] if not c.get("aside") and c["session"] not in {*led, "seen-garden"}}
+
+    def test_an_architect_is_signed_and_stays_when_its_work_is_closed(self):
+        session = self.led(1)
+        self.answered(1, "Полита.")
+        self.assertFalse(next(c for c in self.board.data["cards"] if c["session"] == CODEX.format(1))["architect"])
+        self.ask("accept", job="1", checked="мокро")
+        self.ask("finish", summary="Полито")
+        self.turn("Полито. Посеять ли укроп?")           # the person has read it and pressed "Done" all the same
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 5: at):
+            self.board.leads.press({"id": self.shown()["id"], "what": "close"})
+        for _ in range(2):
+            self.assertEqual(self.in_columns(), {session: ("ok", True)})
+            self.assertFalse([c for c in self.board.data["cards"] if c.get("lost")])
+            self.board.leads = leading.Leads(self.board, self.home)
+
+    def test_a_work_closed_days_later_leaves_the_chat_for_a_day(self):
+        session = self.lead()
+        self.ask("finish", summary="Полито")
+        self.turn("Полито.")
+        self.board.leads.all[0]["over"]["at"] = 0
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 2 * board.DAY: at):
+            self.board.refresh()
+            self.assertFalse([c for c in self.board.data["cards"] if c["session"] == session])
+            self.board.leads.press({"id": self.board.data["leads"][0]["id"], "what": "close"})
+            self.assertEqual(self.in_columns(), {session: ("ok", True)})
+
+    def test_an_architect_of_a_work_closed_in_an_earlier_version(self):
+        """1.26.0 and 1.26.1 forgot the chats of a closed work. An architect is known by the words its task began with, and they must stay the same."""
+        old = ("Ты архитектор: доведи дела ниже до конца, но сам их не делай. Дела делают другие чаты", "Разбери задачу ниже на дела, но ничего не делай и файлы не меняй. Инструменты даёт Очанка (eyebright).",
+               "You are the architect: bring the tasks below to the end, but do not do them yourself. Other chats do them", "Split the task below into smaller ones, but do none of them and change no files. Eyebright gives you the tools")
+        for n, rules in enumerate(old):
+            self.codex(n, (5, "user", rules + "\n1. Посмотри проект.\n\nПолей сад"), (4, "end", "Полито."), entry="codex_exec", source="exec")
+        self.codex(5, (5, "user", "Полей помидоры. Ты архитектор: доведи дела ниже до конца"), (4, "end", "Полил."), entry="codex_exec", source="exec")          # its helper
+        self.codex(6, (5, "user", old[0]), (4, "end", "Посмотрел."), source={"subagent": {"thread_spawn": {"parent_thread_id": self.codex_id(0)}}})        # it began with a copy of the talk
+        claude, person = "lead", "own"
+        self.chat(claude, (5, "user", old[0] + "\n\nПолей сад"), (4, "assistant", "Полито."))
+        self.chat(person, (5, "user", "Полей сад"), (4, "assistant", "Полито."))
+        self.assertEqual(self.in_columns(), {**{self.codex_id(n): ("ok", True) for n in range(4)}, claude: ("ok", True), person: ("ok", False)})
+
+    def test_the_page_signs_an_architect(self):
+        page = (test_board.ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        for name in ("card", "head"):
+            body = page[page.index(f"function {name}(c"):]
+            self.assertIn("if(c.architect)", body[:body.index("\nfunction ")])
 
     def ended(self):
         """Four jobs: one accepted, two wait for the person, one is not done."""
