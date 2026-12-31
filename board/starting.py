@@ -4,11 +4,11 @@ Codex and Antigravity begin in a terminal, inside the program or in a window of 
 The approach and the traps come from Mizar and CodeShellManager, see issue #25. Python 3.8+, no packages.
 """
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 
-import gate
 import mark
 import texts
 
@@ -96,7 +96,50 @@ def task_arguments(agent, text, pictures=()):
     return [] if not text else [*(f"--image={p}" for p in pictures), "--", text] if agent == "codex" else ["--prompt-interactive", text]
 
 
-CAREFUL = ["-c", 'sandbox_mode="workspace-write"', "-c", 'approval_policy="never"']      # of Codex without a terminal: nobody could answer it
+def chosen(home):
+    """What the person has set for Codex about its sandbox: (its mode, what is said about the network). A profile goes before the common settings."""
+    folder = os.environ.get("CODEX_HOME") if Path(home) == Path.home() else None        # of this computer, not of a Linux
+    try:
+        lines = Path(folder or Path(home) / ".codex", "config.toml").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None, None
+    section, found = "", {}
+    for line in lines:
+        head = re.match(r"\s*\[+\s*([^\]]+?)\s*\]", line)
+        known = re.match(r"\s*([\w.-]+)\s*=\s*(.*)", line)
+        if head:
+            section = head[1].replace('"', "").replace("'", "")
+        elif known:
+            found[f"{section}.{known[1]}".strip(".")] = re.sub(r"\s+#.*$", "", known[2]).strip().strip("\"'")
+    own = f"profiles.{found.get('profile')}."
+    of = lambda key: found.get(own + key) or found.get(key)
+    inline = str(of("sandbox_workspace_write"))         # { network_access = false }
+    net = of("sandbox_workspace_write.network_access") or next(iter(re.findall(r"network_access\s*=\s*(\w+)", inline)), None)
+    return of("sandbox_mode"), net
+
+
+def careful(home):
+    """Codex without a terminal: nobody could answer it. What the person has set about its sandbox stays. Where nothing is set it works as Claude in the mode auto: the sandbox with the network,
+    and what the sandbox refuses, a commit for one, Codex asks its own reviewer about, not the person. No other folders are opened for writing: Windows sets the rights on every file of them,
+    and with the folder of all projects not one command came to its end. docs/architect.md"""
+    mode, net = chosen(home)
+    if mode in ("danger-full-access", "read-only"):
+        return ["-c", 'approval_policy="never"']
+    return ["-c", 'sandbox_mode="workspace-write"', "-c", 'approval_policy="on-request"', "-c", 'approvals_reviewer="auto_review"', *([] if net else ["-c", "sandbox_workspace_write.network_access=true"])]
+
+
+def access(agent, home, language):
+    """In words, what a helper can reach: the architect chooses by it, and the helper knows it."""
+    if agent == "claude":
+        return texts.say("board.lead_access_claude", language)
+    if agent == "antigravity":
+        return texts.say("board.lead_access_antigravity", language)
+    mode, net = chosen(home)
+    if mode == "danger-full-access":
+        return texts.say("board.lead_access_codex_full", language)
+    if mode == "read-only":
+        return texts.say("board.lead_access_codex_reads", language)
+    return texts.say("board.lead_access_codex_alone", language) if net == "false" else texts.say("board.lead_access_codex", language)
 
 
 def model_arguments(model):
@@ -117,35 +160,18 @@ def linux_script(agent, model=None):
     return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 
-# Of Claude Code that an architect leads, or that is one: nobody would answer its question. In the mode dontAsk it is refused all that is not named here, and says so in words.
-# Nothing here publishes or deletes by itself. Tests are programs of the project though: what they do is not looked at. The way of a pull request goes through board/gate.py, it looks at the
-# branch, the address and the checks. docs/architect.md
-CHECKS = ("python -m unittest", "python -X utf8 -m unittest", "python -m pytest", "pytest", "npm test", "dotnet test", "cargo test", "go test")
-COMMANDS = ("git add", "git commit", *CHECKS)
-WHOLE = ("python check.py",)            # exactly so, without anything behind
-LOOKS = ("git status", "git diff", "git log")
-ALLOWED = ["Edit(./**)", *(f"Bash({c})" for c in WHOLE), *(f"Bash({c} *)" for c in (*LOOKS, *COMMANDS)),
-           *(f"PowerShell({c})" for c in WHOLE), *(f"PowerShell({c}{end})" for c in (*LOOKS, *COMMANDS) for end in ("", " *"))]           # there " *" does not mean the bare command
-UNASKED = ["--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"]
+# Of Claude Code that an architect leads, or that is one. It works as the chats of the person do, in the mode auto, by the same settings of the person. Nobody would answer its question,
+# so what auto would ask about is refused at once, and Claude looks for another way. There is no list of commands and no guard of ours: docs/architect.md
+UNASKED = ["--permission-mode=auto", "--disallowedTools=AskUserQuestion"]
 
 
-def may(language):
-    """The same in words: a helper that does not know it glues commands together, and Claude refuses the whole of them."""
-    return texts.say("board.lead_allowed", language, commands=", ".join((*LOOKS, *COMMANDS, *WHOLE)), way=gate.KNOWN)
-
-
-def by_itself(program):
-    """Settings of such a chat. program: how to start the gate, see lodging.gate."""
-    return {"permissions": {"allow": ALLOWED}, "hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", **program, "timeout": 170}]}]}}
-
-
-def arguments(copy, alone=None):
-    """alone: how to start the gate of a chat without the person. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
-    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **(by_itself(alone) if alone else {})}
+def arguments(copy, alone=False):
+    """alone: nobody answers this chat. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
+    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **({"permissions": {"denyInsteadOfPrompting": True}} if alone else {})}
     return ["--settings", json.dumps(settings), *(UNASKED if alone else [])]
 
 
-def launch(run, claude, text, copy, find=None, more=(), alone=None):
+def launch(run, claude, text, copy, find=None, more=(), alone=False):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):
