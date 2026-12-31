@@ -26,7 +26,7 @@ Busy Eyebright starts chats of AI agents and watches over them: which one waits 
 - **When a project, an agent or an account is chosen,** a column tells how much it does not show: "Hidden by the filter: 2. Show all". In "Planned" the tasks and the things to do are counted the same way. A chat that asked a question and works on stands in "Waiting for you" with the mark "Working".
 - When a chat asks about a mockup, a picture or a page and has given a link to it, the card has a "Look" button.
 - "Open the chat" opens its terminal right inside Eyebright, in the right folder, system and account. Chats of the Codex app open by a link in the app itself.
-- Reply [right from the board](#inside-a-chat) or in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand.
+- Reply [right from the board](#inside-a-chat) or in the chat: after that the question leaves the board. "Done" and "Later" move a card by hand. "Done" does not close the things of a chat: what is left to do and what waits for your check stays in ["Left to do"](#left-to-do) until you close each one itself.
 - **The buttons above a conversation keep their places** whatever the chat is doing. What is not possible now is dimmed, and its tip says why.
 - A chat that is open in another window is not opened twice: two windows spoil one log. Type `/bg` in it, and you can enter it from the board.
 

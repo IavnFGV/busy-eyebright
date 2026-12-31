@@ -2476,7 +2476,8 @@ class Board:
             journal.tell("marks", journal.kind(error))
 
     def move(self, key, column):
-        """Move one mark, or a chat with the marks that hold it in its column. What is postponed stays so until the person is done with it too."""
+        """Move one mark, or a chat with the marks that go with it. "Done" on a chat answers its questions only: what is left to do
+        and what the person has to check is closed one by one, by its own button or by the architect who accepts it."""
         with self.lock:
             cards = self.data.get("cards", [])
         card = next((c for c in cards if c["id"] == key), None)
@@ -2486,8 +2487,9 @@ class Board:
         if not card or not card.get("session"):
             events.append({"id": key, "col": column, "at": at})
         else:
-            held = {"ok": ("later",) if card["col"] == "later" else ("ask", "hand"), "later": ("ask", "hand")}.get(column, ())
-            events += [{"id": n["id"], "col": column, "at": at} for n in card["notes"] if n["col"] in held]
+            held = {"ok": ("ask",), "later": ("ask", "hand")}.get(column, ())
+            own = lambda n: column == "ok" and n["id"].startswith("s:")       # the chat's own mark, left of a chat that is not kept
+            events += [{"id": n["id"], "col": column, "at": at} for n in card["notes"] if n["col"] in held or own(n)]
             if card.get("lost"):        # there is no chat to ask, only its mark
                 events += [{"id": n["id"], "col": column, "at": at} for n in card["notes"][:1] if column == "ask"]
             elif not card["works"]:     # a working chat says itself how it goes
