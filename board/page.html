@@ -309,7 +309,7 @@ function card(c){const b=el('button','card'+(beside.cur&&same(c,beside.cur)||out
  else if(c.note||shut(c))b.append(el('span',c.col=='stuck'?'say bad':'note',shut(c)||bare(c.note)));if(c.trouble)b.append(el('span','say bad',c.trouble));
  for(const k of ['hand','later']){const N=notes(c,k);if(N.length&&!(c.lost&&N.length==1&&N[0].title==c.title)){const s=el('span','nt '+k);s.append(el('b','',NAMED[k]+': '),N[0].title+(N.length>1?' '+tr('and_more',{n:N.length-1}):''));b.append(s)}}
  if(c.tasks)b.append(el('span','nt',tr('left_done',{n:c.tasks[0],all:c.tasks[1]})));if(c.since)b.append(el('span','note',tr('another_chat')));aside(b,c);if(wrong(c))b.append(el('span',c.watch.level=='stuck'?'say bad':'nt bad',wrong(c)));
- if(TERM?.fell(key(c))!=null)b.append(el('span','bad',tr('term_ended',{code:TERM.fell(key(c))})));const f=el('span','foot');if(c.works&&c.col!='now')f.append(el('span','state now',tr('works_on')));if(c.fresh&&!(beside.cur&&same(c,beside.cur)&&!document.hidden))f.append(el('span','pill',tr('fresh')));if(c.watch?.why!='waits')f.append(el('span','',c.col=='ask'&&ago(c.at)!=tr('just_now')?tr('waits',{ago:ago(c.at)}):ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.lost)f.append(el('span','',tr('chat_lost')));else if(c.job)f.append(el('span','',tr('in_background')));else if(c.user!=null&&!c.live&&c.col!='ok'&&!c.unseen)f.append(el('span','',tr('chat_closed')));b.append(f);const l=c.link?c:(c.notes||[]).find(n=>n.link&&n.col==c.col&&undone(n));if(!l)return b;const w=el('div','seen');w.append(b,look(l));return w}
+ if(TERM?.fell(key(c))!=null)b.append(el('span','bad',tr('term_ended',{code:TERM.fell(key(c))})));const f=el('span','foot');if(c.works&&c.col!='now')f.append(el('span','state now',tr('works_on')));if(c.fresh&&!(beside.cur&&same(c,beside.cur)&&!document.hidden))f.append(el('span','pill',tr('fresh')));if(c.watch?.why!='waits')f.append(el('span','',c.col=='ask'&&ago(c.at)!=tr('just_now')?tr('waits',{ago:ago(c.at)}):ago(c.at)));if(c.place)f.append(el('span','',c.place));if(c.spent?.[0])f.append(el('span','',usd(c.spent[0])));if(c.lost)f.append(el('span','',tr('chat_lost')));else if(c.job||c.windowless)f.append(el('span','',tr('in_background')));else if(c.user!=null&&!c.live&&c.col!='ok'&&!c.unseen)f.append(el('span','',tr('chat_closed')));b.append(f);const l=c.link?c:(c.notes||[]).find(n=>n.link&&n.col==c.col&&undone(n));if(!l)return b;const w=el('div','seen');w.append(b,look(l));return w}
 // What a chat is for, what it does now and who helps it: only what the card has not said yet.
 function aside(b,c){const add=(k,t)=>{const s=el('span','nt later more');s.append(el('b','',k+': '),t);b.append(s)};if(c.goal)add(tr('goal'),c.goal);if(c.doing)add(tr('doing'),tr('now_'+c.doing[0],{what:c.doing[1]}));const n=(c.helpers||[]).filter(h=>h.state=='works').length;if(n)b.append(el('span','nt more',tr('helpers_now',{n})))}
 // What is wrong with a chat, by the rules of the service; why it has stopped is written on the card in other words.
@@ -570,7 +570,7 @@ function count(d){const n={};for(const l of d.querySelectorAll('li'))n[l.dataset
 function nodes(items,last,c){const out=[];let d=last;for(const {kind:k,what:x,at,cwd,files} of items){const of={id:c.session,cwd};if(k!='did'){d=null;const e=el('div',{say:'it',me:'me',ask:'askd',stop:'stop',cut:'note day'}[k]);if(k=='cut')e.textContent=tr('feed_cut');else(k=='say'||k=='ask'?words:linked)(e,x,of);if(files)e.append(...files.map(f=>el('span','sent',f)));e.title=clock(at,'today_at','day_at');if(k=='say'||k=='ask')e.at=at;out.push(e);continue}
   if(!d){d=el('details','did');d.open=every;d.append(el('summary'),el('ul'));out.push(d)}const l=el('li');l.dataset.k=x[0];l.title=clock(at,'today_at','day_at');const to=['read','edit','write','web'].includes(x[0])&&aim(x[1]),v=el('span');v.append(to&&(x[0]=='web'?to.web:to.file)?link(to,x[1],of):x[1]);l.append(el('span','',tr('do_'+x[0])),v);d.lastChild.append(l);count(d)}return out}
 // The buttons of a chat keep their order and places however it goes: they stand above all that changes, and what cannot be done now is dimmed and says why. It keeps the focus too, so it is not `disabled`.
-const taken=c=>c.bare?tr('why_no_log'):c.live&&!c.job?c.app=='codex-other'?tr('open_other'):tr('open_in',{where:app(c)}):'';
+const taken=c=>c.bare?tr('why_no_log'):c.windowless?tr('works_windowless'):c.live&&!c.job?c.app=='codex-other'?tr('open_other'):tr('open_in',{where:app(c)}):'';
 // Where an answer can be written, "Send" is the main button, and in a window of several chats none of these is.
 function actions(c,H,native){const main=ALONE||c.reply&&c.reply.how!='no'?'':'primary',m=el('div','acts does'),was=H.querySelector('.does'),chat=talks(c),other=c.agent=='codex'&&c.app;m.of=key(c);
  const add=(k,t,why,f,kind)=>{const o=el('button',kind||'');o.dataset.k=k;o.append(...[t].flat().map(t=>el('span','',t)));o.title=why||'';if(why)o.ariaDisabled='true';o.onclick=()=>o.ariaDisabled!='true'?f(o):o.title&&toast(o.title);m.append(o);return o};
@@ -583,13 +583,13 @@ function actions(c,H,native){const main=ALONE||c.reply&&c.reply.how!='no'?'':'pr
  add('ask',tr('back_to_ask'),runs||c.col!='later'&&c.col!='ok'&&tr('why_back'),o=>move(c,'ask',o),'quiet');return m}
 const off=(b,x)=>{if(b.closest('.does'))b.ariaDisabled=String(x);else b.disabled=x};
 // Two ways off a chat that is kept here: to the background, where it goes on, or to its end. Any other can only be put away.
-const hosted=c=>!!c.job||!!TERM?.works(key(c));
+const hosted=c=>!!c.job||!!c.windowless||!!TERM?.works(key(c));
 let breaking=null;         // the chat whose work is about to be broken off: the head is drawn anew meanwhile
 function ending(c,away){const k=key(c),b=el('button','quiet');b.title=tr('chat_end_note');
  // It is the last in its line, so with the longer words it still lies under the pointer.
  const sure=on=>{b.dataset.sure=on?1:'';b.textContent=on?tr('chat_end_sure'):tr('chat_end');b.className=on?'sure':'quiet';if(on)setTimeout(()=>{if(breaking?.k==k&&Date.now()>=breaking.till)breaking=null;if(breaking?.k!=k)sure(false)},Math.max(0,breaking.till-Date.now())+20)};sure(breaking?.k==k&&Date.now()<breaking.till);
  b.onclick=async()=>{if((c.works||c.col=='now')&&!b.dataset.sure){breaking={k,till:Date.now()+4000};return sure(true)}
-  breaking=null;b.disabled=true;if(c.job){if(!await ask('stop',c,b))return sure(false)}
+  breaking=null;b.disabled=true;if(c.job||c.windowless){if(!await ask('stop',c,b))return sure(false)}
   else{TERM.end(k);for(let i=0;i<80&&TERM.works(k);i++)await new Promise(r=>setTimeout(r,100));if(TERM.works(k)){b.disabled=false;sure(false);return say(b,tr('chat_not_ended'))}toast(tr('stopped'))}
   away()};return b}
 // What stands above the feed: whose chat it is, how it goes and what can be done with it.
@@ -598,7 +598,8 @@ function head(c,win,H,native){const chat=talks(c),b=el('div','in'),h=el('div','t
  const asks=notes(c,'ask');for(const n of asks){asked(n.q||[n.title],{id:n.id});reason(n,{id:n.id});if(n.link){const p=el('div','acts');p.append(look(n));b.append(p)}}
  if(!asks.length&&(!chat||!c.user||c.col=='stuck'))asked(c.q,from(c));reason(c,from(c));if(c.since)b.append(el('p','note',tr('maybe_solved',{title:c.since})));
  const other=c.agent=='codex'&&c.app;
- if(hosted(c))b.append(el('p','note',tr('background_note')));
+ if(c.windowless)b.append(el('p','note',tr('works_windowless')));
+ else if(hosted(c))b.append(el('p','note',tr('background_note')));
  else if(other&&!c.live)b.append(el('p','note',c.app=='codex-other'?tr('started_other'):tr('started_in',{where:app(c)})));
  else if(c.live&&(!c.reply||c.reply.how=='no'))b.append(el('p','note',(c.app=='codex-other'?tr('open_other'):tr('open_in',{where:app(c)}))+(c.agent=='claude'&&(c.app=='cli'||!c.app)?' '+tr('bg_hint'):'')));
  if(c.notes?.length){const N=el('div','notes'),past=notes(c,'ok'),all=el('details','past');N.append(el('span','note',tr('notes_head')));for(const k of ['ask','hand','later','ok'])for(const n of notes(c,k)){const r=el('div','nr '+k),w=el('span');w.append(el('b','',NAMED[k]+': '),n.title);if(n.note&&undone(n))w.append(linked(el('span','note'),n.note,{id:n.id}));else if(shut(n))w.append(el('span','note',shut(n)));r.append(w);const t=el('span','do');if(n.link&&k!='ask')t.append(look(n));if(undone(n)){const x=el('button','quiet',tr('done'));x.setAttribute('aria-label',tr('done')+': '+n.title);x.onclick=()=>move({id:n.id,session:c.session},'ok',x);t.append(x)}r.append(t);(k=='ok'&&past.length>3?all:N).append(r)}if(past.length>3){all.open=!!H.querySelector('.past')?.open;all.prepend(el('summary','',tr('notes_done',{n:past.length})));N.append(all)}b.append(N)}

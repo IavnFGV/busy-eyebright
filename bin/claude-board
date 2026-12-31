@@ -1380,6 +1380,7 @@ class Board:
                     "unseen": codex or not claude and held is None, "term": terms.get(key)}
             if place:
                 info["reply"] = self.sender.how(place, chat, live if claude else None, held)
+            info["windowless"] = self.sender.answers(key)       # it holds the chat open, but there is no window to look for
             info.update(self.busy(chat, live, helping.get(key, [])))
             status = claude and live and (place.status(live) if place else live["status"])
             info["watch"] = self.watch(chat, info, place, now) if codex and chat.turn and (held or place and place.proc) or status in ("busy", "shell") else False
@@ -1391,7 +1392,10 @@ class Board:
             if chat.last > now - DAY:
                 skills.append({"project": info["project"], "title": info["title"], "at": chat.last,
                                "called": sorted(k for k, v in chat.skills.items() if k and v == "called"), "read": sorted(k for k, v in chat.skills.items() if k and v == "read")})
-            found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, status, now, quiet)
+            if codex and chat.turn and not info["windowless"] and self.sender.ended.get(key, 0) >= chat.last:
+                found = "stuck", {"note": texts.say("board.cut"), "at": chat.last}         # its log does not say that it was stopped
+            else:
+                found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, status, now, quiet)
             if not found or found[0] not in ("now", "stuck") or chat.error:
                 info["watch"] = None
             # Its agent has not said a word yet. Codex names the model before that, but the tokens only after.

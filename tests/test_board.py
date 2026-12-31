@@ -3829,6 +3829,7 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
                                          f"--image={path}", key, "-"], f'-да\n"{path}"')])
             self.board.refresh()
             self.assertEqual(self.board.data["cards"][0]["reply"]["why"], texts.say("board.still_answers"))         # the program is still there
+            self.assertTrue(self.board.data["cards"][0]["windowless"])
             self.assertEqual(self.refused(key), "still_answers")
             self.board.sender.running.clear()
             # The program finds that somebody has the chat open: the message goes to the queue.
@@ -3868,6 +3869,12 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
             self.assertEqual(json.loads(given), {"event": "user", "message": {"role": "user", "content": "да\nи нет"}})
             with unittest.mock.patch.object(board.Place, "antigravity_open", lambda self, session: True):
                 self.assertEqual(self.refused(key), "already_open")
+                self.board.refresh()
+                self.assertFalse(self.board.data["cards"][0]["windowless"])         # in a terminal of somebody
+                self.board.sender.running[key] = types.SimpleNamespace(poll=lambda: None)
+                self.board.refresh()
+                self.assertTrue(self.board.data["cards"][0]["windowless"])
+                self.board.sender.running.clear()
             self.taken = lambda text: None
             self.assertEqual(self.reply(key), "unknown")
             self.board.popen = lambda args, stdin=None, stdout=None, **o: (stdout.write(b"\x1b[31mno model"), types.SimpleNamespace(poll=lambda: 1))[1]
