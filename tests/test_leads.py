@@ -380,8 +380,10 @@ class LeadCase(Helped):
         self.ask("tell_chat", job="1", text="Да, полей")
         self.assertEqual(job(), ["works", "", 0])                       # an answer
         for n, why in ((1, "перец сухой"), (2, "огурцы сухие")):
+            self.board.leads.all[0]["jobs"][0]["chat"]["asked"] -= 600
             self.answered(1, "Полил.")
             self.ask("tell_chat", job="1", text="Полей ещё", why=why)
+            self.assertLess(time.time() - self.shown()["jobs"][0]["at"], 60)          # how long it corrects, not how long it has worked
             self.assertEqual(job(), ["back", why, n])
         self.answered(1, "Шланга нет, есть лейка.")
         self.ask("tell_chat", job="1", text="Да")
