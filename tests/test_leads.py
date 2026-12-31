@@ -10,6 +10,7 @@ import time
 import types
 import unittest
 import unittest.mock
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -580,7 +581,7 @@ class LeadCase(Helped):
                 raise texts.Refusal("board.still_answers")
             return write(given)
         with unittest.mock.patch.object(self.board.sender, "write", real):
-            return self.board.leads.reply({"session": CODEX.format(n), "text": text, "key": key or f"press-{time.time_ns()}", **more})["state"]
+            return self.board.leads.reply({"session": CODEX.format(n), "text": text, "key": key or f"press-{uuid.uuid4().hex}", **more})["state"]
 
     def letters(self, n=0):
         self.board.show_leads()
