@@ -190,6 +190,7 @@ internal sealed class BoardDemo : IBoardRun
     {
         var (all, now, days) = (Read(), Now, new JsonObject());
         foreach (var chat in Born()) all["cards"]!.AsArray().Add(chat);
+        if (Led) Lead(all);
         var cards = new JsonArray();
         foreach (var made in all["cards"]!.AsArray())
         {
@@ -235,13 +236,28 @@ internal sealed class BoardDemo : IBoardRun
         return (JsonNode)task;
     }).Where(task => born.All(chat => chat.Plan != (string)task["id"]!))]);
 
+    /// <summary>The cards of the architect and of its chats, as the service names them.</summary>
+    private void Lead(JsonObject all)
+    {
+        var lead = all["lead"]!;
+        foreach (var (session, title, note) in lead["jobs"]!.AsArray().Where(job => job!["session"] != null).Select(job => ((string)job!["session"]!, (string)job["title"]!, russian() ? "Работает" : "Working"))
+                     .Append((Architect, (string)lead["title"]!, russian() ? "Раздал дела и ждёт помощников" : "Has handed out the tasks")))
+        {
+            var card = all["cards"]!.AsArray().First(made => (string)made!["id"]! == session)!.AsObject();
+            foreach (var old in new[] { "notes", "watch", "helpers", "fresh" }) card.Remove(old);
+            (card["project"], card["title"], card["note"], card["col"], card["ago"]) = ((string)lead["project"]!, title, note, "now", 15.0);
+        }
+    }
+
+    private const string Architect = "demo-5";
+
     /// <summary>An architect of Codex with the chats it has begun.</summary>
     private JsonArray Leads(double now)
     {
         var lead = Read()["lead"]!.DeepClone().AsObject();
         foreach (var (key, value) in new (string, JsonNode?)[]
         {
-            ("id", "demo-lead"), ("at", now - 2400), ("place", "Windows"), ("folder", @"C:\demo\" + (string)lead["project"]!), ("agent", "codex"), ("account", null), ("model", "gpt-6.3-astra"), ("session", "demo-5"), ("may", new JsonArray()), ("split", false), ("put", 0),
+            ("id", "demo-lead"), ("at", now - 2400), ("place", "Windows"), ("folder", @"C:\demo\" + (string)lead["project"]!), ("agent", "codex"), ("account", null), ("model", "gpt-6.3-astra"), ("session", Architect), ("may", new JsonArray()), ("split", false), ("put", 0),
         }) lead[key] = value;
         foreach (var (job, i) in lead["jobs"]!.AsArray().Select((job, i) => (job!.AsObject(), i)))
             (job["id"], job["at"]) = ($"{i + 1}", now - 420 * (i + 1));

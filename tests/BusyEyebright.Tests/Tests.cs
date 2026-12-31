@@ -276,7 +276,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 2 + 4 * (17 + 4 + 6 + 5 + 1 + 2 + 5 + 1), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (18 + 4 + 6 + 5 + 1 + 2 + 5 + 1), Directory.GetFiles(folder, "*.png").Length);
     }
 
     [Theory]

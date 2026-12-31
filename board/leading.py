@@ -61,10 +61,10 @@ class Leads:
         self.starting = {}      # jobs whose chats begin at this moment
         self.writing, self.later, self.stops = set(), {}, {}        # leads that are being written to; {lead: (when to try again, how often it was tried, why it is not woken)}; when a chat was stopped
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
-        self.shut = folder / "board-led.json"       # {chat: [when its work was put away, its name]}: they must not come out into the columns. The architect itself stays there, it has 0 for the time
+        self.shut = folder / "board-led.json"       # {chat: [when its work was put away, its name]}: they must not come out into the columns. The architect itself stays there, it has 0 for the time and then its jobs
         try:
             self.all = [x for x in keeping.read(self.file, list) if isinstance(x, dict) and x.get("id") and isinstance(x.get("jobs"), list)]
-            self.away = {k: x for k, x in keeping.read(self.shut, dict).items() if isinstance(x, list) and len(x) == 2}
+            self.away = {k: x for k, x in keeping.read(self.shut, dict).items() if isinstance(x, list) and len(x) in (2, 3)}
         except OSError as error:
             self.all, self.away, self.lost = [], {}, error
         self.known()
@@ -72,7 +72,7 @@ class Leads:
     def known(self):
         """The chats of the leads, for those who read logs: programs start them, but they are shown as chats of the person."""
         self.hired = {c["session"] for x in self.all for c in self.chats(x) if c.get("session")} | set(self.away)
-        self.architects = {c["session"] for x in self.all for c in [x["chat"], *x.get("past", [])] if c.get("session")} | {k for k, (at, _) in self.away.items() if not at}
+        self.architects = {c["session"] for x in self.all for c in [x["chat"], *x.get("past", [])] if c.get("session")} | {k for k, x in self.away.items() if not x[0]}
 
     @staticmethod
     def past(lead):
@@ -590,13 +590,15 @@ class Leads:
 
     def names(self):
         """A chat of an architect or of a helper begins with our rules, they are no name for it."""
-        return {**{k: title for k, (_, title) in self.away.items() if title}, **{c.get("session"): j["title"] for x in self.all for j in x["jobs"] if j.get("chat") for c in [*j.get("past", []), j["chat"]]},
+        return {**{k: x[1] for k, x in self.away.items() if x[1]}, **{c.get("session"): j["title"] for x in self.all for j in x["jobs"] if j.get("chat") for c in [*j.get("past", []), j["chat"]]},
                 **{c.get("session"): x["title"] for x in self.all for c in [*x.get("past", []), x["chat"]]}}
 
     def mark(self, cards):
         """What the board must know about these chats. aside: it is not in the columns; kept: an architect decides about it, or it was stopped on purpose, so nobody else goes on with it;
         waits: an architect that will be woken."""
         aside, kept, waits = set(), set(), set()
+        closed = {k: x[2] for k, x in self.away.items() if len(x) == 3}
+        led = {j["session"]: {"session": k, "title": self.away[k][1]} for k, work in closed.items() for j in work["jobs"] if j.get("session")}
         for lead in self.all:
             stage = self.stage(lead, cards)[0]
             aside |= {c.get("session") for c in self.past(lead)}
@@ -614,6 +616,10 @@ class Leads:
         for card in cards:
             session = card.get("session")
             shut = self.away.get(session)
+            if session in closed:
+                card["kids"] = closed[session]
+            if session in led:
+                card["lead"] = led[session]
             if session and (session in aside or shut and not card.get("works") and (card.get("user") or 0) <= shut[0]):         # the person may go on with a chat of a work put away
                 card["aside"] = card["kept"] = True
             if session in kept:
@@ -663,8 +669,10 @@ class Leads:
                 hand = self.waiting(lead, cards)
                 if hand and given.get("sure") is not True:
                     raise texts.Refusal("board.lead_unchecked", n=len(hand))
-                names = self.names()
-                away = {**self.away, **{c["session"]: [0 if c is lead["chat"] else time.time(), names.get(c["session"])] for c in self.chats(lead) if c.get("session")}}
+                names, told = self.names(), next(x for x in self.shown(cards) if x["id"] == lead["id"])
+                away = {**self.away, **{c["session"]: [time.time(), names.get(c["session"])] for c in self.chats(lead) if c.get("session")}}
+                if lead["chat"].get("session"):
+                    away[lead["chat"]["session"]] = [0, lead["title"], {k: told[k] for k in ("id", "jobs", "marks")}]
                 keeping.write(self.shut, away)
                 self.away = away
                 self.all = [x for x in self.all if x is not lead]

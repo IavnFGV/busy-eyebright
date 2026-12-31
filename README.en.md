@@ -135,7 +135,14 @@ Many things or one big task: give them to an architect. It starts chats of other
 - **Helpers do not wait for your permission:** Claude may edit the files of the project, run the usual tests and commit, and when you have allowed it, open an issue and a pull request and merge it once all checks are green. Everything else it leaves and tells the architect. Their rules forbid releasing versions, spending money, deleting what belongs to others and sending private things out without your plain words.
 - **When it is done, you see what waits for you:** "4 ready, 2 wait for you" at the top, and for every job what to check or why it is not done. "It works" accepts the job, "It does not work" returns only that one to the architect. Eyebright does not let you close it all unchecked without a warning.
 - **It has stopped or run out of its limit:** "Go on…" gives it to another model, nothing done is lost.
-- **The chat of an architect is signed:** "Architect" stands on its card and over the talk. Press "It is done" or "Put away" and the block goes, while the chat stays in sight in "Done" for another day, even when read, and you can go on in it. The chats of its helpers do not come back to the columns.
+- **An architect and its chats stand on the board like all others.** The card of an architect has a touch of the theme colour: "Architect · 4 chats". Click it, and over the talk you see its chats: who works, who got the work back, what is ready. Click a chat in the list and the board shows its card. The line "Helps:" on a helper leads back to the architect.
+- **Press "It is done" or "Put away"** and the block and the helpers go, while the chat of the architect stays in sight in "Done" for another day, even when read. You can go on in it and open any helper from its list.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/kids-dark-en.png">
+  <img src="docs/images/kids-light-en.png" alt="The chat of an architect beside the board: its chats are listed over the talk, its helpers stand on the board" width="792">
+</picture>
+
 - **You can update Eyebright while an architect works:** it and its helpers go on, and their tools wait for the new version. Architects begun in 1.26.1 or earlier are named by the update, which offers to wait for them.
 - Claude and Codex can lead, Antigravity can help too. There is no architect for projects in WSL yet. [How it works](docs/architect.md) (in Russian).
 
