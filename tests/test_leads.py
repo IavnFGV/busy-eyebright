@@ -2,6 +2,7 @@
 import http.server
 import io
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -116,9 +117,10 @@ class LeadCase(Helped):
         self.assertEqual(self.ask("read_chat", job="1")["state"], "done")
         self.ask("accept", job="1", checked="земля мокрая")
         self.refused("board.lead_left", self.ask, "finish", summary="всё")
-        self.ask("finish", summary="Полито", not_done="Проверка не нужна", by_hand="Посмотреть на перец")
+        self.ask("finish", summary="Полито", outcomes=[{"job": "2", "outcome": "not_done", "text": "Проверка не нужна"}], by_hand="Посмотреть на перец")
         told = self.shown()
-        self.assertEqual((told["stage"], told["text"], told["hand"], told["title"], told["session"]), ("done", "Полито\nПроверка не нужна", "Посмотреть на перец", "Сад полит", session))
+        self.assertEqual((told["stage"], told["text"], told["hand"], told["title"], told["session"]), ("done", "Полито", "Посмотреть на перец", "Сад полит", session))
+        self.assertEqual([(j["state"], j["said"]) for j in told["jobs"]], [("ok", "земля мокрая"), ("undone", "Проверка не нужна")])
         # The person has found something wrong: the same architect goes on.
         self.board.leads.press({"id": told["id"], "what": "bug", "text": "Перец завял", "key": "press-bug-1"})
         self.assertIn("Перец завял", self.replies[-1]["text"])
@@ -503,6 +505,109 @@ class LeadCase(Helped):
         self.board.leads.away[CODEX.format(1)][0] -= 100
         self.board.refresh()
         self.assertEqual([c["session"] for c in self.board.data["cards"] if not c.get("aside") and c["session"] in self.board.leads.away], [CODEX.format(1)])
+
+    def ended(self):
+        """Four jobs: one accepted, two wait for the person, one is not done."""
+        board.mark.write(self.board.marks, {"id": "k7m2p", "col": "later", "at": self.now, "title": "Стерео по проводу", "cwd": self.given["folder"], "project": "garden"})
+        self.board.refresh()
+        self.led(4)
+        for n in range(1, 5):
+            self.answered(n, f"Полита {n}.")
+        self.board.leads.all[0]["marks"] = ["k7m2p"]
+        self.ask("accept", job="1", checked="мокро")
+        self.ask("finish", summary="Остался k7m2p и слово where1", outcomes=[
+            {"job": "2", "outcome": "by_hand", "text": "30 минут стерео", "marks": ["k7m2p"]}, {"job": "3", "outcome": "by_hand", "text": "Понюхать"}, {"job": "4", "outcome": "not_done", "text": "Нет воды"}])
+        return self.board.leads.all[0]
+
+    def states(self):
+        return [(j["state"], j["said"]) for j in self.shown()["jobs"]]
+
+    def test_every_job_needs_an_outcome(self):
+        self.led(3)
+        for n in (1, 2, 3):
+            self.answered(n, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        hand = {"job": "2", "outcome": "by_hand", "text": "Понюхать"}
+        for wrong in ([], [hand], [hand, {"job": "3", "outcome": "by_hand", "text": " "}], [hand, {"job": "3", "outcome": "ok", "text": "x"}]):
+            with self.assertRaises(texts.Refusal) as said:
+                self.ask("finish", summary="Всё", not_done="Прочее потом", outcomes=wrong)
+            self.assertEqual((said.exception.key, "3 «Грядка 3»" in str(said.exception), "2 «Грядка 2»" in str(said.exception), "Грядка 1" in str(said.exception)), ("board.lead_left", True, not wrong, False))
+        self.refused("board.lead_taken", self.ask, "finish", summary="Всё", outcomes=[{"job": "1", "outcome": "by_hand", "text": "x"}])
+        self.refused("board.lead_job", self.ask, "finish", summary="Всё", outcomes=[{"job": "9", "outcome": "by_hand", "text": "x"}])
+        self.assertRaises(ValueError, self.ask, "finish", summary="Всё", outcomes="{}")
+        self.assertIsNone(self.board.leads.all[0]["over"])
+        self.assertEqual(self.states()[1], ("done", ""))
+        self.ask("finish", summary="Всё", outcomes=json.dumps([hand, {"job": "3", "outcome": "not_done", "text": "Нет воды"}]))      # as a program begun before an update may send it
+        self.assertEqual(self.states(), [("ok", "мокро"), ("hand", "Понюхать"), ("undone", "Нет воды")])
+
+    def test_outcomes_outlive_a_new_start(self):
+        self.ended()
+        states = [("ok", "мокро"), ("hand", "30 минут стерео"), ("hand", "Понюхать"), ("undone", "Нет воды")]
+        self.assertEqual(self.states(), states)
+        self.board.leads = leading.Leads(self.board, self.home)
+        told = self.shown()
+        self.assertEqual((self.states(), told["stage"], told["marks"]), (states, "done", {"k7m2p": {"title": "Стерео по проводу", "job": "2", "link": None}}))
+        self.assertEqual([(j["state"], j["about"]) for j in self.ask("state")["jobs"]][1:], [("waits for the person to check", "30 минут стерео"), ("waits for the person to check", "Понюхать"), ("not done", "Нет воды")])
+
+    def test_the_person_says_that_a_job_works(self):
+        lead = self.ended()
+        press = lambda **given: self.board.leads.press({"id": lead["id"], **given})
+        press(what="works", job="2")
+        job = self.shown()["jobs"][1]
+        self.assertEqual((job["state"], job["yours"], job["said"], self.board.items["k7m2p"]["col"]), ("ok", True, "30 минут стерео", "ok"))
+        self.assertEqual(self.shown()["stage"], "done")
+        for wrong in ("1", "2", "4"):
+            self.refused("board.lead_not_asked", press, what="works", job=wrong)
+        # The rest is not closed in silence.
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 5: at):
+            self.refused("board.lead_unchecked", press, what="close")
+            press(what="close", sure=True)
+        self.assertEqual(self.board.leads.all, [])
+
+    def test_one_job_goes_back(self):
+        lead = self.ended()
+        press = lambda **given: self.board.leads.press({"id": lead["id"], "what": "bug", "key": "press-bug-2", **given})
+        self.refused("board.no_bug", press, job="2", text=" ")
+        self.refused("board.lead_not_asked", press, job="4", text="Сухо")
+        with unittest.mock.patch.object(self.board.sender, "write", side_effect=texts.Refusal("board.is_sending")):
+            self.refused("board.is_sending", press, job="2", text="Трещит")
+        self.assertEqual((self.states()[1][0], bool(lead["over"])), ("hand", True))         # nothing was sent, nothing has changed
+        press(job="2", text="Трещит")
+        self.assertEqual((self.replies[-1]["session"], self.replies[-1]["text"]), (CODEX.format(0), texts.say("board.lead_job_bug", job="2", title="Грядка 2", text="Трещит")))
+        self.assertEqual((self.shown()["stage"], self.states()), ("works", [("ok", "мокро"), ("bug", "Трещит"), ("hand", "Понюхать"), ("undone", "Нет воды")]))
+        self.assertEqual(self.board.leads.news(lead, self.board.data["cards"]), [])
+        self.ask("tell_chat", job="2", text="Убери треск", why="трещит")
+        self.assertEqual(self.states()[1:3], [("back", "трещит"), ("hand", "Понюхать")])
+        self.answered(2, "Тихо.")
+        self.ask("accept", job="2", checked="тихо")
+        self.refused("board.lead_left", self.ask, "finish", summary="Всё")
+        self.ask("finish", summary="Всё", outcomes=[{"job": "3", "outcome": "by_hand", "text": "Понюхать"}, {"job": "4", "outcome": "not_done", "text": "Нет воды"}])
+        self.assertEqual([s for s, _ in self.states()], ["ok", "ok", "hand", "undone"])
+
+    def test_a_work_finished_before_outcomes(self):
+        lead = self.ended()
+        for job in lead["jobs"]:
+            for key in ("end", "bug", "yours", "marks"):
+                job.pop(key, None)
+        lead["over"]["text"] = "Готово.\nОстальное ждёт телефона"
+        self.board.leads.keep()
+        self.board.leads = leading.Leads(self.board, self.home)
+        self.assertEqual((self.states(), self.shown()["text"]), ([("ok", "мокро"), *[("left", "")] * 3], "Готово.\nОстальное ждёт телефона"))
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 5: at):
+            self.board.leads.press({"id": lead["id"], "what": "close"})
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
+    def test_the_page_names_outcomes(self):
+        source = (test_board.ROOT / "board" / "page.html").read_text(encoding="utf-8")
+        script = f"const LANG='ru',LOC='ru',TEXTS={json.dumps(texts.WORDS)},D={{now:0}},long=()=>'',LEFT=()=>[{{id:'rnp4g'}}],el=(t,c,x)=>({{x,setAttribute(){{}}}});" + "\n".join(
+            next(x for x in source.splitlines() if x.startswith(part)) for part in ("const tr=", "const JOB=")) + "\n" + source[source.index("function lead_sum("):source.index("const goto=")] + """
+const J=(...s)=>s.map(state=>({state,said:'x'})),said=(t,own)=>{const out=[];named({append:(...a)=>out.push(...a.map(x=>x.x?'<'+x.x+'>':x))},t,{id:'l',jobs:[{id:'2'}],marks:{k7m2p:{title:'Стерео',job:'2'},rnp4g:{title:'Провод',job:null},z5fhx:{title:'Закрыто',job:null}}},own);return out.join('')};
+console.log(JSON.stringify([lead_sum(J('ok','works','wait')),lead_sum(J('ok','ok','ok','ok','hand','hand')),lead_sum(J('ok','hand','undone','left','works')),said('Дело [k7m2p], (k7m2p) и where, a/k7m2p.'),said('k7m2p','2'),said('rnp4g z5fhx'),said('rnp4g','2'),
+J('wait','works','back','done','asks','stuck','stopped','ok','hand','undone','left','bug').every(j=>JOB[j.state]&&job_says(j))]))"""
+        done = subprocess.run([shutil.which("node"), "-"], input=script.encode(), capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertEqual(json.loads(done.stdout.decode()), ["сделано 1 из 3", "готово 4, ждут вас 2", "готово 1, ждёт вас 1, не сделано 1, не принято 1, ещё в работе 1",
+                                                            "Дело <«Стерео»>, (<«Стерео»>) и where, a/k7m2p.", "«Стерео»", "<«Провод»> «Закрыто»", "<«Провод»>", True])
 
     def test_marks_are_closed_by_accept(self):
         board.mark.write(self.board.marks, {"id": "k7m2p", "col": "later", "at": self.now, "title": "Полить", "cwd": self.given["folder"], "project": "garden"})

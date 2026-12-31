@@ -33,6 +33,8 @@ PAUSES = (15, 30, 60, 120)      # seconds until a letter that was not taken is t
 LETTER, WORDS = 10, 2000        # helpers in one letter and letters of all their words: read_chat gives the rest
 PLAIN = re.compile(r"[\w.:-]{1,80}")
 WORKS = ("works", "back")
+ENDS = {"by_hand": "hand", "not_done": "undone"}        # how an architect calls the outcome of a job it has not accepted, and the state it gives
+MARK = re.compile(r"(?<![\w./-])[a-z2-9]{5}(?![\w/-])")       # a number of a mark in the words of an architect: only those the board knows count
 TOLD = {"done": lambda *a, **k: texts.say("board.lead_done", *a, **k), "asks": lambda *a, **k: texts.say("board.lead_asks", *a, **k),
         "stuck": lambda *a, **k: texts.say("board.lead_stuck", *a, **k), "stopped": lambda *a, **k: texts.say("board.lead_stopped", *a, **k)}
 
@@ -367,6 +369,28 @@ class Leads:
                 how = "back"
         return how, words
 
+    def outcome(self, lead, job, cards):
+        """The same for the person and for the architect's list: when the architect is done, nobody checks the job any more. hand: it waits for the person; undone; left: a work finished before
+        outcomes were asked for; bug: the person has returned it."""
+        how, words = self.job(job, cards)
+        if how == "ok" or how in WORKS:
+            return how, words
+        if job.get("end"):
+            return job["end"]["how"], job["end"]["text"]
+        if lead.get("over"):
+            return "left", ""
+        return ("bug", job["bug"]) if job.get("bug") else (how, words)
+
+    def waiting(self, lead, cards):
+        """Jobs the person has not checked yet."""
+        return [j for j in lead["jobs"] if self.outcome(lead, j, cards)[0] == "hand"]
+
+    def called(self, lead, words):
+        """The marks that are named in these words by their numbers: {number: title, and where it leads}."""
+        jobs = {m: j["id"] for j in lead["jobs"] for m in j.get("marks") or []}
+        found = {m: self.board.items[m] for text in words for m in MARK.findall(text or "") if m in self.board.items}
+        return {m: {"title": short(x["title"], 100), "job": jobs.get(m), "link": x["link"] if re.match("https?://", str(x.get("link") or "")) else None} for m, x in found.items() if x.get("title")}
+
     def names(self):
         """A chat of an architect or of a helper begins with our rules, they are no name for it."""
         return {**{k: title for k, (_, title) in self.away.items() if title}, **{c.get("session"): j["title"] for x in self.all for j in x["jobs"] if j.get("chat") for c in [*j.get("past", []), j["chat"]]},
@@ -400,11 +424,13 @@ class Leads:
             how, words = self.stage(lead, cards)
             jobs = []
             for j in lead["jobs"]:
-                state, said = self.job(j, cards)
-                jobs.append({"id": j["id"], "title": j["title"], "state": state, "said": short(j.get("said") if state in ("ok", "back") else said if state in ("stuck", "asks") else "", 300), "at": (j.get("chat") or {}).get("asked"),
+                state, said = self.outcome(lead, j, cards)
+                jobs.append({"id": j["id"], "title": j["title"], "state": state, "yours": bool(j.get("yours")),
+                             "said": short(j.get("said") if state in ("ok", "back") else said if state in ("stuck", "asks", "hand", "undone", "bug") else "", 300), "at": (j.get("chat") or {}).get("asked"),
                              **{k: (j.get("chat") or {}).get(k) for k in ("agent", "account", "model", "session")}})
             found.append({"id": lead["id"], "at": lead["at"], "project": lead["project"], "place": lead["place"], "folder": lead["folder"], "title": lead["title"], "stage": how, "text": short(words), "hand": (lead.get("over") or {}).get("hand") or "",
                           **{k: lead["chat"].get(k) for k in ("agent", "account", "model", "session")}, "may": lead["may"], "split": bool(lead.get("split")), "put": len(lead.get("put") or []), "jobs": jobs,
+                          "marks": self.called(lead, [words, (lead.get("over") or {}).get("hand"), *(j["said"] for j in jobs)]),
                           "asleep": how in ("waits", "asks") and self.later.get(lead["id"], (0, 0, None))[2] or None, "busy": how in ("works", "waits") or any(self.look(c, cards)[0] == "works" for c in self.chats(lead)[1:])})
         return sorted(found, key=lambda x: -x["at"])
 
@@ -431,6 +457,9 @@ class Leads:
             with self.lock:
                 if self.stage(lead, cards)[0] in ("works", "waits") or any(self.look(c, cards)[0] == "works" for c in self.chats(lead)[1:]):
                     raise texts.Refusal("board.lead_works")
+                hand = self.waiting(lead, cards)
+                if hand and given.get("sure") is not True:
+                    raise texts.Refusal("board.lead_unchecked", n=len(hand))
                 names = self.names()
                 away = {**self.away, **{c["session"]: [time.time(), names.get(c["session"])] for c in self.chats(lead) if c.get("session")}}
                 keeping.write(self.shut, away)
@@ -438,18 +467,42 @@ class Leads:
                 self.all = [x for x in self.all if x is not lead]
                 self.keep()
                 self.paper(lead).unlink(missing_ok=True)
+        elif what == "works":
+            with self.lock:
+                job = self.asked(lead, given)
+                marks, checked = job.get("marks"), job["end"]["text"]
+                job.update(state="ok", said=checked, yours=True, end=None, bug=None)
+                self.keep()
+            self.close_marks(lead, marks, checked)
         elif what == "bug":
             text = str(given.get("text") or "").strip()
             if not text:
                 raise texts.Refusal("board.no_bug")
-            told = self.board.sender.reply({"session": lead["chat"]["session"], "text": texts.say("board.lead_bug", lead.get("lang") or "ru", text=text), "files": [], "key": given["key"]})
+            job, lang = self.asked(lead, given) if given.get("job") else None, lead.get("lang") or "ru"
+            end = job and job["end"]
+            words = texts.say("board.lead_job_bug", lang, job=job["id"], title=job["title"], text=text) if job else texts.say("board.lead_bug", lang, text=text)
+            told = self.board.sender.reply({"session": lead["chat"]["session"], "text": words, "files": [], "key": given["key"]})
             with self.lock:
                 lead.update(over=None, reminded=False)
+                if job and job.get("end") is end:           # the architect may have been faster and handed it out already
+                    job.update(end=None, bug=short(text, 300))
                 self.keep()
             return told
         else:
             raise ValueError("wrong request")
         return {}
+
+    def asked(self, lead, given):
+        """The job the person answers about: only one that waits for them."""
+        job = self.one(lead, given)
+        if job["state"] == "ok" or (job.get("end") or {}).get("how") != "hand":
+            raise texts.Refusal("board.lead_not_asked")
+        return job
+
+    def close_marks(self, lead, marks, checked):
+        marks = [m for m in marks or [] if m in lead.get("marks", []) and m in self.board.items and leaving.open_(self.board.items[m])]
+        if marks:
+            self.board.record([{"id": m, "col": "ok", "at": time.time(), "note": checked} for m in marks])
 
     def halted(self, session):
         """The person or the architect has stopped a chat."""
@@ -469,8 +522,10 @@ class Leads:
     def told(self, lead):
         cards, rows = self.board.data.get("cards") or [], []
         for j in lead["jobs"]:
-            state, words = self.job(j, cards)
-            rows.append({"job": j["id"], "title": j["title"], "state": {"ok": "accepted", "wait": "not started"}.get(state, state), "about": j.get("said") or "", **({"last_words": short(words, 600)} if words and state != "ok" else {}),
+            state, words = self.outcome(lead, j, cards)
+            ended = state in ("hand", "undone", "bug")
+            name = {"ok": "accepted by the person" if j.get("yours") else "accepted", "wait": "not started", "hand": "waits for the person to check", "undone": "not done", "left": "not accepted", "bug": "returned by the person"}
+            rows.append({"job": j["id"], "title": j["title"], "state": name.get(state, state), "about": (words if ended else j.get("said")) or "", **({"last_words": short(words, 600)} if words and state != "ok" and not ended else {}),
                          **({"helper": self.name(j["chat"])} if j.get("chat") else {})})
         put = [self.board.items[m]["title"] for m in lead.get("put") or [] if m in self.board.items]
         return {"goal": lead["title"], "jobs": rows, **({"left_for_later": put} if put else {})}
@@ -510,7 +565,7 @@ class Leads:
         with self.lock:
             old = {j["title"]: j for j in lead["jobs"]}
             jobs = [old.pop(t, None) or {"title": t, "state": "wait"} for t in dict.fromkeys(titles)]
-            jobs = [*(j for j in old.values() if j["state"] != "wait"), *jobs]
+            jobs = [*(j for j in old.values() if j["state"] != "wait" or (j.get("end") or {}).get("how") == "hand"), *jobs]
             top = max([int(j["id"]) for j in jobs if j.get("id")] + [int(j["id"]) for j in lead["jobs"]] + [0])
             for j in jobs:
                 if not j.get("id"):
@@ -559,7 +614,7 @@ class Leads:
             if told.get("waits") or not told.get("session"):
                 raise texts.Refusal("board.lead_unknown")
             with self.lock:
-                job.update(state="given", back=0, said="", chat={**h, "session": told["session"], "asked": at}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
+                job.update(state="given", back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
                 lead.update(used=lead.get("used", 0) + 1, reminded=False)
                 self.keep()
         finally:
@@ -598,7 +653,7 @@ class Leads:
         job, text = self.begun(lead, a), str(a["text"]).strip()
         told = self.board.sender.reply({"session": job["chat"]["session"], "text": text, "files": [], "key": a["key"]})
         with self.lock:
-            job.update(state="given", back=job.get("back", 0) + 1, said=short(a.get("why") or text, 300))
+            job.update(state="given", back=job.get("back", 0) + 1, said=short(a.get("why") or text, 300), end=None, bug=None, yours=False)
             lead["reminded"] = False
             self.keep()
         self.board.show_leads()
@@ -617,13 +672,15 @@ class Leads:
         if self.job(job, self.board.data.get("cards") or [])[0] in WORKS:
             raise texts.Refusal("board.lead_busy")
         with self.lock:
-            job.update(state="ok", said=checked)
+            job.update(state="ok", said=checked, end=None, bug=None, yours=False, marks=self.marks(a))
             self.keep()
-        marks = [m for m in a.get("marks") or [] if m in lead.get("marks", []) and m in self.board.items and leaving.open_(self.board.items[m])]
-        if marks:
-            self.board.record([{"id": m, "col": "ok", "at": time.time(), "note": checked} for m in marks])
+        self.close_marks(lead, job["marks"], checked)
         self.board.show_leads()
         return self.told(lead)
+
+    @staticmethod
+    def marks(a):
+        return [m for m in a.get("marks") or [] if isinstance(m, str)][:JOBS]
 
     def leave(self, lead, a):
         """A task for later, in the list of what is left. The same one said twice is one."""
@@ -644,15 +701,30 @@ class Leads:
 
     def finish(self, lead, a):
         cards = self.board.data.get("cards") or []
-        left = [j["title"] for j in lead["jobs"] if j["state"] != "ok"]
         if self.works(lead, cards):
             raise texts.Refusal("board.lead_busy")
-        if left and not a.get("not_done"):
-            raise texts.Refusal("board.lead_left", jobs="; ".join(left)[:500])
+        rows, ends = a.get("outcomes") or [], {}
+        rows = json.loads(rows) if isinstance(rows, str) else rows          # a program begun before an update does not know this field and may send it as text
+        if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+            raise ValueError("outcomes: a list of {job, outcome, text}")
+        for x in rows:
+            job, text = self.one(lead, x), short(x.get("text"), 300)
+            if job["state"] == "ok":
+                raise texts.Refusal("board.lead_taken", job=job["id"], title=short(job["title"], 100))
+            if x.get("outcome") in ENDS and text:
+                ends[job["id"]] = {"end": {"how": ENDS[x["outcome"]], "text": text}, "marks": self.marks(x)}
+        left = [f"{j['id']} «{short(j['title'], 100)}»" for j in lead["jobs"] if j["state"] != "ok" and j["id"] not in ends]
+        if left:
+            raise texts.Refusal("board.lead_left", jobs="; ".join(left))
         words = "\n".join(filter(None, (short(a["summary"]), short(a.get("not_done")))))
         if not words:
             raise ValueError("summary is empty")
+        heard = {j["id"]: key for j, key, _, _ in self.news(lead, cards)}        # all is settled: if the person returns one job, the others are no news
         with self.lock:
+            for job in lead["jobs"]:
+                if job["id"] in ends:
+                    job.update(ends[job["id"]], bug=None)
+            lead["heard"] = {**lead.get("heard", {}), **heard}
             lead["letter"], lead["over"] = None, {"at": time.time(), "text": words, "hand": short(a.get("by_hand"))}
             self.keep()
         self.board.show_leads()
