@@ -29,7 +29,7 @@ TOOLS = [
          job=JOB, helper={**TEXT, "description": "number of the helper, from helpers"}, task=TEXT, copy={"type": "boolean", "description": "work in a git worktree of its own; true unless you say false, only for Claude"}),
     tool("read_chat", "State and last words of the chat of a job: works, back (works on your correction), done, asks (it needs an answer), stuck, stopped. "
          "Returns at once. Do not call it again and again: when all jobs are handed out, end your turn, and you will be called when a helper is done, asks or is stuck.", ["job"], job=JOB),
-    tool("tell_chat", "Write to the chat of a job: return a mistake or answer its question.", ["job", "text"], job=JOB, text=TEXT, why={**TEXT, "description": "one line for the person: what was wrong"}),
+    tool("tell_chat", "Write to the chat of a job: return a mistake or answer its question.", ["job", "text"], job=JOB, text=TEXT, why={**TEXT, "description": "only when you return a mistake: one line for the person, what is wrong. The person sees how many times a job was returned, so leave it out of an answer or a further task"}),
     tool("stop_chat", "Stop the chat of a job that hangs or does something wrong.", ["job"], job=JOB),
     tool("accept", "The job is done and you have checked it yourself.", ["job", "checked"], job=JOB, checked={**TEXT, "description": "one line for the person: how you have checked it"},
          marks={"type": "array", "items": TEXT, "description": "numbers in square brackets from the task that are done with this job"}),

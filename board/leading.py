@@ -562,7 +562,7 @@ class Leads:
             how, words = self.look(job["chat"], cards)
             if self.owed(job["chat"], how):
                 how, words = "works", ""
-            if how == "works" and job.get("back"):
+            if how == "works" and job.get("back") and job.get("returns"):        # every letter counted as a return before 1.28.0: such a job just works
                 how = "back"
         return how, words
 
@@ -634,7 +634,7 @@ class Leads:
             jobs = []
             for j in lead["jobs"]:
                 state, said = self.outcome(lead, j, cards)
-                jobs.append({"id": j["id"], "title": j["title"], "state": state, "yours": bool(j.get("yours")),
+                jobs.append({"id": j["id"], "title": j["title"], "state": state, "yours": bool(j.get("yours")), "returns": j.get("returns", 0),
                              "said": short(j.get("said") if state in ("ok", "back") else said if state in ("stuck", "asks", "hand", "undone", "bug") else "", 300), "at": (j.get("chat") or {}).get("asked"),
                              **{k: (j.get("chat") or {}).get(k) for k in ("agent", "account", "model", "session")}})
             found.append({"id": lead["id"], "at": lead["at"], "project": lead["project"], "place": lead["place"], "folder": lead["folder"], "title": lead["title"], "stage": how, "text": short(words), "hand": (lead.get("over") or {}).get("hand") or "",
@@ -865,10 +865,12 @@ class Leads:
         return {"job": job["id"], "state": state, "words": short(words, 20000), **({"next": "Do not wait: end your turn, you will be called."} if lead.get("wakes") and state in WORKS else {})}
 
     def tell_chat(self, lead, a):
-        job, text = self.begun(lead, a), str(a["text"]).strip()
+        job, text, why = self.begun(lead, a), str(a["text"]).strip(), short(a.get("why"), 300)
         told = self.board.sender.reply({"session": job["chat"]["session"], "text": text, "files": [], "key": a["key"]})
         with self.lock:
-            job.update(state="given", back=job.get("back", 0) + 1, said=short(a.get("why") or text, 300), end=None, bug=None, yours=False)
+            job.update(state="given", end=None, bug=None, yours=False)
+            if why:        # a mistake; an answer or one more thing to do is no return, and it does not end a correction that goes on
+                job.update(back=1, returns=job.get("returns", 0) + 1, said=why)
             lead["reminded"] = False
             self.keep()
         self.board.show_leads()
