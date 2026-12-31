@@ -23,7 +23,7 @@ def tool(name, about, need=(), **fields):
 
 TOOLS = [
     tool("plan", "Write down the whole list of jobs: one job is one result that can be checked. Call it first, and again when the list changes; jobs that have begun stay. Returns the jobs with their numbers.", ["jobs"],
-         jobs={"type": "array", "items": TEXT, "description": "short titles, in the language of the person"}, goal={**TEXT, "description": "the whole goal in a few words"}),
+         jobs={"type": "array", "items": TEXT, "description": "short titles, in the language of the person"}, goal={**TEXT, "description": "the whole goal in a few words, for the person: the name of this work on the board"}),
     tool("helpers", "The models the person allows you to use, with what is left of their limits and what each of them can reach."),
     tool("start_chat", "Start a new chat for a job. It sees only what you write here: say briefly what result you expect, its borders and how you will accept it. How to work it decides itself. Returns at once.", ["job", "helper", "task"],
          job=JOB, helper={**TEXT, "description": "number of the helper, from helpers"}, task=TEXT, folder={**TEXT, "description": "the full path of another project, only when the task of the person names it; without it the chat begins in this project"}, copy={"type": "boolean", "description": "work in a git worktree of its own; true unless you say false, only for Claude"}),
@@ -34,7 +34,7 @@ TOOLS = [
     tool("accept", "The job is done and you have checked it yourself.", ["job", "checked"], job=JOB, checked={**TEXT, "description": "one line for the person: how you have checked it"},
          marks={"type": "array", "items": TEXT, "description": "numbers in square brackets from the task that are done with this job"}),
     tool("leave", "Put a task into the list of what is left to do, for later: the person will hand it to another chat. Not for the jobs you lead now.", ["title"], title={**TEXT, "description": "what is to be done, in the language of the person"},
-         note={**TEXT, "description": "all that another chat needs to begin without questions: what is known, files, how to check, what goes before it"}),
+         note={**TEXT, "description": "all that another chat needs to begin without questions: what is known, files, how to check, what goes before it"}, goal={**TEXT, "description": "the whole goal in a few words, for the person: the name of this work on the board"}),
     tool("state", "All jobs as they are now."),
     tool("finish", "All that you can do is done. The person gets your summary. Every job you have not accepted needs an outcome of its own, or this is refused.", ["summary"],
          summary={**TEXT, "description": "for the person: call jobs and marks by their names, not by their numbers"},
@@ -42,7 +42,7 @@ TOOLS = [
              "job": JOB, "outcome": {"type": "string", "enum": ["by_hand", "not_done"], "description": "by_hand: ready, only the person can check it; not_done: it is not done"},
              "text": {**TEXT, "description": "one line for the person: what exactly to check, or why it is not done"},
              "marks": {"type": "array", "items": TEXT, "description": "numbers in square brackets from the task that belong to this job; they are closed when the person says that it works"}}}},
-         by_hand={**TEXT, "description": "what only the person can check about the whole, if no job says it already"}),
+         by_hand={**TEXT, "description": "what only the person can check about the whole, if no job says it already"}, goal={**TEXT, "description": "the whole goal in a few words, for the person: the name of this work on the board"}),
 ]
 
 

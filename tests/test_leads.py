@@ -954,6 +954,44 @@ class LeadCase(Helped):
     def states(self):
         return [(j["state"], j["said"]) for j in self.shown()["jobs"]]
 
+    def test_a_finished_architect_is_written_to(self):
+        """It is seen to work again, its result stays, and it is over again when it only answers."""
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        self.ask("finish", summary="Полито", goal="Полив")
+        self.answered(0, "Всё.")
+        look = lambda: [self.shown()[k] for k in ("stage", "again", "before", "text", "title")]
+        self.board.leads.all[0]["over"]["at"] = time.time() + 2
+        done = ["done", False, "", "Полито", "Полив"]
+        self.assertEqual(look(), done)
+        self.board.leads.all[0]["over"]["at"] = time.time() - 60
+        self.begun_log()
+        self.processes[0].over = None
+        self.assertEqual(look(), ["works", True, "Полито", "", "Полив"])
+        self.refused("board.lead_works", self.board.leads.press, {"id": self.shown()["id"], "what": "close"})
+        self.answered(0, "Грядка одна.")
+        self.assertEqual(look(), done)
+        self.ask("plan", jobs=["Перец"])
+        self.ask("start_chat", job="2", helper="1", task="Полей перец")
+        self.assertEqual((look()[1:3], self.board.leads.all[0]["over"]), ([False, "Полито"], None))         # there is new work
+        self.answered(2, "Полит.")
+        self.ask("accept", job="2", checked="мокро")
+        self.ask("finish", summary="Полит и перец")
+        self.assertIsNone(self.board.leads.all[0]["before"])
+
+    def test_the_job_that_is_checked(self):
+        self.led(2)
+        for n in (1, 2):
+            self.answered(n, "Полита.")
+        self.processes[0].over = None           # the architect is in its turn
+        jobs = lambda: [(j["state"], bool(j["checks"])) for j in self.shown()["jobs"]]
+        self.assertEqual(jobs(), [("done", False), ("done", False)])
+        self.ask("read_chat", job="2")
+        self.assertEqual(jobs(), [("done", False), ("done", True)])
+        self.ask("accept", job="2", checked="мокро")
+        self.assertEqual(jobs(), [("done", False), ("ok", False)])
+
     def test_every_job_needs_an_outcome(self):
         self.led(3)
         for n in (1, 2, 3):

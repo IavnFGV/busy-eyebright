@@ -240,11 +240,12 @@ internal sealed class BoardDemo : IBoardRun
     private void Lead(JsonObject all)
     {
         var lead = all["lead"]!;
-        foreach (var (session, title, note) in lead["jobs"]!.AsArray().Where(job => job!["session"] != null).Select(job => ((string)job!["session"]!, (string)job["title"]!, russian() ? "Работает" : "Working"))
-                     .Append((Architect, (string)lead["title"]!, russian() ? "Раздал дела и ждёт помощников" : "Has handed out the tasks")))
+        foreach (var (session, title, note, doing) in lead["jobs"]!.AsArray().Where(job => job!["session"] != null).Select(job => ((string)job!["session"]!, (string)job["title"]!, russian() ? "Работает" : "Working", job["doing"]))
+                     .Append((Architect, (string)lead["title"]!, russian() ? "Раздал дела и ждёт помощников" : "Has handed out the tasks", null)))
         {
             var card = all["cards"]!.AsArray().First(made => (string)made!["id"]! == session)!.AsObject();
             foreach (var old in new[] { "notes", "watch", "helpers", "fresh" }) card.Remove(old);
+            card["doing"] = doing?.DeepClone();
             (card["project"], card["title"], card["note"], card["col"], card["ago"]) = ((string)lead["project"]!, title, note, "now", 15.0);
         }
     }
