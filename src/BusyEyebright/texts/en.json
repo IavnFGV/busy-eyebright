@@ -10,7 +10,7 @@
   "app.version": "Version {0}",
   "architects.name": "“{0}”",
   "architects.nameless": "without a name",
-  "architects.wait": "Architects begun in an older version are still at work: {0}. An update would take their tools away, so it waits until they finish. If you do not want to wait, end their chats on the board.",
+  "architects.wait": "Architects of an older version are at work: {0}. An update would take their tools away. Wait until they finish, or end their chats.",
   "board.again": "Try now",
   "board.broken": "Files of the program are missing",
   "board.broken-more": "Install Busy Eyebright again over this one. Your marks, spending and settings will stay.",

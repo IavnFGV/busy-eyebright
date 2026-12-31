@@ -18,7 +18,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
     private readonly ListBox sections = new();
     private readonly Grid pages = new() { Margin = new Thickness(22, 18, 14, 18) };
     private readonly UpdatePage updates = new();
-    private readonly TextBlock waits = Block("BodyText");
+    private readonly TextBlock waits = Block("NoteText");
     private readonly DockPanel updating;
     private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromSeconds(3) };
     private string[] architects = [];
@@ -162,7 +162,7 @@ internal sealed class SettingsWindow : BusyGardenWindow
 
     private void TellArchitects()
     {
-        waits.Text = architects.Length == 0 ? "" : Speech.Text("architects.wait", string.Join(", ", architects.Select(name => Speech.Text("architects.name", name))));
+        waits.Text = architects.Length == 0 ? "" : Speech.Text("architects.wait", string.Join(", ", architects.Select(name => Speech.Text("architects.name", name.Length > 40 ? name[..39] + "…" : name))));
         waits.Visibility = architects.Length > 0 && app.Services.HasUpdate ? Visibility.Visible : Visibility.Collapsed;
     }
 

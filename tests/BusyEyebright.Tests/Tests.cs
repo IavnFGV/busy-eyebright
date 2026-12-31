@@ -307,8 +307,10 @@ public sealed class Tests
         }
 
         // An update waits for the architects of an older version, by their names.
+        settings.Section = 2;
         settings.WaitFor(["Garden", "Greenhouse"]);
-        Assert.Contains(Parts<TextBlock>(settings), block => block.IsVisible == settings.IsVisible && block.Text.Contains("“Garden”, “Greenhouse”"));
+        await Pictures.Settle();
+        Assert.Contains(Parts<TextBlock>(settings), block => block.IsVisible && block.Text.Contains("“Garden”, “Greenhouse”"));
         settings.WaitFor([]);
         Assert.DoesNotContain(Parts<TextBlock>(settings), block => block.Text.Contains("Greenhouse"));
 
