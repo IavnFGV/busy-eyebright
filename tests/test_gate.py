@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "board"), str(next(ROOT.glob("skill*/**/mark.py")).parent)]
 import gate  # noqa: E402
-import starting  # noqa: E402
+import lodging  # noqa: E402
 
 SHA, OTHER = "a" * 40, "b" * 40
 
@@ -97,8 +97,8 @@ class GateCase(unittest.TestCase):
 
     def test_as_claude_calls_it(self):
         """The real program with a real git: a branch goes to origin, main does not, and what fails says nothing or no."""
-        hook = starting.GATE["PreToolUse"][0]["hooks"][0]
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+            hook = lodging.Lodging(Path(home) / "architect").gate()
             work = Path(home) / "work"
             for args in (["init", "-q", "--bare", "origin.git"], ["init", "-q", "-b", "main", "work"], ["-C", "work", "remote", "add", "origin", str(Path(home) / "origin.git")]):
                 subprocess.run(["git", *args], cwd=home, check=True, capture_output=True)

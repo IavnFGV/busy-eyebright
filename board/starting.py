@@ -6,7 +6,6 @@ The approach and the traps come from Mizar and CodeShellManager, see issue #25. 
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import gate
@@ -119,7 +118,7 @@ def linux_script(agent, model=None):
 
 
 # Of Claude Code that an architect leads, or that is one: nobody would answer its question. In the mode dontAsk it is refused all that is not named here, and says so in words.
-# Nothing here publishes or deletes by itself. Tests are programs of the project though: what they do is not looked at. The way of a pull request goes through GATE, it looks at the
+# Nothing here publishes or deletes by itself. Tests are programs of the project though: what they do is not looked at. The way of a pull request goes through board/gate.py, it looks at the
 # branch, the address and the checks. docs/architect.md
 CHECKS = ("python -m unittest", "python -X utf8 -m unittest", "python -m pytest", "pytest", "npm test", "dotnet test", "cargo test", "go test")
 COMMANDS = ("git add", "git commit", *CHECKS)
@@ -127,8 +126,6 @@ WHOLE = ("python check.py",)            # exactly so, without anything behind
 LOOKS = ("git status", "git diff", "git log")
 ALLOWED = ["Edit(./**)", *(f"Bash({c})" for c in WHOLE), *(f"Bash({c} *)" for c in (*LOOKS, *COMMANDS)),
            *(f"PowerShell({c})" for c in WHOLE), *(f"PowerShell({c}{end})" for c in (*LOOKS, *COMMANDS) for end in ("", " *"))]           # there " *" does not mean the bare command
-GATE = {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": sys.executable, "args": ["-X", "utf8", str(Path(gate.__file__).resolve())], "timeout": 170}]}]}
-ALONE = {"permissions": {"allow": ALLOWED}, "hooks": GATE}
 UNASKED = ["--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"]
 
 
@@ -137,13 +134,18 @@ def may(language):
     return texts.say("board.lead_allowed", language, commands=", ".join((*LOOKS, *COMMANDS, *WHOLE)), way=gate.KNOWN)
 
 
-def arguments(copy, alone=False):
-    """copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
-    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **(ALONE if alone else {})}
+def by_itself(program):
+    """Settings of such a chat. program: how to start the gate, see lodging.gate."""
+    return {"permissions": {"allow": ALLOWED}, "hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", **program, "timeout": 170}]}]}}
+
+
+def arguments(copy, alone=None):
+    """alone: how to start the gate of a chat without the person. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
+    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **(by_itself(alone) if alone else {})}
     return ["--settings", json.dumps(settings), *(UNASKED if alone else [])]
 
 
-def launch(run, claude, text, copy, find=None, more=(), alone=False):
+def launch(run, claude, text, copy, find=None, more=(), alone=None):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):

@@ -2053,7 +2053,7 @@ class Board:
                 return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
             try:
                 job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None,
-                                               [*starting.model_arguments(model), *tools], leads or quiet)
+                                               [*starting.model_arguments(model), *tools], self.leads.gate() if leads or quiet else None)
             except texts.Refusal as error:
                 if error.key != "board.not_trusted" or not WIN or quiet:
                     if asked:

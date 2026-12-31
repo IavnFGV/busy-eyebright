@@ -125,7 +125,19 @@ class Leads:
                 with contextlib.suppress(OSError, ValueError, KeyError, texts.Refusal):
                     self.hand_paper(lead, json.loads(self.paper(lead).read_text(encoding="utf-8"))["mcpServers"][SERVER])
         with contextlib.suppress(OSError):
-            self.lodging.sweep()
+            self.lodging.sweep(self.held_copies())
+
+    def gate(self):
+        """How the chats of Claude start the gate."""
+        try:
+            return self.lodging.gate()
+        except OSError as error:
+            raise texts.Refusal("board.not_saved", error=error) from None
+
+    def held_copies(self):
+        """Claude calls the gate anew for every command, by the path the chat was started with. So its copy stays while Claude keeps the chat, working or stopped."""
+        homes = [folder for place in list(self.board.places.values()) for _, folder in place.settings()]
+        return {c["gate"] for x in self.all for c in self.chats(x) if c.get("gate") and c.get("session") and any((home / "jobs" / c["session"][:8]).exists() for home in homes)}
 
     def tools(self, lead, agent):
         """Arguments that give the tools of an architect to its chat."""
@@ -140,7 +152,12 @@ class Leads:
         """The same for a chat that goes on, and how it must work without the person: nothing for a chat that is not from here."""
         lead = next((x for x in self.all if x["chat"].get("session") == session), None)
         chat = next((c for x in self.all for c in self.chats(x) if session and c.get("session") == session), None)
-        alone = starting.arguments(chat.get("copy"), True) if chat and agent == "claude" else []
+        alone = []
+        if chat and agent == "claude":
+            alone = starting.arguments(chat.get("copy"), self.gate())
+            with self.lock:
+                chat["gate"] = self.lodging.name()
+                self.keep()
         return [*alone, *(self.tools(lead, agent) if lead and agent in ("claude", "codex") else [])]
 
     # A lead begins
@@ -188,7 +205,7 @@ class Leads:
     def began(self, key, session):
         with self.lock:
             lead, _, carried = self.coming.pop(key)
-            lead["chat"].update(session=session, asked=time.time())
+            lead["chat"].update(session=session, asked=time.time(), **({"gate": self.lodging.name()} if lead["chat"]["agent"] == "claude" else {}))
             old = [x for x in self.all if x["id"] == lead["id"]]
             for x in old:           # what the earlier architect has not read is for this one
                 lead["words"] = [{**w, "session": session, **({"read": time.time()} if w["id"] in carried else {})} if w in self.unread(x, x["chat"]) else w for w in x.get("words", [])]
@@ -218,7 +235,7 @@ class Leads:
         if self.board.sender.answers(session):
             return "works", ""
         since = chat.get("agent") == "claude" and self.board.permission(session)
-        if since:           # it should not happen, see starting.ALONE; the architect cannot answer for the person
+        if since:           # it should not happen, see starting.by_itself; the architect cannot answer for the person
             return ("stuck", texts.say("board.lead_permission")) if now - max(asked, since) > FRESH else ("works", "")
         said = self.said(chat)
         if not card or card.get("lost"):        # one that has ended long ago has no card
@@ -801,7 +818,7 @@ class Leads:
             if told.get("waits") or not told.get("session"):
                 raise texts.Refusal("board.lead_unknown")
             with self.lock:
-                job.update(state="given", back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at, "copy": bool(copy)}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
+                job.update(state="given", back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at, "copy": bool(copy), **({"gate": self.lodging.name()} if h["agent"] == "claude" else {})}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
                 lead.update(used=lead.get("used", 0) + 1, reminded=False)
                 self.were_read(lead, [w["id"] for w in words])
                 self.keep()

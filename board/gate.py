@@ -1,4 +1,4 @@
-"""Lets a chat of Claude Code that an architect leads finish its work with a pull request: a PreToolUse hook, see starting.GATE and docs/architect.md
+"""Lets a chat of Claude Code that an architect leads finish its work with a pull request: a PreToolUse hook, see starting.by_itself and docs/architect.md
 
 The mode dontAsk refuses everything that is not in starting.ALLOWED. A pattern there cannot say "not into main", "only here" or "only after green checks", so these few commands
 are read here word by word. What is not known here gets no answer, and Claude refuses it as before; the same when this file is missing or fails.

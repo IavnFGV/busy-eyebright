@@ -135,7 +135,7 @@ class LeadCase(Helped):
         self.assertTrue(self.ask("start_chat", job="1", helper="2", task="Полей")["own_copy"])
         args = self.calls[0][0]
         self.assertEqual(args[-2:], ["--model", "sonnet"])
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, "permissions": {"allow": starting.ALLOWED}, "hooks": starting.GATE})
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, **starting.by_itself(self.board.leads.lodging.gate())})
         self.assertTrue({"--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"} < set(args))
         self.assertTrue(self.calls[0][1]["input"].decode().endswith(starting.may("ru")))
         self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
@@ -156,7 +156,7 @@ class LeadCase(Helped):
             job.mkdir(parents=True, exist_ok=True)
             (job / "state.json").write_text(json.dumps({"sessionId": self.full}))
         self.board.leads.all[0]["jobs"][0]["chat"].pop("copy")          # begun before this was kept: nothing is said about its copy
-        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"allow": starting.ALLOWED}, "hooks": starting.GATE})
+        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), starting.by_itself(self.board.leads.lodging.gate()))
         self.answer = (1, "", "Workspace not trusted")
         self.ask("plan", jobs=["Полить", "Ещё"])
         self.refused("board.not_trusted", self.ask, "start_chat", job="2", helper="2", task="Полей")
@@ -966,6 +966,38 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
         now = self.paper()
         self.assertEqual((now["port"], now["mcpServers"]["eyebright"]["command"] == server["command"]), (9000, False))
         self.assertEqual([p for p in (self.home / "data" / "architect").iterdir()], [Path(now["mcpServers"]["eyebright"]["args"][2]).parent])
+
+    def test_the_gate_outlives_an_update(self):
+        """Claude calls it by the path the chat began with, and between two calls nothing of it runs."""
+        leads, folder = self.board.leads, self.home / "data" / "architect"
+        leads.lodging = board.leading.lodging.Lodging(folder, self.fake_python())
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        self.board.wait = lambda *a: self.full
+        self.calls.clear()
+        self.ask("start_chat", job="1", helper="2", task="Полей")
+        hook = lambda args: json.loads(args[args.index("--settings") + 1])["hooks"]["PreToolUse"][0]["hooks"][0]
+        first = hook(self.calls[0][0])
+        paths = Path(first["command"]), Path(first["args"][2])
+        for path in paths:
+            self.assertIn(folder, path.parents)
+            self.assertFalse({self.home / "Programs", test_board.ROOT} & set(path.parents))
+        self.assertEqual(paths[1].read_bytes(), (test_board.ROOT / "board" / "gate.py").read_bytes())
+        # The program is updated twice, and the board begins anew. Claude keeps the chat, though it is stopped.
+        job = self.home / ".claude" / "jobs" / self.full[:8]
+        job.mkdir(parents=True)
+        for python in (b"3.15", b"3.16"):
+            leads = self.board.leads = leading.Leads(self.board, self.home)
+            leads.lodging = board.leading.lodging.Lodging(folder, self.fake_python(python))
+            leads.serve(9000)
+            self.assertTrue(all(p.is_file() for p in paths))
+            self.assertEqual(len(list(folder.iterdir())), 2)            # and nothing that nobody needs
+        # Claude has forgotten it: it goes on with the new gate, and the old copy may go.
+        job.rmdir()
+        self.assertNotEqual(hook(leads.arguments(self.full, "claude"))["command"], first["command"])
+        job.mkdir()
+        leads.serve(9000)
+        self.assertEqual([p.name for p in folder.iterdir()], [leads.lodging.name()])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows holds the program of a live process")
     def test_a_copy_somebody_works_from_stays_whole(self):
