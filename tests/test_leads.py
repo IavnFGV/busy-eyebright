@@ -10,6 +10,7 @@ import time
 import types
 import unittest
 import unittest.mock
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -113,6 +114,7 @@ class LeadCase(Helped):
         self.assertEqual(self.ask("tell_chat", job="1", text="Полей и перец", why="перец сухой")["sent"], "came")
         self.assertEqual((self.replies[0]["session"], self.replies[0]["text"]), (CODEX.format(1), "Полей и перец"))
         self.assertEqual([(j["state"], j["said"]) for j in self.shown()["jobs"]], [("back", "перец сухой"), ("wait", "")])
+        self.assertEqual(self.shown()["jobs"][0]["returns"], 1)
         self.answered(1, "Полил и перец.")
         self.assertEqual(self.ask("read_chat", job="1")["state"], "done")
         self.ask("accept", job="1", checked="земля мокрая")
@@ -371,6 +373,33 @@ class LeadCase(Helped):
         self.assertIn("Полил и перец.", self.woken()[1])
         self.assertEqual(len(self.woken()), 2)
 
+    def test_only_a_mistake_is_a_return(self):
+        self.led(1)
+        job = lambda: [self.shown()["jobs"][0][k] for k in ("state", "said", "returns")]
+        self.answered(1, "Не знаю, поливать ли перец.")
+        self.ask("tell_chat", job="1", text="Да, полей")
+        self.assertEqual(job(), ["works", "", 0])                       # an answer
+        for n, why in ((1, "перец сухой"), (2, "огурцы сухие")):
+            self.board.leads.all[0]["jobs"][0]["chat"]["asked"] -= 600
+            self.answered(1, "Полил.")
+            self.ask("tell_chat", job="1", text="Полей ещё", why=why)
+            self.assertLess(time.time() - self.shown()["jobs"][0]["at"], 60)          # how long it corrects, not how long it has worked
+            self.assertEqual(job(), ["back", why, n])
+        self.answered(1, "Шланга нет, есть лейка.")
+        self.ask("tell_chat", job="1", text="Да")
+        self.assertEqual(job(), ["back", "огурцы сухие", 2])            # it still corrects the same mistake
+        self.board.leads = leading.Leads(self.board, self.home)
+        self.assertEqual(job(), ["back", "огурцы сухие", 2])
+        self.board.leads.all[0]["jobs"][0].pop("returns")               # written before returns were counted
+        self.assertEqual(job(), ["works", "", 0])
+        self.board.leads.all[0]["jobs"][0]["returns"] = 2
+        self.answered(1, "Не могу.")
+        self.ask("start_chat", job="1", helper="1", task="Полей огурцы")
+        self.assertEqual(job(), ["works", "", 2])                       # another chat, the same job
+        self.answered(2, "Полил.")
+        self.ask("tell_chat", job="1", text="Полей ещё", why="сухо")
+        self.assertEqual(job(), ["back", "сухо", 3])
+
     def test_a_program_that_does_not_leave(self):
         self.led(1)
         self.turn()
@@ -554,7 +583,7 @@ class LeadCase(Helped):
                 raise texts.Refusal("board.still_answers")
             return write(given)
         with unittest.mock.patch.object(self.board.sender, "write", real):
-            return self.board.leads.reply({"session": CODEX.format(n), "text": text, "key": key or f"press-{time.time_ns()}", **more})["state"]
+            return self.board.leads.reply({"session": CODEX.format(n), "text": text, "key": key or f"press-{uuid.uuid4().hex}", **more})["state"]
 
     def letters(self, n=0):
         self.board.show_leads()
@@ -926,6 +955,44 @@ class LeadCase(Helped):
 
     def states(self):
         return [(j["state"], j["said"]) for j in self.shown()["jobs"]]
+
+    def test_a_finished_architect_is_written_to(self):
+        """It is seen to work again, its result stays, and it is over again when it only answers."""
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        self.ask("finish", summary="Полито", goal="Полив")
+        self.answered(0, "Всё.")
+        look = lambda: [self.shown()[k] for k in ("stage", "again", "before", "text", "title")]
+        self.board.leads.all[0]["over"]["at"] = time.time() + 2
+        done = ["done", False, "", "Полито", "Полив"]
+        self.assertEqual(look(), done)
+        self.board.leads.all[0]["over"]["at"] = time.time() - 60
+        self.begun_log()
+        self.processes[0].over = None
+        self.assertEqual(look(), ["works", True, "Полито", "", "Полив"])
+        self.refused("board.lead_works", self.board.leads.press, {"id": self.shown()["id"], "what": "close"})
+        self.answered(0, "Грядка одна.")
+        self.assertEqual(look(), done)
+        self.ask("plan", jobs=["Перец"])
+        self.ask("start_chat", job="2", helper="1", task="Полей перец")
+        self.assertEqual((look()[1:3], self.board.leads.all[0]["over"]), ([False, "Полито"], None))         # there is new work
+        self.answered(2, "Полит.")
+        self.ask("accept", job="2", checked="мокро")
+        self.ask("finish", summary="Полит и перец")
+        self.assertIsNone(self.board.leads.all[0]["before"])
+
+    def test_the_job_that_is_checked(self):
+        self.led(2)
+        for n in (1, 2):
+            self.answered(n, "Полита.")
+        self.processes[0].over = None           # the architect is in its turn
+        jobs = lambda: [(j["state"], bool(j["checks"])) for j in self.shown()["jobs"]]
+        self.assertEqual(jobs(), [("done", False), ("done", False)])
+        self.ask("read_chat", job="2")
+        self.assertEqual(jobs(), [("done", False), ("done", True)])
+        self.ask("accept", job="2", checked="мокро")
+        self.assertEqual(jobs(), [("done", False), ("ok", False)])
 
     def test_every_job_needs_an_outcome(self):
         self.led(3)
