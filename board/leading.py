@@ -162,7 +162,7 @@ class Leads:
                 may.append(h)
         old = self.find(asked["again"]) if asked.get("again") else None
         split = bool(old.get("split")) if old else split
-        rules = lambda lang: "\n".join([texts.say("board.lead_split_rules" if split else "board.lead_rules", lang), *([starting.may(lang)] if given["agent"] == "claude" else [])])
+        rules = lambda lang: "\n".join([texts.say("board.lead_split_rules", lang) if split else texts.say("board.lead_rules", lang), *([starting.may(lang)] if given["agent"] == "claude" else [])])
         lang, text = given.get("lang") or "ru", str(given.get("text") or "").strip()
         chat = {"agent": given["agent"], "account": given.get("account") if given["agent"] == "claude" else None, "model": given.get("model") or None, "copy": False}
         carried = []
