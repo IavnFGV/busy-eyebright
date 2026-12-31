@@ -162,7 +162,7 @@ class Leads:
                 may.append(h)
         old = self.find(asked["again"]) if asked.get("again") else None
         split = bool(old.get("split")) if old else split
-        rules = lambda lang: texts.say("board.lead_split_rules", lang) if split else texts.say("board.lead_rules", lang)
+        rules = lambda lang: "\n".join([texts.say("board.lead_split_rules" if split else "board.lead_rules", lang), *([starting.may(lang)] if given["agent"] == "claude" else [])])
         lang, text = given.get("lang") or "ru", str(given.get("text") or "").strip()
         chat = {"agent": given["agent"], "account": given.get("account") if given["agent"] == "claude" else None, "model": given.get("model") or None, "copy": False}
         carried = []
@@ -795,7 +795,7 @@ class Leads:
             self.replace(lead, job)
             lang, at, words = lead.get("lang") or "ru", time.time(), self.unread(lead, job["chat"]) if job.get("chat") else []
             said = words and self.spoken(lead, h["agent"], words)          # the person wrote to the earlier chat, and it has not read it
-            text = "\n\n".join(filter(None, (task, said and texts.say("board.lead_words", lang, text=said), texts.say("board.lead_helper_rules", lang))))
+            text = "\n\n".join(filter(None, (task, said and texts.say("board.lead_words", lang, text=said), texts.say("board.lead_helper_rules", lang), h["agent"] == "claude" and starting.may(lang))))
             copy = h["agent"] == "claude" and lead.get("git") and a.get("copy") is not False
             told = self.board.start({"key": a["key"], "place": lead["place"], "folder": lead["folder"], "agent": h["agent"], "account": h["account"], "model": h["model"], "text": text, "copy": bool(copy), "planned": True}, quiet=True)
             if told.get("waits") or not told.get("session"):

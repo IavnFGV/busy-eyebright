@@ -116,10 +116,21 @@ def linux_script(agent, model=None):
     return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 
-# Of Claude Code that an architect leads, or that is one: nobody would answer its question. In the mode auto Claude itself decides what is harmless, and what is left it would ask
-# about: after three refusals in a row, by the rules of the project. With this setting it is refused such a thing and says so in words. docs/architect.md
-ALONE = {"permissions": {"denyInsteadOfPrompting": True}}
-UNASKED = ["--permission-mode=auto", "--disallowedTools=AskUserQuestion"]
+# Of Claude Code that an architect leads, or that is one: nobody would answer its question. In the mode dontAsk it is refused all that is not named here, and says so in words.
+# Nothing here publishes or deletes by itself, and from the network only GitHub is read. Tests are programs of the project though: what they do is not looked at. docs/architect.md
+CHECKS = ("python -m unittest", "python -X utf8 -m unittest", "python -m pytest", "pytest", "npm test", "dotnet test", "cargo test", "go test")
+COMMANDS = ("git add", "git commit", *CHECKS)
+WHOLE = ("python check.py",)            # exactly so, without anything behind
+LOOKS = ("git status", "git diff", "git log", "gh issue view", "gh pr view")          # the task of an architect is often a link
+ALLOWED = ["Edit(./**)", *(f"Bash({c})" for c in WHOLE), *(f"Bash({c} *)" for c in (*LOOKS, *COMMANDS)),
+           *(f"PowerShell({c})" for c in WHOLE), *(f"PowerShell({c}{end})" for c in (*LOOKS, *COMMANDS) for end in ("", " *"))]           # there " *" does not mean the bare command
+ALONE = {"permissions": {"allow": ALLOWED}}
+UNASKED = ["--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"]
+
+
+def may(language):
+    """The same in words: a helper that does not know it glues commands together, and Claude refuses the whole of them."""
+    return texts.say("board.lead_allowed", language, commands=", ".join((*LOOKS, *COMMANDS, *WHOLE)))
 
 
 def arguments(copy, alone=False):

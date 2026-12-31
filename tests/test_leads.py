@@ -135,8 +135,9 @@ class LeadCase(Helped):
         self.assertTrue(self.ask("start_chat", job="1", helper="2", task="Полей")["own_copy"])
         args = self.calls[0][0]
         self.assertEqual(args[-2:], ["--model", "sonnet"])
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, "permissions": {"denyInsteadOfPrompting": True}})
-        self.assertTrue({"--permission-mode=auto", "--disallowedTools=AskUserQuestion"} < set(args))
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, "permissions": {"allow": starting.ALLOWED}})
+        self.assertTrue({"--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"} < set(args))
+        self.assertTrue(self.calls[0][1]["input"].decode().endswith(starting.may("ru")))
         self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
         # It goes on as it began, after a new start of the board too.
         again_leads = leading.Leads(self.board, self.home)
@@ -155,11 +156,21 @@ class LeadCase(Helped):
             job.mkdir(parents=True, exist_ok=True)
             (job / "state.json").write_text(json.dumps({"sessionId": self.full}))
         self.board.leads.all[0]["jobs"][0]["chat"].pop("copy")          # begun before this was kept: nothing is said about its copy
-        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"denyInsteadOfPrompting": True}})
+        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"allow": starting.ALLOWED}})
         self.answer = (1, "", "Workspace not trusted")
         self.ask("plan", jobs=["Полить", "Ещё"])
         self.refused("board.not_trusted", self.ask, "start_chat", job="2", helper="2", task="Полей")
         self.assertEqual(self.windows, [])          # nobody asked for a window
+
+    def test_what_claude_may_without_the_person(self):
+        """The list is narrow: no whole tool, no program that takes any code, nothing that goes out."""
+        for rule in starting.ALLOWED:
+            tool, _, what = rule.partition("(")
+            self.assertIn(tool, ("Edit", "Bash", "PowerShell"))
+            self.assertFalse(what in ("", "*)", "python *)", "git *)", "gh *)", "npm *)", "dotnet *)"), rule)
+            self.assertFalse([w for w in ("push", "tag", "merge", "release", "create", "rm", "curl", "mark", "-c") if w in what.rstrip(")").split()], rule)
+        for lang in ("ru", "en"):
+            self.assertTrue(all(c in starting.may(lang) for c in ("git commit", "python check.py", *starting.CHECKS)))
 
     def test_claude_as_an_architect(self):
         self.board.wait = lambda *a: self.full
@@ -170,7 +181,8 @@ class LeadCase(Helped):
         paper = json.loads(Path(args[-2].partition("=")[2]).read_text(encoding="utf-8"))
         self.assertEqual((paper["port"], paper["token"]), (8770, self.board.leads.all[0]["token"]))
         self.assertEqual(self.board.leads.arguments(self.full, "claude"), args[args.index("--settings"):args.index("--model")] + args[-2:])          # the same when it is woken
-        self.assertIn("--permission-mode=auto", args)
+        self.assertIn("--permission-mode=dontAsk", args)
+        self.assertIn(starting.may("ru"), self.calls[0][1]["input"].decode())
         self.assertEqual(self.board.leads.arguments("other", "claude"), [])
 
     def test_what_is_not_allowed(self):
