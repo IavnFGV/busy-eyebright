@@ -47,7 +47,6 @@ import projects  # noqa: E402
 import feed  # noqa: E402
 import helpers  # noqa: E402
 import journal  # noqa: E402
-import gate  # noqa: E402
 import keeping  # noqa: E402
 import leading  # noqa: E402
 import leaving  # noqa: E402
@@ -1984,7 +1983,7 @@ class Board:
     def silent(self, place, agent, text, cwd, pictures, model, tools):
         """Begin a chat of Codex or Antigravity without a terminal: it lives until its answer and longer than the board. Such a one tells its number at once."""
         if agent == "codex":
-            args = ["exec", "--json", "--skip-git-repo-check", *starting.model_arguments(model), *starting.CAREFUL, *tools, *(f"--image={p}" for p in pictures), "-"]
+            args = ["exec", "--json", "--skip-git-repo-check", *starting.model_arguments(model), *starting.careful(place.home), *tools, *(f"--image={p}" for p in pictures), "-"]
             words = text
         else:
             args = [*starting.model_arguments(model), "--mode", "accept-edits", "--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json", "--print="]
@@ -2071,7 +2070,7 @@ class Board:
                 return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
             try:
                 job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None,
-                                               [*starting.model_arguments(model), *tools], self.leads.gate() if leads or quiet else None)
+                                               [*starting.model_arguments(model), *tools], bool(leads or quiet))
             except texts.Refusal as error:
                 if error.key != "board.not_trusted" or not WIN or quiet:
                     if asked:
@@ -2738,7 +2737,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, gate.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):

@@ -24,9 +24,9 @@ def tool(name, about, need=(), **fields):
 TOOLS = [
     tool("plan", "Write down the whole list of jobs: one job is one result that can be checked. Call it first, and again when the list changes; jobs that have begun stay. Returns the jobs with their numbers.", ["jobs"],
          jobs={"type": "array", "items": TEXT, "description": "short titles, in the language of the person"}, goal={**TEXT, "description": "the whole goal in a few words"}),
-    tool("helpers", "The models the person allows you to use, with what is left of their limits."),
-    tool("start_chat", "Start a new chat for a job. It sees only what you write here: give it the goal, the files, what must not be changed and how to check. Returns at once.", ["job", "helper", "task"],
-         job=JOB, helper={**TEXT, "description": "number of the helper, from helpers"}, task=TEXT, copy={"type": "boolean", "description": "work in a git worktree of its own; true unless you say false, only for Claude"}),
+    tool("helpers", "The models the person allows you to use, with what is left of their limits and what each of them can reach."),
+    tool("start_chat", "Start a new chat for a job. It sees only what you write here: say briefly what result you expect, its borders and how you will accept it. How to work it decides itself. Returns at once.", ["job", "helper", "task"],
+         job=JOB, helper={**TEXT, "description": "number of the helper, from helpers"}, task=TEXT, folder={**TEXT, "description": "the full path of another project, only when the task of the person names it; without it the chat begins in this project"}, copy={"type": "boolean", "description": "work in a git worktree of its own; true unless you say false, only for Claude"}),
     tool("read_chat", "State and last words of the chat of a job: works, back (works on your correction), done, asks (it needs an answer), stuck, stopped. "
          "Returns at once. Do not call it again and again: when all jobs are handed out, end your turn, and you will be called when a helper is done, asks or is stuck.", ["job"], job=JOB),
     tool("tell_chat", "Write to the chat of a job: return a mistake or answer its question.", ["job", "text"], job=JOB, text=TEXT, why={**TEXT, "description": "one line for the person: what was wrong"}),
