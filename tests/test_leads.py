@@ -277,6 +277,24 @@ class LeadCase(Helped):
         self.assertIn("Полил и перец.", self.woken()[1])
         self.assertEqual(len(self.woken()), 2)
 
+    def test_a_program_that_does_not_leave(self):
+        self.led(1)
+        self.turn()
+        killed, process = [], self.processes[1]
+        self.board.sender.kill = lambda p: killed.append(p) or setattr(p, "over", 1)
+        process.since = time.time() - 300
+        self.answered(1, "Полита.")
+        process.over, self.board.leads.all[0]["heard"] = None, {}
+        self.board.refresh()
+        self.assertEqual(killed, [])            # it has a minute to leave
+        with unittest.mock.patch.object(board.sending, "LEAVES", -5):
+            process.since = time.time() + 300           # it has been started for the next message
+            self.board.refresh()
+            self.assertEqual(killed, [])
+            process.since = time.time() - 300
+            self.board.refresh()
+        self.assertEqual((killed, self.shown()["jobs"][0]["state"]), ([process], "done"))
+
     def test_two_events_are_one_letter(self):
         self.led()
         self.answered(1, "Первая полита.")

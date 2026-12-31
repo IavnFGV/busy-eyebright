@@ -31,6 +31,7 @@ LONGEST = 20_000        # letters of an answer
 TYPED = 8_000           # of one that is typed into a console: longer ones were not tried
 FILE, FILES = 30_000_000, 10
 UNSENT, SENT = 86400, 30 * 86400        # how long files are kept: a chat may come back to one it has got
+LEAVES = 60             # seconds a program has to leave after its answer
 PIECE = 400             # letters pasted at once: Claude folds a long paste into a note about it
 COLS, ROWS = 140, 45
 BEGIN, END = "\x1b[200~", "\x1b[201~"
@@ -509,11 +510,17 @@ def born(pid):
         kernel.CloseHandle(handle)
 
 
+def since(at):
+    """What born() says as usual seconds: Windows counts from the year 1601."""
+    return at / 1e7 - 11644473600
+
+
 class Left:
     """A program that was started before the board itself was started anew."""
 
     def __init__(self, pid, at):
         self.pid, self.at = pid, at
+        self.since = since(at)
 
     def poll(self):
         return None if born(self.pid) == self.at else 0
@@ -534,7 +541,17 @@ class Sender:
         self.ended = {}         # when the person or an architect has stopped such a program
         self.running = {k: Left(*x) for k, x in keeping.read(self.store, dict).items() if isinstance(x, list) and len(x) == 2} if WIN else {}
 
+    def finished(self, session, turned, last, now):
+        """A program of Codex may stay after its answer for ever, and the chat would look at work. turned, last: when its last turn has begun and when it was over."""
+        process = self.running.get(session)
+        started = getattr(process, "since", None)
+        if started and turned > started - 2 and now - last > LEAVES and self.answers(session):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                self.kill(process)
+
     def runs(self, session, process):
+        at = WIN and born(process.pid)
+        process.since = since(at) if at else time.time()
         with self.lock:
             self.running[session] = process
             if WIN:

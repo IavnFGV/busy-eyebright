@@ -1109,6 +1109,9 @@ class Board:
         for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP and c.main not in held]:
             del self.chats[path], self.where[path]
         self.count(self.chats)
+        for chat in list(self.chats.values()):
+            if chat.agent_name == "codex" and chat.session in self.sender.running and not chat.turn:
+                self.sender.finished(chat.session, chat.user, chat.last, now)
         with self.lock:
             self.data = self.build(now)
         self.watch_over(now)
