@@ -9,7 +9,6 @@ import re
 import subprocess
 from pathlib import Path
 
-import gate
 import mark
 import texts
 
@@ -134,7 +133,7 @@ def careful(home, folder):
 def access(agent, home, language):
     """In words, what a helper can reach: the architect chooses by it, and the helper knows it."""
     if agent == "claude":
-        return texts.say("board.lead_access_claude", language, merge=gate.MERGE)
+        return texts.say("board.lead_access_claude", language)
     if agent == "antigravity":
         return texts.say("board.lead_access_antigravity", language)
     mode, net, _ = chosen(home)
@@ -163,27 +162,18 @@ def linux_script(agent, model=None):
     return f'task="${TASK}"; unset {TASK}; {alone}if [ -n "$task" ]; then {run} {first}; else {run}; fi || {STAY}'
 
 
-# Of Claude Code that an architect leads, or that is one: nobody would answer its question. It chooses its tools itself, in any folder its task names. In the mode dontAsk Claude still refuses
-# what is not named here, the connectors of the person (mail, documents) among it. What cannot be taken back is stopped by board/gate.py. docs/architect.md
-ALLOWED = ["Read", "Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "WebFetch", "WebSearch", "Skill"]
-# The plainest of what the gate stops, once more: this holds even when the gate cannot be started.
-NEVER = ("gh release create", "gh release delete", "gh release edit", "gh release upload", "gh repo delete", "gh repo edit", "gh repo create", "git push --force", "git push -f", "git push --mirror", "git push --tags", "npm publish")
-DENIED = [f"{tool}({command}{end})" for tool in ("Bash", "PowerShell") for command in NEVER for end in ("", " *")]
-UNASKED = ["--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"]
+# Of Claude Code that an architect leads, or that is one. It works as the chats of the person do, in the mode auto, by the same settings of the person. Nobody would answer its question,
+# so what auto would ask about is refused at once, and Claude looks for another way. There is no list of commands and no guard of ours: docs/architect.md
+UNASKED = ["--permission-mode=auto", "--disallowedTools=AskUserQuestion"]
 
 
-def by_itself(program):
-    """Settings of such a chat. program: how to start the gate, see lodging.gate."""
-    return {"permissions": {"allow": ALLOWED, "deny": DENIED}, "hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", **program, "timeout": 170}]}]}}
-
-
-def arguments(copy, alone=None):
-    """alone: how to start the gate of a chat without the person. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
-    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **(by_itself(alone) if alone else {})}
+def arguments(copy, alone=False):
+    """alone: nobody answers this chat. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
+    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **({"permissions": {"denyInsteadOfPrompting": True}} if alone else {})}
     return ["--settings", json.dumps(settings), *(UNASKED if alone else [])]
 
 
-def launch(run, claude, text, copy, find=None, more=(), alone=None):
+def launch(run, claude, text, copy, find=None, more=(), alone=False):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):

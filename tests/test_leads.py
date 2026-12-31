@@ -135,8 +135,8 @@ class LeadCase(Helped):
         self.assertTrue(self.ask("start_chat", job="1", helper="2", task="Полей")["own_copy"])
         args = self.calls[0][0]
         self.assertEqual(args[-2:], ["--model", "sonnet"])
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, **starting.by_itself(self.board.leads.lodging.gate())})
-        self.assertTrue({"--permission-mode=dontAsk", "--disallowedTools=AskUserQuestion"} < set(args))
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, "permissions": {"denyInsteadOfPrompting": True}})
+        self.assertTrue({"--permission-mode=auto", "--disallowedTools=AskUserQuestion"} < set(args))
         self.assertTrue(self.calls[0][1]["input"].decode().endswith(starting.access("claude", self.home, "ru")))
         self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
         # It goes on as it began, after a new start of the board too.
@@ -156,19 +156,18 @@ class LeadCase(Helped):
             job.mkdir(parents=True, exist_ok=True)
             (job / "state.json").write_text(json.dumps({"sessionId": self.full}))
         self.board.leads.all[0]["jobs"][0]["chat"].pop("copy")          # begun before this was kept: nothing is said about its copy
-        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), starting.by_itself(self.board.leads.lodging.gate()))
+        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"denyInsteadOfPrompting": True}})
         self.answer = (1, "", "Workspace not trusted")
         self.ask("plan", jobs=["Полить", "Ещё"])
         self.refused("board.not_trusted", self.ask, "start_chat", job="2", helper="2", task="Полей")
         self.assertEqual(self.windows, [])          # nobody asked for a window
 
-    def test_what_claude_may_without_the_person(self):
-        """Whole tools and no list of commands. The connectors of the person stay closed, and the worst is refused even without the gate."""
-        told = starting.by_itself({"command": "x", "args": []})
-        self.assertTrue({"Read", "Edit", "Write", "Bash", "PowerShell"} <= set(told["permissions"]["allow"]))
-        self.assertFalse([rule for rule in told["permissions"]["allow"] if "mcp" in rule or "(" in rule])
-        self.assertTrue({"Bash(gh release create *)", "PowerShell(git push --force)"} <= set(told["permissions"]["deny"]))
-        self.assertNotIn("bypass", json.dumps(told) + str(starting.UNASKED))
+    def test_claude_works_as_a_usual_chat(self):
+        """No list of commands, no hook and no ban of ours beside the settings of the person: such a list has once stopped all the helpers."""
+        settings = json.loads(starting.arguments(None, True)[1])
+        self.assertEqual(settings, {"permissions": {"denyInsteadOfPrompting": True}})
+        self.assertEqual(starting.UNASKED, ["--permission-mode=auto", "--disallowedTools=AskUserQuestion"])
+        self.assertEqual(starting.arguments(True), ["--settings", '{"worktree": {"bgIsolation": "worktree"}}'])      # a chat of the person keeps its own mode
 
     def test_the_sandbox_of_codex(self):
         """What the person has set stays, and without it the usual work is possible."""
@@ -230,7 +229,6 @@ class LeadCase(Helped):
         for lang in ("ru", "en"):
             for agent in ("claude", "codex", "antigravity"):
                 self.assertNotIn("{", starting.access(agent, self.home, lang))
-            self.assertIn("--match-head-commit", starting.access("claude", self.home, lang))
 
     def test_claude_as_an_architect(self):
         self.board.wait = lambda *a: self.full
@@ -241,7 +239,7 @@ class LeadCase(Helped):
         paper = json.loads(Path(args[-2].partition("=")[2]).read_text(encoding="utf-8"))
         self.assertEqual((paper["port"], paper["token"]), (8770, self.board.leads.all[0]["token"]))
         self.assertEqual(self.board.leads.arguments(self.full, "claude"), args[args.index("--settings"):args.index("--model")] + args[-2:])          # the same when it is woken
-        self.assertIn("--permission-mode=dontAsk", args)
+        self.assertIn("--permission-mode=auto", args)
         self.assertTrue(self.calls[0][1]["input"].decode().startswith(texts.say("board.lead_rules") + "\n" + starting.access("claude", self.home, "ru")))
         self.assertEqual(self.board.leads.arguments("other", "claude"), [])
 
@@ -1113,35 +1111,24 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
         self.assertEqual((now["port"], now["mcpServers"]["eyebright"]["command"] == server["command"]), (9000, False))
         self.assertEqual([p for p in (self.home / "data" / "architect").iterdir()], [Path(now["mcpServers"]["eyebright"]["args"][2]).parent])
 
-    def test_the_gate_outlives_an_update(self):
-        """Claude calls it by the path the chat began with, and between two calls nothing of it runs."""
+    def test_the_guard_of_an_old_chat_outlives_an_update(self):
+        """A chat begun by 1.27.0 calls gate.py from its copy as long as Claude keeps the chat."""
         leads, folder = self.board.leads, self.home / "data" / "architect"
         leads.lodging = board.leading.lodging.Lodging(folder, self.fake_python())
         self.lead()
         self.ask("plan", jobs=["Полить"])
         self.board.wait = lambda *a: self.full
-        self.calls.clear()
         self.ask("start_chat", job="1", helper="2", task="Полей")
-        hook = lambda args: json.loads(args[args.index("--settings") + 1])["hooks"]["PreToolUse"][0]["hooks"][0]
-        first = hook(self.calls[0][0])
-        paths = Path(first["command"]), Path(first["args"][2])
-        for path in paths:
-            self.assertIn(folder, path.parents)
-            self.assertFalse({self.home / "Programs", test_board.ROOT} & set(path.parents))
-        self.assertEqual(paths[1].read_bytes(), (test_board.ROOT / "board" / "gate.py").read_bytes())
-        # The program is updated twice, and the board begins anew. Claude keeps the chat, though it is stopped.
+        chat = leads.all[0]["jobs"][0]["chat"]
+        self.assertNotIn("gate", chat)
+        chat["gate"], old = "0123456789ab", folder / "0123456789ab"
+        old.mkdir()
+        (old / "gate.py").write_text("")
         job = self.home / ".claude" / "jobs" / self.full[:8]
         job.mkdir(parents=True)
-        for python in (b"3.15", b"3.16"):
-            leads = self.board.leads = leading.Leads(self.board, self.home)
-            leads.lodging = board.leading.lodging.Lodging(folder, self.fake_python(python))
-            leads.serve(9000)
-            self.assertTrue(all(p.is_file() for p in paths))
-            self.assertEqual(len(list(folder.iterdir())), 2)            # and nothing that nobody needs
-        # Claude has forgotten it: it goes on with the new gate, and the old copy may go.
+        leads.serve(9000)
+        self.assertTrue((old / "gate.py").is_file())
         job.rmdir()
-        self.assertNotEqual(hook(leads.arguments(self.full, "claude"))["command"], first["command"])
-        job.mkdir()
         leads.serve(9000)
         self.assertEqual([p.name for p in folder.iterdir()], [leads.lodging.name()])
 
