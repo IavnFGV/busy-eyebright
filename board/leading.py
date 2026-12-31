@@ -3,6 +3,7 @@
 It is an MCP server for that chat: board/architect.py speaks to the chat, and passes every call here. A chat may do only what its token allows: start the helpers
 the person has chosen, and write to those it has started itself. When it stops, another one goes on from what is kept here. docs/architect.md. Python 3.8+, no packages.
 """
+import contextlib
 import json
 import random
 import re
@@ -10,15 +11,14 @@ import secrets
 import sys
 import threading
 import time
-from pathlib import Path
 
 import keeping
 import leaving
+import lodging
 import mark
 import starting
 import texts
 
-HERE = Path(__file__).resolve().parent
 SERVER = "eyebright"
 AT_ONCE = 4             # helpers that work at the same moment: a mistake of an architect must not spend a whole limit
 MOST = 60               # helpers of one architect
@@ -26,6 +26,7 @@ JOBS = 60
 LONG = 2000             # letters of a word about a job
 FRESH = 60              # seconds after a message while the cards may still show what was before it
 WAIT = 45               # an answer to the architect must come before its program loses patience
+READS = 150             # seconds a call may wait until a board that has just started has read the chats; less than the patience of architect.py
 PLAIN = re.compile(r"[\w.:-]{1,80}")
 WORKS = ("works", "back")
 
@@ -42,6 +43,7 @@ def short(text, long=LONG):
 class Leads:
     def __init__(self, board, folder):
         self.board, self.file, self.folder = board, folder / "board-leads.json", folder / "leads"
+        self.lodging = lodging.Lodging(folder / "architect")
         self.lock, self.lost, self.port = threading.RLock(), None, None
         self.coming = {}        # by the key of the press: a lead whose chat has not begun yet
         self.starting = {}      # jobs whose chats begin at this moment
@@ -75,18 +77,31 @@ class Leads:
 
     def write_paper(self, lead):
         paper = self.paper(lead)
-        server = {"command": sys.executable, "args": ["-X", "utf8", str(HERE / "architect.py"), str(paper)]}
-        keeping.write(paper, {"port": self.port, "token": lead["token"], "mcpServers": {SERVER: server}})
+        try:
+            server = self.lodging.command(paper)
+        except OSError as error:
+            raise texts.Refusal("board.not_saved", error=error) from None
+        self.hand_paper(lead, server)
         return paper, server
 
+    def hand_paper(self, lead, server):
+        keeping.write(self.paper(lead), {"port": self.port, "token": lead["token"], "mcpServers": {SERVER: server}})
+
     def serve(self, port):
-        """The board may listen on another port after a new start."""
+        """The board may listen on another port after a new start. Those who work now read it from their papers."""
         self.port = port
         for lead in self.all:
-            try:
-                self.write_paper(lead)
-            except texts.Refusal:
-                continue
+            for pause in (.1, .3, 1, 0):
+                try:
+                    self.write_paper(lead)
+                    break
+                except texts.Refusal:           # Windows does not replace a paper at the moment it is read
+                    time.sleep(pause)
+            else:           # no room for a copy: who works now needs only the port
+                with contextlib.suppress(OSError, ValueError, KeyError, texts.Refusal):
+                    self.hand_paper(lead, json.loads(self.paper(lead).read_text(encoding="utf-8"))["mcpServers"][SERVER])
+        with contextlib.suppress(OSError):
+            self.lodging.sweep()
 
     def tools(self, lead, agent):
         """Arguments that give the tools of an architect to its chat."""
@@ -286,6 +301,9 @@ class Leads:
         a = given.get("given")
         if not do or not isinstance(a, dict):
             raise ValueError("wrong request")
+        end = time.time() + READS
+        while not self.board.data.get("ready") and time.time() < end:       # the architect asks at once after an update: a chat not read yet would look lost
+            time.sleep(.2)
         return {"told": do(lead, {**a, "key": given.get("key")})}
 
     def one(self, lead, a):

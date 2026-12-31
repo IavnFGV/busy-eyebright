@@ -1,8 +1,10 @@
 """An architect and the chats it begins: board/leading.py and board/architect.py."""
+import http.server
 import io
 import json
 import subprocess
 import sys
+import threading
 import time
 import types
 import unittest
@@ -271,6 +273,131 @@ class LeadCase(Helped):
         self.assertFalse(anew.answers("chat"))
         anew.running["chat"] = board.sending.Left(__import__("os").getpid(), 1)       # the number is given to another program
         self.assertFalse(anew.answers("chat"))
+
+    def fake_python(self, words=b"3.14"):
+        """The embedded Python as it lies in the installed program."""
+        home = self.home / "Programs" / "app" / "python"
+        (home / "Lib" / "__pycache__").mkdir(parents=True, exist_ok=True)
+        for name, body in {"python.exe": words, "python314._pth": b".", "Lib/a.py": b"a", "Lib/__pycache__/a.pyc": b"x"}.items():
+            (home / name).write_bytes(body)
+        return home / "python.exe"
+
+    def paper(self):
+        return json.loads(self.board.leads.paper(self.board.leads.all[0]).read_text(encoding="utf-8"))
+
+    def test_an_architect_does_not_live_in_the_program(self):
+        leads = self.board.leads
+        leads.lodging = board.leading.lodging.Lodging(self.home / "data" / "architect", self.fake_python())
+        self.lead()
+        server = self.paper()["mcpServers"]["eyebright"]
+        for path in (Path(server["command"]), Path(server["args"][2])):
+            self.assertTrue(path.is_file())
+            self.assertIn(self.home / "data" / "architect", path.parents)
+            self.assertFalse({self.home / "Programs", test_board.ROOT} & set(path.parents))
+        self.assertIn(json.dumps(server["command"]), " ".join(self.begun[0][0]))         # Codex is told the same
+        self.assertEqual(sorted(p.name for p in Path(server["command"]).parent.rglob("*") if p.is_file()), ["a.py", "python.exe", "python314._pth"])
+        self.assertEqual(Path(server["args"][2]).read_bytes(), (test_board.ROOT / "board" / "architect.py").read_bytes())
+        # The next build has another Python: a new copy, and nobody works from the old one.
+        leads.lodging = board.leading.lodging.Lodging(self.home / "data" / "architect", self.fake_python(b"3.15"))
+        leads.serve(9000)
+        now = self.paper()
+        self.assertEqual((now["port"], now["mcpServers"]["eyebright"]["command"] == server["command"]), (9000, False))
+        self.assertEqual([p for p in (self.home / "data" / "architect").iterdir()], [Path(now["mcpServers"]["eyebright"]["args"][2]).parent])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows holds the program of a live process")
+    def test_a_copy_somebody_works_from_stays_whole(self):
+        import shutil
+        lodge = board.leading.lodging.Lodging(self.home / "architect", self.fake_python())
+        lodge.command("x")
+        old = lodge.own()[0]
+        exe = old / "python" / "python.exe"
+        shutil.copyfile(Path(__import__("os").environ["SystemRoot"]) / "System32" / "PING.EXE", exe)
+        whole = sorted(old.rglob("*"))
+        process = subprocess.Popen([str(exe), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=0x08000000)
+        try:
+            newer = board.leading.lodging.Lodging(self.home / "architect", self.fake_python(b"3.15"))
+            newer.sweep()
+            self.assertEqual(sorted(old.rglob("*")), whole)
+        finally:
+            process.kill()
+            process.wait(10)
+        newer.sweep()
+        self.assertFalse(old.exists())
+
+    def test_no_room_for_a_copy(self):
+        self.lead()
+        was, leads = self.paper(), self.board.leads
+        with unittest.mock.patch.object(leads.lodging, "command", side_effect=OSError("full")), unittest.mock.patch.object(leading.time, "sleep"):
+            leads.serve(9000)
+            self.assertEqual(self.paper(), {**was, "port": 9000})
+            self.refused("board.not_saved", self.lead, key="press-0002")
+
+    def test_a_question_waits_for_the_first_reading(self):
+        self.lead()
+        ready = self.board.data
+        self.board.data = {"ready": False}
+        with unittest.mock.patch.object(leading.time, "sleep", side_effect=lambda _: setattr(self.board, "data", ready)) as slept:
+            self.ask("state")
+        self.assertEqual(slept.call_count, 1)
+
+    def test_the_board_is_away_for_a_while(self):
+        """An update: the board leaves in the middle of an answer, then nobody listens, then it is on another port."""
+        paper, asked, closed = self.home / "paper.json", [], []
+
+        class Board(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                if self.server.leaves:
+                    self.server.leaves = False
+                    return self.connection.close()
+                body = json.dumps({"told": {"port": self.server.server_port}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        def serve(leaves):
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Board)
+            server.leaves = leaves
+            threading.Thread(target=server.serve_forever, args=(.05,), daemon=True).start()
+            closed.append(server)
+            paper.write_text(json.dumps({"token": "t", "port": server.server_port}))
+            return server
+
+        def stop(server):
+            server.shutdown()
+            server.server_close()
+        serve(True)
+
+        def pause(_):
+            if len(closed) == 1:
+                stop(closed[0])
+                closed.append(None)
+            elif len(closed) == 2:
+                serve(False)
+        with unittest.mock.patch.object(architect.time, "sleep", pause):
+            text, bad = architect.pass_on(paper, "read_chat", {"job": "1"}, "key-1")
+        self.assertEqual((json.loads(text), bad), ({"port": closed[-1].server_port}, False))
+        self.assertEqual([a["key"] for a in asked], ["key-1"] * 2)
+        # What must not be done twice is not repeated by itself.
+        closed[-1].leaves = True
+        with unittest.mock.patch.object(architect.time, "sleep", side_effect=AssertionError):
+            text, bad = architect.pass_on(paper, "start_chat", {"job": "1"}, "key-2")
+        self.assertTrue(bad and "not known" in text)
+        self.assertEqual(len(asked), 3)
+        # But when nobody has heard it, it waits too, and not for ever.
+        stop(closed[-1])
+        clock = iter(range(0, 10000, 50))
+        with unittest.mock.patch.object(architect, "time", types.SimpleNamespace(time=lambda: next(clock), sleep=lambda _: None)):
+            text, bad = architect.pass_on(paper, "start_chat", {"job": "1"}, "key-3")
+        self.assertTrue(bad and "does not answer" in text)
+        self.assertLess(architect.PATIENCE, architect.LONG)
+        self.assertLess(architect.LONG, 240)        # tool_timeout_sec of Codex
+        paper.unlink()
+        self.assertTrue(architect.pass_on(paper, "state", {}, "key-4")[1])
 
     def test_the_chats_are_named_by_their_jobs(self):
         session = self.lead()

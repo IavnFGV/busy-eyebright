@@ -31,6 +31,8 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
     internal Diary Diary => diary;
     private bool Apart => demo || stand != null || Still;
 
+    internal string Python => files.Python;
+
     /// <summary>What is known about the board now.</summary>
     internal BoardState State => before ?? board?.State ?? new(BoardStage.Starting);
 

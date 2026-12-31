@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -179,6 +180,27 @@ public sealed class Tests
 
     /// <summary>A copy that does not answer must not look as if all is well. A build that cannot answer is believed.</summary>
     [Fact]
+    public void ArchitectsOfAnOlderVersionAreFoundByName()
+    {
+        var data = Directory.CreateTempSubdirectory("Очанка ").FullName;
+        var paper = Path.Combine(data, "leads", "0123456789ab.json");
+        File.WriteAllText(Path.Combine(data, "board-leads.json"), """[{"token":"ffff","title":"Another"},{"token":"0123456789abcdef","title":"Полить сад"}]""");
+        Assert.Equal("Полить сад", Architects.Name(paper));
+        Assert.Equal(Speech.Text("architects.nameless"), Architects.Name(Path.Combine(data, "leads", "eeeeeeeeeeee.json")));
+        Assert.Equal(Speech.Text("architects.nameless"), Architects.Name(Path.Combine(data, "no", "leads", "0123456789ab.json")));
+        Assert.Null(Architects.Paper(@"""D:\App\python.exe"" -B D:\App\servicein\claude-board --child --data D:\data"));
+        Assert.Equal(@"D:\data\leads\a.json", Architects.Paper(@"D:\App\python.exe -X utf8 D:\App\serviceoard\architect.py D:\data\leads\a.json"));
+
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true };
+        foreach (var word in new[] { "/k", "rem", Path.Combine(data, "architect.py"), paper }) start.ArgumentList.Add(word);
+        using var process = Process.Start(start)!;
+        try { Assert.Equal(["Полить сад"], Architects.Old(start.FileName)); }
+        finally { process.Kill(); process.WaitForExit(); }
+        Assert.Empty(Architects.Old(start.FileName));
+        Directory.Delete(data, true);
+    }
+
+    [Fact]
     public void SecondCopyWaitsForAnAnswer()
     {
         var name = @"Local\BusyEyebright.Tests." + Guid.NewGuid().ToString("N");
@@ -254,7 +276,7 @@ public sealed class Tests
         AppFolder.Path = path;
         Assert.True(problem == null, problem?.ToString());
         Assert.True(code == 0, Pictures.Problem?.ToString());
-        Assert.Equal(1 + 2 + 4 * (17 + 4 + 6 + 5 + 1 + 2 + 5), Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(1 + 2 + 4 * (17 + 4 + 6 + 5 + 1 + 2 + 5 + 1), Directory.GetFiles(folder, "*.png").Length);
     }
 
     [Theory]
@@ -283,6 +305,14 @@ public sealed class Tests
                 .Where(part => part.Name is not ("PART_Close" or "PART_Hide")).Select(AutomationProperties.GetName))); // Busy Garden does not change these two.
             Assert.Empty(words.Where(text => Regex.IsMatch(text, "[А-Яа-яЁё]") && text != "Русский").Distinct());
         }
+
+        // An update waits for the architects of an older version, by their names.
+        settings.Section = 2;
+        settings.WaitFor(["Garden", "Greenhouse"]);
+        await Pictures.Settle();
+        Assert.Contains(Parts<TextBlock>(settings), block => block.IsVisible && block.Text.Contains("“Garden”, “Greenhouse”"));
+        settings.WaitFor([]);
+        Assert.DoesNotContain(Parts<TextBlock>(settings), block => block.Text.Contains("Greenhouse"));
 
         // The page cannot leave the board or ask anybody else.
         await Until(() => board.Page.Ready);
