@@ -214,6 +214,27 @@ class LeadCase(Helped):
         self.board.show_leads()
         self.assertEqual((self.board.data["leads"], list((self.home / "leads").glob("*.json"))), ([], []))
 
+    def test_a_chat_without_a_window_says_so(self):
+        session = self.lead()
+        self.codex_id = lambda _: session
+        self.now = time.time()
+        self.codex(0, (0.01, "user", "Полей сад"), entry="codex_exec", source="exec", cwd=self.given["folder"])
+        with unittest.mock.patch.object(board.Place, "codex_open", lambda place, key: True):
+            self.board.refresh()
+            card = next(c for c in self.board.data["cards"] if c["session"] == session)
+            self.assertEqual((card["live"], card["job"], card["windowless"], card["col"]), (True, None, True, "now"))
+            self.board.sender.running.clear()           # the same chat in a terminal of somebody
+            self.board.refresh()
+            card = next(c for c in self.board.data["cards"] if c["session"] == session)
+            self.assertEqual((card["live"], card["windowless"]), (True, False))
+        # Stopped from the chat itself: its log goes on saying that it works.
+        self.board.sender.running[session] = self.processes[0]
+        self.board.refresh()
+        self.board.sender.kill = lambda process: setattr(process, "over", 1)
+        self.board.stop(session)
+        card = next(c for c in self.board.data["cards"] if c["session"] == session)
+        self.assertEqual((card["windowless"], card["col"], card["note"]), (False, "stuck", texts.say("board.cut")))
+
     def test_marks_are_closed_by_accept(self):
         board.mark.write(self.board.marks, {"id": "k7m2p", "col": "later", "at": self.now, "title": "Полить", "cwd": self.given["folder"], "project": "garden"})
         self.board.refresh()

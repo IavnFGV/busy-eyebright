@@ -44,6 +44,37 @@ def talk(text):
     input("> ")
 
 
+def work(args, seconds):
+    """`codex exec`: works without a terminal and says a word every three seconds. The chat is locked while it goes on, as by the real one."""
+    import msvcrt
+    now, root = f"{int(time.time() * 1000):012x}", Path.home() / ".codex"
+    key = args[-2] if "resume" in args else f"{now[:8]}-{now[8:]}-7000-8000-{uuid.uuid4().hex[:12]}"
+    text, turn = sys.stdin.buffer.read().decode("utf-8").strip(), uuid.uuid4().hex
+    file = next((root / "sessions").rglob(f"*{key}.jsonl"), None) or root / "sessions" / time.strftime("%Y/%m/%d") / f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S')}-{key}.jsonl"
+    new, lock = not file.exists(), root / "thread-writer-locks" / f"{key}.lock"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    lock.parent.mkdir(exist_ok=True)
+
+    def write(kind, **what):
+        with open(file, "a", encoding="utf-8", newline="\n") as out:
+            out.write(json.dumps({"timestamp": later(0).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "type": kind, "payload": what}, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    def said(who, what):
+        write("event_msg", type="item_completed", thread_id=key, turn_id=turn, item={"type": who, "id": "i", "content": [{"type": "text", "text": what}]})
+    with open(lock, "wb") as held:
+        msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+        say({"type": "thread.started", "thread_id": key})
+        if new:
+            write("session_meta", id=key, originator="codex-tui", source="cli", cwd=str(Path.cwd()))
+        write("event_msg", type="task_started", turn_id=turn)
+        write("turn_context", cwd=str(Path.cwd()), model="gpt-played")
+        said("UserMessage", text)
+        for n in range(1, seconds // 3 + 1):
+            time.sleep(3)
+            said("AgentMessage", f"Шаг {n}.")
+        write("event_msg", type="task_complete", turn_id=turn, last_agent_message="Готово.")
+
+
 def show(frames, inline):
     """A closed chat of Claude goes on: a whole screen drawn anew again and again, as the real one does while it works, so that the keeper has a long past. Inline, as Codex does, all of it stays above and can be scrolled."""
     sys.stdout.reconfigure(encoding="utf-8")
@@ -108,6 +139,8 @@ def main():
     if name == "codex" and (not args or args[0] == "--"):
         wait()
         return talk(" ".join(args[1:]))
+    if name == "codex" and args[0] == "exec":
+        return work(args, json.loads(file.read_text(encoding="utf-8")).get("works", 60))
     if name == "claude" and "--bg" in args:        # so a closed chat goes to the keeper, as those of Codex do
         sys.exit("Workspace not trusted.")
     if name == "claude" and "--resume" in args and "stream-json" not in args:

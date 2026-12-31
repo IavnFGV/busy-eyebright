@@ -531,6 +531,7 @@ class Sender:
         self.letters = {}       # by the key of the press: a second press gets the end of the first one
         self.store = Path(folder) / "board-answers.json"
         # Programs that a chat answers in: a second one beside would split it. They outlive the board.
+        self.ended = {}         # when the person or an architect has stopped such a program
         self.running = {k: Left(*x) for k, x in keeping.read(self.store, dict).items() if isinstance(x, list) and len(x) == 2} if WIN else {}
 
     def runs(self, session, process):
@@ -618,6 +619,7 @@ class Sender:
     def end(self, session):
         """Stop a program that a chat answers in."""
         self.kill(self.running[session])
+        self.ended[session] = time.time()
 
     def reply(self, given):
         """write() for the person and for an architect."""
