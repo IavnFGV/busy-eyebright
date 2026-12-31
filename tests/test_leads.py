@@ -840,7 +840,7 @@ class LeadCase(Helped):
         session = self.led(2)
         self.answered(1, "Полита.")
         self.ask("accept", job="1", checked="мокро")
-        self.ask("stop_chat", job="2")
+        self.answered(2, "Нет воды.")
         self.ask("finish", summary="Полито", outcomes=[{"job": "2", "outcome": "not_done", "text": "Нет воды"}])
         self.turn("Полито.")
         self.assertFalse([c for c in self.board.data["cards"] if c.get("kids") or c.get("lead")])
