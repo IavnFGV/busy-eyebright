@@ -9,7 +9,7 @@ import sending
 import starting
 import texts
 
-FIELDS = ("place", "folder", "agent", "account", "text", "copy", "release", "files", "model")
+FIELDS = ("place", "folder", "agent", "account", "text", "copy", "hold", "files", "model")
 
 
 class Plans:
@@ -104,4 +104,4 @@ def checked(given):
     if len(what["text"]) > starting.LONGEST or given["agent"] != "claude" and len(what["text"].encode("utf-16-le", "replace")) // 2 > starting.LINE:
         raise texts.Refusal("board.too_long")
     claude = given["agent"] == "claude"
-    return {**what, "account": what["account"] if claude else None, "copy": claude and bool(what["copy"]), "release": bool(what["release"])}
+    return {**what, "account": what["account"] if claude else None, "copy": claude and bool(what["copy"]), "hold": bool(what["hold"])}

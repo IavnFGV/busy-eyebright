@@ -2004,7 +2004,7 @@ class Board:
             raise ValueError("wrong request")
         files = [f["id"] for f in planning.tidy(given.get("files"))]
         # Said in the chat itself: every agent understands it, and the person sees what was allowed.
-        release = "\n\n" + texts.say("board.release", given.get("lang") or "ru") if given.get("release") and (text.strip() or files) else ""
+        hold = "\n\n" + texts.say("board.hold", given.get("lang") or "ru") if given.get("hold") and (text.strip() or files) else ""
         with self.starting:         # the second press waits here and gets the chat of the first one
             if key in self.made:
                 return self.made[key]
@@ -2028,7 +2028,7 @@ class Board:
                 raise texts.Refusal("board.no_program", name=starting.OTHERS[given["agent"]])
             if files and not given.get("window"):
                 text, pictures, begun = self.sender.first(place, given["agent"], text.strip(), files)
-            text = text.rstrip() + release
+            text = text.rstrip() + hold
             if given["agent"] != "claude":
                 text = text.strip().replace("\0", "")
                 if leads or quiet:
