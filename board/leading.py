@@ -242,6 +242,8 @@ class Leads:
         if lead.get("over"):
             return "done", lead["over"]["text"]
         how, words = self.look(lead["chat"], cards)
+        if how == "stuck" and lead["chat"].get("agent") == "claude" and self.board.permission(lead["chat"].get("session")):
+            words = texts.say("board.permission")           # nobody but the person can help the architect itself
         if how == "done" and lead.get("wakes") and (not lead.get("reminded") or lead.get("letter") or self.unread(lead, lead["chat"]) or self.works(lead, cards) or self.news(lead, cards)):
             return "waits", ""
         return ("works", "") if how == "works" else ("asks", words) if how == "asks" else ("stopped", words if how == "stuck" else "")
@@ -482,7 +484,7 @@ class Leads:
             return word and {"state": "came" if word.get("read") else "waits"}
         if pressed():
             return pressed()
-        if not self.unread(lead, chat):
+        if not self.unread(lead, chat) and not self.board.sender.answers(session):          # a chat begun a moment ago has no log yet, but its program is known
             try:
                 return self.board.sender.reply({"session": session, "text": text, "files": files, "key": key})
             except texts.Refusal as error:
@@ -527,8 +529,8 @@ class Leads:
         self.board.show_leads()
 
     def letters(self, lead, chat, cards):
-        """What the page says about them."""
-        words = [w for w in lead.get("words", []) if w["session"] == chat.get("session") and time.time() - w.get("read", time.time()) < READ]
+        """What the page says about them. One that was read is named for a while, until something newer is said to the chat."""
+        words = [w for w in lead.get("words", []) if w["session"] == chat.get("session") and (not w.get("read") or time.time() - w["read"] < READ and w["read"] >= (chat.get("asked") or 0))]
         if not words:
             return []
         how, going, why = self.look(chat, cards)[0], self.going(lead), self.later.get(self.desk(lead, chat)[0], (0, 0, None))[2]

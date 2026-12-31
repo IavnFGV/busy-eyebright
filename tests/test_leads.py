@@ -122,6 +122,7 @@ class LeadCase(Helped):
         self.assertEqual((told["stage"], told["text"], told["hand"], told["title"], told["session"]), ("done", "Полито", "Посмотреть на перец", "Сад полит", session))
         self.assertEqual([(j["state"], j["said"]) for j in told["jobs"]], [("ok", "земля мокрая"), ("undone", "Проверка не нужна")])
         # The person has found something wrong: the same architect goes on.
+        self.processes[0].over = 0
         self.board.leads.press({"id": told["id"], "what": "bug", "text": "Перец завял", "key": "press-bug-1"})
         self.assertIn("Перец завял", self.replies[-1]["text"])
         self.assertEqual(self.shown()["stage"], "works")
@@ -138,8 +139,21 @@ class LeadCase(Helped):
         self.assertTrue({"--permission-mode=auto", "--disallowedTools=AskUserQuestion"} < set(args))
         self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
         # It goes on as it began, after a new start of the board too.
-        again = leading.Leads(self.board, self.home).arguments(self.full, "claude")
+        again_leads = leading.Leads(self.board, self.home)
+        again_leads.port, again_leads.begin = 8770, lambda job: job()
+        again = again_leads.arguments(self.full, "claude")
         self.assertEqual(again, args[args.index("--settings"):args.index("--model")])
+        # Claude makes a copy of a chat it still keeps when it is given anything beside its number.
+        self.board.leads, place = again_leads, self.board.places["Windows"]
+        chat = types.SimpleNamespace(session=self.full, home=None)
+        for kept in (False, True):
+            self.calls.clear()
+            self.answer = (0, "backgrounded · " + self.full[:8], "")
+            self.board.sender.background(place, chat, None, "Полей ещё")
+            self.assertEqual(self.calls[0][0][1:], ["--bg", "--resume", self.full, *([] if kept else again)])
+            job = self.home / ".claude" / "jobs" / self.full[:8]
+            job.mkdir(parents=True, exist_ok=True)
+            (job / "state.json").write_text(json.dumps({"sessionId": self.full}))
         self.board.leads.all[0]["jobs"][0]["chat"].pop("copy")          # begun before this was kept: nothing is said about its copy
         self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"denyInsteadOfPrompting": True}})
         self.answer = (1, "", "Workspace not trusted")
@@ -514,6 +528,10 @@ class LeadCase(Helped):
         self.turn()
         self.assertEqual(len([h for h in self.heard() if "бочки" in h]), 1)
 
+    def test_a_word_to_a_chat_that_has_no_log_yet(self):
+        self.lead()
+        self.assertEqual(self.board.leads.reply({"session": CODEX.format(0), "text": "Из бочки", "key": "press-word-1"}), {"state": "waits"})
+
     def test_a_word_goes_with_the_news(self):
         self.led(1)
         self.say("Поливай из бочки")
@@ -693,6 +711,9 @@ class LeadCase(Helped):
         self.assertEqual(state()[1], texts.say("board.lead_permission"))
         self.board.leads.step(self.board.data["cards"], time.time())
         self.assertIn(texts.say("board.lead_permission"), self.woken()[-1])
+        # The architect itself stands so: that is for the person.
+        lead = {**self.board.leads.all[0], "chat": {**chat}, "jobs": []}
+        self.assertEqual(self.board.leads.stage(lead, self.board.data["cards"]), ("stopped", texts.say("board.permission")))
         self.board.lives[self.full]["waits"] = "input needed"
         self.assertEqual(self.board.permission(self.full), 0)
 
@@ -811,6 +832,7 @@ class LeadCase(Helped):
 
     def test_one_job_goes_back(self):
         lead = self.ended()
+        self.processes[0].over = 0
         press = lambda **given: self.board.leads.press({"id": lead["id"], "what": "bug", "key": "press-bug-2", **given})
         self.refused("board.no_bug", press, job="2", text=" ")
         self.refused("board.lead_not_asked", press, job="4", text="Сухо")

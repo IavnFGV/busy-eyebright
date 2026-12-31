@@ -777,8 +777,9 @@ class Sender:
             done = self.board.run(start, input=given, capture_output=True, timeout=120, creationflags=HIDDEN, **options)
             return done.returncode, *(starting.COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
         before = {live["job"] for live in place.live().values()}
+        more = [] if place.keeps(chat.session) else self.board.leads.arguments(chat.session, "claude")        # who is still kept has its own ones, and with any others Claude would begin a copy
         try:
-            code, out, err = claude(["--bg", "--resume", chat.session, *self.board.leads.arguments(chat.session, "claude")], text.encode("utf-8"))
+            code, out, err = claude(["--bg", "--resume", chat.session, *more], text.encode("utf-8"))
         except FileNotFoundError:
             raise texts.Refusal("board.no_claude") from None
         job = starting.STARTED.search(out)

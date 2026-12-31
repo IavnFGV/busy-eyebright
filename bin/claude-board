@@ -760,6 +760,16 @@ class Place:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
+    def keeps(self, session):
+        """Whether Claude still keeps a chat in the background, though it may be stopped: with it all it was started with."""
+        for _, folder in self.settings():
+            try:
+                if json.loads((folder / "jobs" / session[:8] / "state.json").read_text(encoding="utf-8")).get("sessionId") == session:
+                    return True
+            except (OSError, ValueError, AttributeError):
+                continue
+        return False
+
     def over(self, since, held):
         """Chats in the background that Claude still keeps, by their sessions: the lately changed ones and those whose folder is in held."""
         found = {}
