@@ -30,7 +30,7 @@ FRESH = 60              # seconds after a message while the cards may still show
 WAIT = 45               # an answer to the architect must come before its program loses patience
 READS = 150             # seconds a call may wait until a board that has just started has read the chats; less than the patience of architect.py
 PAUSES = (15, 30, 60, 120)      # seconds until a letter that was not taken is tried again
-LETTER, WORDS = 10, 4000        # helpers in one letter and letters of all their words: a console of Claude takes 8000
+LETTER, WORDS = 10, 2000        # helpers in one letter and letters of all their words: read_chat gives the rest
 PLAIN = re.compile(r"[\w.:-]{1,80}")
 WORKS = ("works", "back")
 TOLD = {"done": lambda *a, **k: texts.say("board.lead_done", *a, **k), "asks": lambda *a, **k: texts.say("board.lead_asks", *a, **k),
@@ -318,8 +318,10 @@ class Leads:
         except Exception as error:      # the letter must outlive any failure
             sure = isinstance(error, (ValueError, KeyError)) and getattr(error, "key", "") != "board.not_saved"        # surely nothing was sent
             self.put_off(lead, error)
+            if getattr(error, "key", "") == "board.left_typed":
+                letter["typed"] = True          # it stands in the line of the chat: only the same words can be sent on from there
             with self.lock, contextlib.suppress(texts.Refusal):
-                if sure:
+                if sure and not letter.get("typed"):
                     lead["letter"] = None
                 self.keep()
             return
@@ -337,6 +339,8 @@ class Leads:
         letter, chat = lead["letter"], lead["chat"]
         if self.board.sender.came(chat["session"], letter["text"]):
             return self.settle(lead, letter)
+        if letter.get("typed"):
+            return self.wake(lead, letter)
         with self.lock, contextlib.suppress(texts.Refusal):
             if letter.get("asked", chat.get("asked")) == chat.get("asked"):          # nobody has written to it since
                 chat.update(letter["before"])

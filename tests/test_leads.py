@@ -389,6 +389,25 @@ class LeadCase(Helped):
         self.assertIn("Полита.", self.woken()[0])
         self.assertEqual((self.shown()["asleep"], len(self.woken())), (None, 1))
 
+    def test_a_letter_left_in_the_line(self):
+        """The same words go on from there: a new letter would find somebody's draft."""
+        self.led(1)
+        self.turn()
+        tried = []
+
+        def left(given):
+            tried.append(given["text"])
+            raise texts.Refusal("board.left_typed" if len(tried) == 1 else "board.has_draft")
+        good, self.board.sender.write, self.board.sender.came = self.board.sender.write, left, lambda session, text: False
+        self.answered(1, "Полита.")
+        for n in range(3):
+            if n == 2:
+                self.board.sender.write = good
+            self.board.leads.later = {k: (0, *x[1:]) for k, x in self.board.leads.later.items()}
+            self.board.refresh()
+        self.assertEqual((len(tried), self.woken(), self.shown()["asleep"], self.board.leads.all[0]["letter"]), (3, [tried[0]], None, None))
+        self.assertEqual(len(set(tried)), 1)
+
     def test_nobody_knows_whether_a_letter_has_come(self):
         self.led(1)
         self.turn()

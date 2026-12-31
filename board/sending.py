@@ -239,6 +239,9 @@ def box(cells, pale=False):
             if end:
                 return "\n".join([words(cells[i][1:], pale), *(words(cells[j], pale) for j in range(i + 1, end))]).strip()
             return None
+        if re.match("─+ ↑ \\d+ more ─", rows[i - 1]) and not rows[i].startswith("──"):         # a long text: only its end is seen, without the sign of its beginning
+            end = next((j for j in range(i, len(rows)) if rows[j].startswith("──")), None)
+            return "\n".join(words(cells[j], pale) for j in range(i, end)).strip() if end else None
     return None
 
 
@@ -550,7 +553,7 @@ class Sender:
                 self.kill(process)
 
     def runs(self, session, process):
-        at = WIN and born(process.pid)
+        at = WIN and process.poll() is None and born(process.pid)
         process.since = since(at) if at else time.time()
         with self.lock:
             self.running[session] = process
@@ -835,12 +838,13 @@ class Sender:
                 raise texts.Refusal("board.many_questions")
             if ready is None or not same():
                 raise texts.Refusal("board.not_ready")
-            if ready:
+            stands = not asks and len(letters(ready)) >= 20 and letters(text).endswith(letters(ready))         # typed the last time, and it was not seen then
+            if ready and not stands:
                 raise texts.Refusal("board.has_draft")
-            for piece in pieces(text):
+            for piece in [] if stands else pieces(text):
                 console.type(piece)
                 time.sleep(0.03)
-            if text.endswith(("\\", '"')):       # before Enter the first would mean a new line, and after the name of a file a hint may be open
+            if not stands and text.endswith(("\\", '"')):       # before Enter the first would mean a new line, and after the name of a file a hint may be open
                 console.type(BEGIN + " " + END)
             tail = letters(text)[-8:]
             whole = (lambda cells: box(cells, True)) if not asks else choice

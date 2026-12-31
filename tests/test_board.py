@@ -3600,6 +3600,18 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         self.assertEqual((self.reply(self.KEY, "@файл"), typed[1:]), ("came", ["@файл", "closed"]))
         self.console(self.line_of, typed)
         self.assertEqual(self.reply(self.KEY, "без следа"), "unknown")
+        # Of a long text only the end is seen, and the sign of the line is gone. One left there the last time is only sent on.
+        def tall(text):
+            rows = text.split("\n")
+            return self.line_of(text) if len(rows) < 6 else "\x1b[2J\x1b[H● готово\r\n─── ↑ 7 more ───── чат ─\r\n" + "\r\n".join("  " + r for r in rows[-5:]) + "\r\n" + "─" * 40 + "\r\n  auto mode on"
+        long = "\n".join(f"строка номер {n}" for n in range(12))
+        self.console(tall, typed, self.KEY)
+        typed.clear()
+        self.assertEqual((self.reply(self.KEY, long), typed[1:]), ("came", [long, "closed"]))
+        self.console(lambda text: tall(long + text), typed)
+        typed.clear()
+        self.assertEqual((self.reply(self.KEY, long), set(typed[1:])), ("unknown", {"", "closed"}))       # nothing is typed over it
+        self.assertEqual(self.refused(self.KEY, "другое"), "has_draft")
         # A pale hint is not a draft, a draft of the person is not touched.
         self.console(lambda text: self.line_of(text, "" if text else "\x1b[2mпопробуйте это\x1b[22m"), typed, self.KEY)
         self.assertEqual(self.reply(self.KEY, "да"), "came")
