@@ -177,12 +177,21 @@ class LeadCase(Helped):
         self.assertTrue({'sandbox_mode="workspace-write"', 'approval_policy="never"', "sandbox_workspace_write.network_access=true"} < set(told))
         self.assertEqual(json.loads(told[-1].partition("=")[2]), [str(folder.parent), str(folder / ".git")])
         for text, full in (('sandbox_mode = "danger-full-access" # так', True), ('profile = "a"\n[profiles.a]\nsandbox_mode = "danger-full-access"', True), ('[profiles.a]\nsandbox_mode = "danger-full-access"', False),
-                           ('sandbox_mode = "read-only"', False), ("не toml", False)):
+                           ("не toml", False)):
             file.write_text(text, encoding="utf-8")
             self.assertEqual(starting.careful(self.home, folder) == ["-c", 'approval_policy="never"'], full, text)
             self.assertEqual(starting.access("codex", self.home, "ru"), texts.say("board.lead_access_codex_full" if full else "board.lead_access_codex", "ru"))
         file.write_text('[sandbox_workspace_write]\nwritable_roots = ["D:/x"]\n', encoding="utf-8")
         self.assertFalse([a for a in starting.careful(self.home, folder) if "writable_roots" in a])
+        for text, kind in (('sandbox_mode = "read-only"', "reads"), ("[sandbox_workspace_write]\nnetwork_access = false", "alone"), ("sandbox_workspace_write = { network_access = false }", "alone")):
+            file.write_text(text, encoding="utf-8")
+            self.assertFalse([a for a in starting.careful(self.home, folder) if "network_access" in a], text)
+            self.assertEqual(starting.access("codex", self.home, "ru"), texts.say("board.lead_access_codex_" + kind, "ru"))
+        moved = self.home / "moved"
+        moved.mkdir()
+        (moved / "config.toml").write_text('sandbox_mode = "danger-full-access"', encoding="utf-8")
+        with unittest.mock.patch.dict("os.environ", {"CODEX_HOME": str(moved)}), unittest.mock.patch.object(Path, "home", lambda: self.home):
+            self.assertEqual(starting.careful(self.home, folder), ["-c", 'approval_policy="never"'])
         # The same when the chat goes on.
         file.unlink()
         session, seen = self.lead(), []
@@ -206,6 +215,12 @@ class LeadCase(Helped):
         self.refused("board.lead_folder", self.ask, "start_chat", job="1", helper="2", task="x", folder=str(self.home / "secret"))
         self.assertEqual(self.calls, [])
         self.assertTrue(self.ask("start_chat", job="1", helper="2", task="x", folder=str(other))["own_copy"])
+        self.assertEqual(Path(self.calls[0][1]["cwd"]), other)
+        self.assertEqual([Path(j["folder"]) if "folder" in j else None for j in self.ask("state")["jobs"]], [other, None])
+        # Another helper of the same job begins there too, though nobody says it again.
+        self.calls.clear()
+        with unittest.mock.patch.object(self.board.leads, "job", lambda job, cards: ("stopped", "")), unittest.mock.patch.object(self.board.leads, "replace", lambda *a: None):
+            self.ask("start_chat", job="1", helper="2", task="x")
         self.assertEqual(Path(self.calls[0][1]["cwd"]), other)
 
     def test_everyone_hears_what_is_open(self):

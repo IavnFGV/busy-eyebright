@@ -4,6 +4,7 @@ Codex and Antigravity begin in a terminal, inside the program or in a window of 
 The approach and the traps come from Mizar and CodeShellManager, see issue #25. Python 3.8+, no packages.
 """
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -97,11 +98,12 @@ def task_arguments(agent, text, pictures=()):
 
 
 def chosen(home):
-    """What the person has set for Codex about its sandbox: (its mode, whether folders for writing are named). A profile goes before the common settings."""
+    """What the person has set for Codex about its sandbox: (its mode, what is said about the network, whether folders for writing are named). A profile goes before the common settings."""
+    folder = os.environ.get("CODEX_HOME") if Path(home) == Path.home() else None        # of this computer, not of a Linux
     try:
-        lines = (Path(home) / ".codex" / "config.toml").read_text(encoding="utf-8").splitlines()
+        lines = Path(folder or Path(home) / ".codex", "config.toml").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
-        return None, False
+        return None, None, False
     section, found = "", {}
     for line in lines:
         head = re.match(r"\s*\[+\s*([^\]]+?)\s*\]", line)
@@ -110,26 +112,37 @@ def chosen(home):
             section = head[1].replace('"', "").replace("'", "")
         elif known:
             found[f"{section}.{known[1]}".strip(".")] = re.sub(r"\s+#.*$", "", known[2]).strip().strip("\"'")
-    own = f"profiles.{found.get('profile')}"
-    return found.get(f"{own}.sandbox_mode") or found.get("sandbox_mode"), any(k.endswith("sandbox_workspace_write.writable_roots") for k in found)
+    own = f"profiles.{found.get('profile')}."
+    of = lambda key: found.get(own + key) or found.get(key)
+    inline = str(of("sandbox_workspace_write"))         # { network_access = false }
+    net = of("sandbox_workspace_write.network_access") or next(iter(re.findall(r"network_access\s*=\s*(\w+)", inline)), None)
+    return of("sandbox_mode"), net, "writable_roots" in inline or bool(of("sandbox_workspace_write.writable_roots"))
 
 
 def careful(home, folder):
-    """Codex without a terminal: nobody could answer it, so it never asks. Its sandbox is the one the person has chosen. Without a wide one it gets what the usual work needs:
+    """Codex without a terminal: nobody could answer it, so it never asks. What the person has set about its sandbox stays. Where nothing is set it gets what the usual work needs:
     the network, git and the projects beside this one."""
-    never, (mode, roots) = ["-c", 'approval_policy="never"'], chosen(home)
-    if mode == "danger-full-access":
+    never, (mode, net, roots) = ["-c", 'approval_policy="never"'], chosen(home)
+    if mode in ("danger-full-access", "read-only"):
         return never
     beside = re.match(r".*?(?:^|[\\/])projects(?=[\\/])", str(folder or ""), re.I)
     more = list(dict.fromkeys(str(x) for x in ([beside[0]] if beside else []) + ([Path(folder) / ".git"] if folder and (Path(folder) / ".git").is_dir() else [])))
-    return ["-c", 'sandbox_mode="workspace-write"', *never, "-c", "sandbox_workspace_write.network_access=true",
+    return ["-c", 'sandbox_mode="workspace-write"', *never, *([] if net else ["-c", "sandbox_workspace_write.network_access=true"]),
             *(["-c", f"sandbox_workspace_write.writable_roots={json.dumps(more, ensure_ascii=False)}"] if more and not roots else [])]
 
 
 def access(agent, home, language):
     """In words, what a helper can reach: the architect chooses by it, and the helper knows it."""
-    kind = agent if agent != "codex" else "codex_full" if chosen(home)[0] == "danger-full-access" else "codex"
-    return texts.say("board.lead_access_" + kind, language, merge=gate.MERGE) if kind == "claude" else texts.say("board.lead_access_" + kind, language)
+    if agent == "claude":
+        return texts.say("board.lead_access_claude", language, merge=gate.MERGE)
+    if agent == "antigravity":
+        return texts.say("board.lead_access_antigravity", language)
+    mode, net, _ = chosen(home)
+    if mode == "danger-full-access":
+        return texts.say("board.lead_access_codex_full", language)
+    if mode == "read-only":
+        return texts.say("board.lead_access_codex_reads", language)
+    return texts.say("board.lead_access_codex_alone", language) if net == "false" else texts.say("board.lead_access_codex", language)
 
 
 def model_arguments(model):

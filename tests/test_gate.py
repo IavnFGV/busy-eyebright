@@ -46,7 +46,7 @@ class GateCase(unittest.TestCase):
     def test_the_usual_work_is_open(self):
         self.all(None, "", "ls -la ..", "cd ../stand && python run.py --network-log | tail -5", "npm test; echo $?", "node -e 'console.log(1)'", "rm -rf build", "git status && git diff", "git commit -m 'Do not git push --force'", "git tag v1",
                  "git fetch origin main:main", "git reset --hard", "git branch -D old", "git stash push -m x", "git remote -v", "echo 'gh release create v1'", "# gh release create v1",
-                 "git push", "git push -u origin HEAD", "git push origin water 2>&1 | tail -3", "git push origin HEAD:water", "git push origin other", "git add . && git commit -m x && git push -u origin HEAD",
+                 "git push -u origin HEAD", "git switch -c x/y origin/main && git push -u origin HEAD", "git checkout -- a.txt; git push origin HEAD", "git push origin water 2>&1 | tail -3", "git push origin HEAD:water", "git push origin other", "git add . && git commit -m x && git push -u origin HEAD",
                  "gh issue create --title 'Полить' --body 'Ради чего: `помидоры` (сухо) & $HOME\n- раз'", "gh pr create --title \"Полить\" --body-file pr.md --base main --draft", "gh pr edit 4 --body 'gh release create'", "gh pr ready 4",
                  "gh pr comment 4 --body x", "gh issue view 3 --comments", "gh pr checks 4 --watch", "gh run view 5 --log-failed", "gh run rerun 5 --failed", "gh release view v1", "gh repo view eve/x", "gh auth status",
                  "gh api repos/garden/tomato/pulls/4/comments", "gh api -X GET search/issues -f q=x", "gh api graphql -f query='query { viewer { login } }'")
@@ -64,6 +64,10 @@ class GateCase(unittest.TestCase):
             self.all("deny", f"git status; {command}", f"ls && {command} | tail -1", f"cd .. \n{command}", f"echo \"$({command})\"", f"pwsh -NoProfile -Command \"{command}\"", f"git.exe{command[3:]}" if command.startswith("git ") else command)
             self.all("deny", f"bash -lc '{command}'", f"bash <<EOF\n{command}\nEOF", f"timeout 60 {command}", f"if true; then {command}; fi", f"A=1 {command}", f"echo `{command}`", f"git status \\\n && {command}", tools=("Bash",))
         self.all("deny", "git -C ../x push --force", 'git push origin "$BRANCH"', "gh release create 'v1")
+        # What only looks like the usual way.
+        self.all("deny", "git push", "git push origin", "git checkout main && git merge water && git push origin HEAD", "git switch main; git push origin HEAD", "gh pr checkout 7; git push origin HEAD", "git switch -c main; git push origin HEAD",
+                 "git push origin HEAD:heads/main", "git push origin HEAD:tags/v1", "git -c remote.origin.pushurl=https://x push origin HEAD", "git --git-dir ../x/.git push origin HEAD", "git config remote.origin.url https://x",
+                 "gh api graphql --input=x.json", "gh auth status --show-token", "npm --prefix app publish", "python -m twine upload dist/*", "uv publish", "npx vsce publish", "popd; git push origin HEAD")
         self.tags = ("v1",)
         self.all("deny", "git push origin v1")
 
@@ -95,10 +99,20 @@ class GateCase(unittest.TestCase):
             self.all(None, command)
             self.assertIn("garden/orchard", self.asked[0][0])
         self.repo["viewerPermission"] = "READ"
-        self.all("deny", "gh issue create -R eve/x --title a --body b", "GH_REPO=eve/x gh pr edit 4 --body b")
+        self.all("deny", "gh issue create -R eve/x --title a --body b")
         self.all(None, "gh issue view 3 -R eve/x")
         self.setUp()
+        self.all("deny", "GH_REPO=eve/x gh pr edit 4 --body b", "export GH_REPO=eve/x && gh issue create --title a --body b", "$env:GH_REPO = 'eve/x'; gh issue create --title a --body b", "gh issue comment $LINK --body b")
+        self.asked.clear()
+        self.all(None, "gh issue comment --body b https://github.com/garden/orchard/issues/3 -R garden/tomato")
+        self.assertEqual({args[3] for args, _ in self.asked}, {"garden/orchard", "garden/tomato"})
         with tempfile.TemporaryDirectory() as beside:
+            self.asked.clear()          # the shell inside goes there, this one stays
+            self.all(None, f"(cd '{beside}' && npm test); git push origin HEAD", f"echo $(cd '{beside}'; ls (a)); git push origin HEAD".replace(" (a)", ""), tools=("Bash",))
+            self.assertEqual({Path(cwd) for _, cwd in self.asked}, {ROOT})
+            self.asked.clear()
+            self.all(None, f"for p in B; do cd '{beside}' && git push origin HEAD; done", tools=("Bash",))
+            self.assertEqual({Path(cwd) for _, cwd in self.asked}, {Path(beside)})
             for command in (f"cd '{beside}' && git push origin HEAD", f"git -C '{beside}' push origin HEAD", f"cd '{beside}'; gh issue create --title a --body b"):
                 self.asked.clear()
                 self.all(None, command)

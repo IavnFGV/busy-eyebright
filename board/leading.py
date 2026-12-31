@@ -738,7 +738,7 @@ class Leads:
             ended = state in ("hand", "undone", "bug")
             name = {"ok": "accepted by the person" if j.get("yours") else "accepted", "wait": "not started", "hand": "waits for the person to check", "undone": "not done", "left": "not accepted", "bug": "returned by the person"}
             rows.append({"job": j["id"], "title": j["title"], "state": name.get(state, state), "about": (words if ended else j.get("said")) or "", **({"last_words": short(words, 600)} if words and state != "ok" and not ended else {}),
-                         **({"helper": self.name(j["chat"])} if j.get("chat") else {})})
+                         **({"helper": self.name(j["chat"])} if j.get("chat") else {}), **({"folder": j["folder"]} if j.get("folder") else {})})
         put = [self.board.items[m]["title"] for m in lead.get("put") or [] if m in self.board.items]
         return {"goal": lead["title"], "jobs": rows, **({"left_for_later": put} if put else {})}
 
@@ -822,7 +822,7 @@ class Leads:
         if not n.isdigit() or not 0 < int(n) <= len(lead["may"]):
             raise texts.Refusal("board.lead_helper")
         h, cards = lead["may"][int(n) - 1], self.board.data.get("cards") or []
-        folder, git = self.where(lead, a.get("folder"))
+        folder, git = self.where(lead, a.get("folder") or job.get("folder"))          # another helper of the same job goes on in the same project
         with self.lock:
             busy = sum(self.job(j, cards)[0] in WORKS for j in lead["jobs"]) + sum(owner == lead["id"] for owner, _ in self.starting)
             if self.job(job, cards)[0] in WORKS or (lead["id"], job["id"]) in self.starting:
@@ -842,7 +842,7 @@ class Leads:
             if told.get("waits") or not told.get("session"):
                 raise texts.Refusal("board.lead_unknown")
             with self.lock:
-                job.update(state="given", back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at, "copy": bool(copy), **({"gate": self.lodging.name()} if h["agent"] == "claude" else {})}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
+                job.update(state="given", folder=folder if folder != lead["folder"] else None, back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at, "copy": bool(copy), **({"gate": self.lodging.name()} if h["agent"] == "claude" else {})}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
                 lead.update(used=lead.get("used", 0) + 1, reminded=False)
                 self.were_read(lead, [w["id"] for w in words])
                 self.keep()
