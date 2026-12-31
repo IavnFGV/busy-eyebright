@@ -1983,7 +1983,7 @@ class Board:
     def silent(self, place, agent, text, cwd, pictures, model, tools):
         """Begin a chat of Codex or Antigravity without a terminal: it lives until its answer and longer than the board. Such a one tells its number at once."""
         if agent == "codex":
-            args = ["exec", "--json", "--skip-git-repo-check", *starting.model_arguments(model), *starting.careful(place.home, cwd), *tools, *(f"--image={p}" for p in pictures), "-"]
+            args = ["exec", "--json", "--skip-git-repo-check", *starting.model_arguments(model), *starting.careful(place.home), *tools, *(f"--image={p}" for p in pictures), "-"]
             words = text
         else:
             args = [*starting.model_arguments(model), "--mode", "accept-edits", "--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json", "--print="]

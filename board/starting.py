@@ -97,12 +97,12 @@ def task_arguments(agent, text, pictures=()):
 
 
 def chosen(home):
-    """What the person has set for Codex about its sandbox: (its mode, what is said about the network, whether folders for writing are named). A profile goes before the common settings."""
+    """What the person has set for Codex about its sandbox: (its mode, what is said about the network). A profile goes before the common settings."""
     folder = os.environ.get("CODEX_HOME") if Path(home) == Path.home() else None        # of this computer, not of a Linux
     try:
         lines = Path(folder or Path(home) / ".codex", "config.toml").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
-        return None, None, False
+        return None, None
     section, found = "", {}
     for line in lines:
         head = re.match(r"\s*\[+\s*([^\]]+?)\s*\]", line)
@@ -115,19 +115,17 @@ def chosen(home):
     of = lambda key: found.get(own + key) or found.get(key)
     inline = str(of("sandbox_workspace_write"))         # { network_access = false }
     net = of("sandbox_workspace_write.network_access") or next(iter(re.findall(r"network_access\s*=\s*(\w+)", inline)), None)
-    return of("sandbox_mode"), net, "writable_roots" in inline or bool(of("sandbox_workspace_write.writable_roots"))
+    return of("sandbox_mode"), net
 
 
-def careful(home, folder):
-    """Codex without a terminal: nobody could answer it, so it never asks. What the person has set about its sandbox stays. Where nothing is set it gets what the usual work needs:
-    the network, git and the projects beside this one."""
-    never, (mode, net, roots) = ["-c", 'approval_policy="never"'], chosen(home)
+def careful(home):
+    """Codex without a terminal: nobody could answer it. What the person has set about its sandbox stays. Where nothing is set it works as Claude in the mode auto: the sandbox with the network,
+    and what the sandbox refuses, a commit for one, Codex asks its own reviewer about, not the person. No other folders are opened for writing: Windows sets the rights on every file of them,
+    and with the folder of all projects not one command came to its end. docs/architect.md"""
+    mode, net = chosen(home)
     if mode in ("danger-full-access", "read-only"):
-        return never
-    beside = re.match(r".*?(?:^|[\\/])projects(?=[\\/])", str(folder or ""), re.I)
-    more = list(dict.fromkeys(str(x) for x in ([beside[0]] if beside else []) + ([Path(folder) / ".git"] if folder and (Path(folder) / ".git").is_dir() else [])))
-    return ["-c", 'sandbox_mode="workspace-write"', *never, *([] if net else ["-c", "sandbox_workspace_write.network_access=true"]),
-            *(["-c", f"sandbox_workspace_write.writable_roots={json.dumps(more, ensure_ascii=False)}"] if more and not roots else [])]
+        return ["-c", 'approval_policy="never"']
+    return ["-c", 'sandbox_mode="workspace-write"', "-c", 'approval_policy="on-request"', "-c", 'approvals_reviewer="auto_review"', *([] if net else ["-c", "sandbox_workspace_write.network_access=true"])]
 
 
 def access(agent, home, language):
@@ -136,7 +134,7 @@ def access(agent, home, language):
         return texts.say("board.lead_access_claude", language)
     if agent == "antigravity":
         return texts.say("board.lead_access_antigravity", language)
-    mode, net, _ = chosen(home)
+    mode, net = chosen(home)
     if mode == "danger-full-access":
         return texts.say("board.lead_access_codex_full", language)
     if mode == "read-only":

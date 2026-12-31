@@ -172,25 +172,25 @@ class LeadCase(Helped):
     def test_the_sandbox_of_codex(self):
         """What the person has set stays, and without it the usual work is possible."""
         folder, file = Path(self.given["folder"]), self.home / ".codex" / "config.toml"
-        told = starting.careful(self.home, folder)
-        self.assertTrue({'sandbox_mode="workspace-write"', 'approval_policy="never"', "sandbox_workspace_write.network_access=true"} < set(told))
-        self.assertEqual(json.loads(told[-1].partition("=")[2]), [str(folder.parent), str(folder / ".git")])
+        told = starting.careful(self.home)
+        self.assertTrue({'sandbox_mode="workspace-write"', 'approval_policy="on-request"', 'approvals_reviewer="auto_review"', "sandbox_workspace_write.network_access=true"} < set(told))
+        self.assertNotIn("writable_roots", str(told))          # Windows sets the rights on every file of such a folder, and Codex hangs
         for text, full in (('sandbox_mode = "danger-full-access" # так', True), ('profile = "a"\n[profiles.a]\nsandbox_mode = "danger-full-access"', True), ('[profiles.a]\nsandbox_mode = "danger-full-access"', False),
                            ("не toml", False)):
             file.write_text(text, encoding="utf-8")
-            self.assertEqual(starting.careful(self.home, folder) == ["-c", 'approval_policy="never"'], full, text)
+            self.assertEqual(starting.careful(self.home) == ["-c", 'approval_policy="never"'], full, text)
             self.assertEqual(starting.access("codex", self.home, "ru"), texts.say("board.lead_access_codex_full" if full else "board.lead_access_codex", "ru"))
         file.write_text('[sandbox_workspace_write]\nwritable_roots = ["D:/x"]\n', encoding="utf-8")
-        self.assertFalse([a for a in starting.careful(self.home, folder) if "writable_roots" in a])
+        self.assertFalse([a for a in starting.careful(self.home) if "writable_roots" in a])
         for text, kind in (('sandbox_mode = "read-only"', "reads"), ("[sandbox_workspace_write]\nnetwork_access = false", "alone"), ("sandbox_workspace_write = { network_access = false }", "alone")):
             file.write_text(text, encoding="utf-8")
-            self.assertFalse([a for a in starting.careful(self.home, folder) if "network_access" in a], text)
+            self.assertFalse([a for a in starting.careful(self.home) if "network_access" in a], text)
             self.assertEqual(starting.access("codex", self.home, "ru"), texts.say("board.lead_access_codex_" + kind, "ru"))
         moved = self.home / "moved"
         moved.mkdir()
         (moved / "config.toml").write_text('sandbox_mode = "danger-full-access"', encoding="utf-8")
         with unittest.mock.patch.dict("os.environ", {"CODEX_HOME": str(moved)}), unittest.mock.patch.object(Path, "home", lambda: self.home):
-            self.assertEqual(starting.careful(self.home, folder), ["-c", 'approval_policy="never"'])
+            self.assertEqual(starting.careful(self.home), ["-c", 'approval_policy="never"'])
         # The same when the chat goes on.
         file.unlink()
         session, seen = self.lead(), []

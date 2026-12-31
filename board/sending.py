@@ -928,7 +928,7 @@ class Sender:
             if not held:
                 if server.ask("thread/queue/list", threadId=chat.session).get("data"):
                     raise texts.Refusal("board.has_queue")          # it would be cut off by the new message and stay without an answer
-                start, options = self.program(place, "codex", ["exec", "resume", "--skip-git-repo-check", *(starting.careful(place.home, chat.home) if chat.hired else []), *self.board.leads.arguments(chat.session, "codex"), *(f"--image={p}" for p in pictures), chat.session, "-"], chat.home)
+                start, options = self.program(place, "codex", ["exec", "resume", "--skip-git-repo-check", *(starting.careful(place.home) if chat.hired else []), *self.board.leads.arguments(chat.session, "codex"), *(f"--image={p}" for p in pictures), chat.session, "-"], chat.home)
                 state, said = self.follow(letter, chat, start, options, text.encode("utf-8"), text, log)
                 if state:
                     return state
