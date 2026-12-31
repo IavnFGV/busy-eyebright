@@ -1011,20 +1011,23 @@ class Case(unittest.TestCase):
         self.assertEqual(self.board.data["planned"], [])
         self.assertEqual(self.refusal(self.board.run_planned, {"id": "plan-0001"}), "board.no_card")
 
-    def test_a_release_is_allowed_in_the_words_of_the_task(self):
+    def test_a_release_is_held_in_the_words_of_the_task(self):
         _, given = self.project()
         said = lambda: self.calls[0][1]["input"].decode()
-        self.board.start({**given, "text": "  ", "release": True})      # nothing to release without a task
+        self.board.start({**given, "text": "  ", "hold": True})      # nothing to hold without a task
         self.assertEqual(said(), "")
         self.calls.clear()
-        self.board.start({**given, "key": "press-0002", "release": True, "lang": "en"})
-        self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.release", "en"))
+        self.board.start({**given, "key": "press-0003", "release": True})       # without the tick there are no words: a version comes out by the rules of the person
+        self.assertEqual(said(), given["text"])
         self.calls.clear()
-        task, = self.planned(given, release=True)
-        self.assertEqual((task["text"], task["release"]), (given["text"], True))        # kept apart: it can still be taken back
+        self.board.start({**given, "key": "press-0002", "hold": True, "lang": "en"})
+        self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.hold", "en"))
+        self.calls.clear()
+        task, = self.planned(given, hold=True)
+        self.assertEqual((task["text"], task["hold"]), (given["text"], True))        # kept apart: it can still be taken back
         self.again()
         self.board.run_planned({"id": "plan-0001"})
-        self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.release"))
+        self.assertEqual(said(), given["text"] + "\n\n" + texts.say("board.hold"))
 
     def test_what_was_chosen_goes_to_the_chat_only_when_it_has_begun(self):
         full, given = self.project()
@@ -3721,8 +3724,8 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         for wrong in ("x", ["x"], [{"id": 5}], [{"id": "../x"}], listed(words) * (sending.FILES + 1)):
             self.assertRaises(ValueError, self.board.start, {**given, "files": wrong})
         self.assertEqual(self.calls, [])
-        self.board.start({**given, "files": listed(picture, words), "release": True})
-        self.assertEqual(self.calls[0][1]["input"].decode(), f'{given["text"]}\n@"{where(picture)}"\n@"{where(words)}"\n\n' + texts.say("board.release"))
+        self.board.start({**given, "files": listed(picture, words), "hold": True})
+        self.assertEqual(self.calls[0][1]["input"].decode(), f'{given["text"]}\n@"{where(picture)}"\n@"{where(words)}"\n\n' + texts.say("board.hold"))
         self.assertEqual(next(c["title"] for c in self.board.data["cards"] if c.get("session") == full).split("\n")[0][:len(given["text"])], given["text"])
         self.assertNotIn("attached", next(c["title"] for c in self.board.data["cards"] if c.get("session") == full))
         self.calls.clear()
