@@ -832,7 +832,26 @@ class LeadCase(Helped):
         page = (test_board.ROOT / "board" / "page.html").read_text(encoding="utf-8")
         for name in ("card", "head"):
             body = page[page.index(f"function {name}(c"):]
-            self.assertIn("if(c.architect)", body[:body.index("\nfunction ")])
+            self.assertIn("led_by_it(c)", body[:body.index("\nfunction ")])
+        self.assertNotIn("led.has(", page)          # the chats of an open work stand in the columns too, and the counters know them
+
+    def test_the_chats_of_a_closed_work_are_still_listed(self):
+        """While the work is open the page takes them from its block."""
+        session = self.led(2)
+        self.answered(1, "Полита.")
+        self.ask("accept", job="1", checked="мокро")
+        self.ask("stop_chat", job="2")
+        self.ask("finish", summary="Полито", outcomes=[{"job": "2", "outcome": "not_done", "text": "Нет воды"}])
+        self.turn("Полито.")
+        self.assertFalse([c for c in self.board.data["cards"] if c.get("kids") or c.get("lead")])
+        with unittest.mock.patch.object(leading.time, "time", lambda at=time.time() + 5: at):
+            self.board.leads.press({"id": self.shown()["id"], "what": "close"})
+        for _ in range(2):
+            self.board.refresh()
+            cards = {c["session"]: c for c in self.board.data["cards"]}
+            self.assertEqual([(j["title"], j["state"], j["session"]) for j in cards[session]["kids"]["jobs"]], [("Грядка 1", "ok", CODEX.format(1)), ("Грядка 2", "undone", CODEX.format(2))])
+            self.assertEqual((cards[CODEX.format(1)]["lead"], cards[CODEX.format(1)]["aside"], cards[session].get("aside")), ({"session": session, "title": "Полей сад"}, True, None))
+            self.board.leads = leading.Leads(self.board, self.home)
 
     def ended(self):
         """Four jobs: one accepted, two wait for the person, one is not done."""

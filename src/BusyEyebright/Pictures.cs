@@ -94,9 +94,14 @@ internal static class Pictures
             await board.Page.Run("TF.files=[];document.querySelector('#tq').value='';document.querySelector('#task').close()");
             demo.Led = true;
             await board.Page.Run("load()");
-            await Shown("document.querySelectorAll('.lead .jobs li').length==4&&!document.querySelector('.card[id*=\"demo-5\"]')", "An architect is not seen over the columns.");
+            await Shown("document.querySelectorAll('.lead .jobs li').length==4&&document.querySelectorAll('.card.arch .role').length==1&&document.querySelectorAll('.card .helps').length==2", "An architect and its chats are not seen on the board.");
             await board.Page.Run("document.querySelector('.lead').scrollIntoView({block:'start'})");
             await Paged("board-lead");
+            await board.Page.Run("show(D.cards.find(c=>c.id=='demo-5'))");
+            await Shown("document.querySelectorAll('#feed .kids li').length==2", "The chat of an architect does not list its chats.");
+            await board.Page.Run("document.querySelector('#board').scrollIntoView({block:'start'})");
+            await Paged("board-kids");
+            await board.Page.Run("hide()");
             await board.Page.Run("scrollTo(0,0)");
             demo.Led = false;
             await board.Page.Run("load()");
