@@ -330,21 +330,20 @@ class Leads:
                 letter["asked"] = chat.get("asked")
                 self.keep()
             return self.put_off(lead)
-        self.settle(lead)
+        self.settle(lead, letter)
 
     def check(self, lead):
         """Whether a letter has come after all. If not, all is as before it, and what has happened is told in a new one."""
         letter, chat = lead["letter"], lead["chat"]
         if self.board.sender.came(chat["session"], letter["text"]):
-            return self.settle(lead)
+            return self.settle(lead, letter)
         with self.lock, contextlib.suppress(texts.Refusal):
             if letter.get("asked", chat.get("asked")) == chat.get("asked"):          # nobody has written to it since
                 chat.update(letter["before"])
             lead["letter"] = None
             self.keep()
 
-    def settle(self, lead):
-        letter = lead["letter"]
+    def settle(self, lead, letter):
         self.later.pop(lead["id"], None)
         with self.lock, contextlib.suppress(texts.Refusal):
             lead.update(letter=None, heard={**lead.get("heard", {}), **letter["heard"]}, reminded=not letter["heard"])
