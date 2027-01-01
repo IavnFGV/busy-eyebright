@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Очанка: вопрос о доверии к папке</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf) format("truetype");font-weight:100 900}
+:root{--surface:#FBFAF8;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#AD1457;--on:#fff;--tint:#AD145714;--gold:#E39A00;--late:#8A5200;--warn:#A22830;--warnt:#D1242F14;--claude:#C65F3E;--a1:#7440C9;--onb:#fff;color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#FF8FB8;--on:#33071A;--tint:#FF8FB824;--gold:#FFC93D;--late:#FFC766;--warn:#FF9B9B;--warnt:#FF6B6B24;--claude:#E8916F;--a1:#C3A2FF;--onb:#17151F}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif}
+p,h1,h2{margin:0}h1,h2{font-size:17px;line-height:23px}.note{font-size:13px;line-height:18px;color:var(--muted)}[hidden]{display:none!important}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:9px;min-height:36px;padding:6px 14px;cursor:pointer}button:hover{background:var(--line)}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.desk{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 20px;border-bottom:2px dashed var(--line)}.set{display:flex;flex-wrap:wrap;gap:4px}.set button{min-height:32px;padding:4px 10px;font-size:13px}.set [aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
+main{padding:16px 20px;max-width:1400px;margin:auto}.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+/* The same line stands over every tab while somebody waits for the answer. */
+.band{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 15%,var(--surface));border-radius:14px;padding:10px 14px;margin-bottom:12px}.band>span:nth-child(2){flex:1 1 300px}.band b{display:block;font-size:17px;line-height:23px}
+.mark{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--gold);color:#171513;font-weight:700;font-size:20px}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-items:start}.col{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px}.col h2 span{font-weight:400;color:var(--muted)}
+.card{display:grid;gap:4px;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:10px 12px}.card.waits{border:2px solid var(--gold)}.says{background:color-mix(in srgb,var(--gold) 15%,transparent);color:var(--late);font-weight:600;border-radius:6px;padding:6px 8px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}.plate{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:2px 8px 2px 4px;font-weight:600;background:color-mix(in srgb,var(--claude) 14%,var(--raised))}.plate i{font-style:normal;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a1);color:var(--onb);font-size:13px}
+dialog{border:2px solid var(--gold);border-radius:14px;background:var(--surface);color:var(--ink);padding:0;width:min(860px,calc(100% - 24px));overflow:hidden}dialog::backdrop{background:#0009}
+.ask{display:flex;gap:14px;align-items:flex-start;padding:18px 20px;background:color-mix(in srgb,var(--gold) 15%,var(--surface))}.ask>div{flex:1}.ask h2{font-size:20px;line-height:27px}.ask code{display:inline-block;font:600 15px/22px "Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere;margin:4px 0}
+.scr{outline:none;background:#151413;color:#E9E5E0;padding:14px 16px;font:14px/20px "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.scr .g{color:#8F8983}.scr .o{color:#E8916F}.scr .b{color:#A9C3FF}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:12px 20px}.bar .note{flex:1 1 300px}
+@media(max-width:800px){.board{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<div class="desk"><h1>Вопрос о доверии</h1><span class="set" id="how"></span><span class="set" id="theme"></span><span class="note">Макет, данные выдуманные</span></div>
+<main><div class="head"><h1>Очанка</h1><button>Новая задача</button></div>
+<div class="band" id="band" role="status"><span class="mark" aria-hidden="true">?</span><span><b>Claude ждёт вас: доверять ли папке recipes?</b><span class="note">Чат «Собери список покупок» начнётся сразу после ответа.</span></span><button class="primary" id="answer">Ответить</button></div>
+<div class="board">
+<div class="col"><h2>В работе <span id="n1">1</span></h2><div class="card" id="started"><div class="top"><strong>Рецепты</strong><span class="plate"><i>An</i>anna</span></div><span>Собери список покупок</span><span class="note">Начат только что</span></div><div class="card"><div class="top"><strong>Сад</strong><span class="plate"><i>An</i>anna</span></div><span>Календарь полива</span><span class="note">Работает 12 минут</span></div></div>
+<div class="col"><h2>Ждёт ответа <span id="n2">1</span></h2><div class="card waits" id="card"><div class="top"><strong>Рецепты</strong><span class="plate"><i>An</i>anna</span></div><span>Собери список покупок</span><span class="says">Ещё не начат: Claude спрашивает, доверять ли папке</span><button class="primary" id="answer2">Ответить</button></div></div>
+<div class="col"><h2>Застряло <span>0</span></h2></div>
+<div class="col"><h2>Готово <span>1</span></h2><div class="card"><strong>Письма</strong><span>Разобрать входящие</span><span class="note">Вчера, 18:20</span></div></div></div></main>
+<dialog id="d" aria-labelledby="t"><div class="ask"><span class="mark" aria-hidden="true">?</span><div><h2 id="t">Claude ждёт вас: доверять ли этой папке?</h2><code>D:\projects\recipes</code><p>Это не ошибка: в новой папке Claude спрашивает один раз. Согласитесь ниже, и чат начнётся сам.</p></div></div>
+<div class="scr" tabindex="0"><span class="o"><b>Accessing workspace:</b></span>
+
+<b>D:\projects\recipes</b>
+
+Quick safety check: Is this a project you created or one you trust?
+Claude Code'll be able to read, edit, and execute files here.
+
+<span class="b">❯ 1. Yes, I trust this folder</span>
+  2. No, exit
+
+<span class="g">Enter to confirm · Esc to cancel</span></div>
+<div class="bar"><span class="note">Enter – доверять. Закроете это окно – вопрос подождёт на доске.</span><button id="later">Ответить позже</button></div></dialog>
+<script>{
+const $=s=>document.querySelector(s),[h,t]=location.hash.slice(1).split(','),now={how:h||'asks',theme:t||'dark'},sets={how:[['asks','1. Спрашивает'],['later','2. Ответить позже'],['done','3. Согласились']],theme:[['light','Светлая'],['dark','Тёмная']]};
+function draw(){document.documentElement.dataset.theme=now.theme;for(const k in sets)$('#'+k).replaceChildren(...sets[k].map(([v,n])=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',now[k]==v);b.onclick=()=>set(k,v);return b}));
+ const done=now.how=='done';$('#band').hidden=$('#card').hidden=done;$('#started').hidden=!done;$('#n1').textContent=done?2:1;$('#n2').textContent=done?0:1;if(now.how=='asks'){if(!$('#d').open)$('#d').showModal();$('.scr').focus()}else $('#d').close()}
+function set(k,v){now[k]=v;draw()}
+$('#answer').onclick=$('#answer2').onclick=()=>set('how','asks');$('#later').onclick=()=>set('how','later');$('#d').oncancel=e=>{e.preventDefault();set('how','later')};$('.scr').onkeydown=e=>{if(e.key=='Enter')set('how','done')};draw()}</script></body></html>
