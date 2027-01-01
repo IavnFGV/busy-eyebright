@@ -1200,6 +1200,21 @@ class Board:
                 return {"at": told["at"], "text": told["text"]}
         return {"at": reply.get("at") or 0, "text": reply.get("text") or ""}
 
+    def person_said(self, session, since):
+        """What the person has said to a chat after that time, read anew from its log. Long ago is not looked for: it is for a letter."""
+        found, before = [], None
+        for _ in range(20):
+            try:
+                piece = self.feed(session, before)
+            except texts.Refusal:
+                break
+            items = piece["items"]
+            found = [i["what"] for i in items if i["kind"] == "me" and i["at"] > since and i["what"]] + found
+            if not piece["older"] or items and items[0]["at"] <= since or piece["start"] == before:
+                break
+            before = piece["start"]
+        return found
+
     def equipped(self, session):
         """Whether the last turn of a chat had the tools of an architect. None: nobody knows, and for Claude it is not asked."""
         return next((c.equipped for c in list(self.chats.values()) if c.agent_name == "codex" and c.session == session), None)

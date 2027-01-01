@@ -2461,6 +2461,7 @@ else:
         asker.tell()
         self.assertEqual(status(), (False, "metered"))
         asker.cost["codex"]["kb"] = 10241
+        asker.known.clear()          # the made-up limits end on a fixed day, and an end that is near is asked for earlier
         self.assertEqual(asker.when((0, ""), asker.asked[(0, "")]), asker.asked[(0, "")] + board.asking.REST * 4)
 
     def test_the_numbers_are_told_to_other_programs(self):

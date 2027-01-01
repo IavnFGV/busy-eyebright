@@ -455,6 +455,85 @@ class LeadCase(Helped):
         self.turn("Какую лейку взять?")
         self.assertEqual((self.woken(), self.shown()["stage"]), ([], "asks"))
 
+    def accepted(self, end="Слышно музыку?"):
+        """The architect has accepted its only job and ended its turn."""
+        self.led(1)
+        self.answered(1, "Полита.")
+        self.ask("read_chat", job="1")
+        self.ask("accept", job="1", checked="мокро")
+        self.turn(end)
+
+    def talked(self, *lines):
+        """The person writes to the helper without the board, as in its terminal."""
+        self.talks_at = getattr(self, "talks_at", 0) + 5          # later than all that was said before
+        self.codex_id, self.now = lambda _: CODEX.format(1), time.time() + self.talks_at
+        self.codex(1, *lines, entry="codex_exec", source="exec", cwd=self.given["folder"])
+        self.board.refresh()
+
+    def silence(self, seconds=-60):
+        """As if so much had to pass; below nothing, the talk is over at once."""
+        patch = unittest.mock.patch.object(leading, "QUIET", seconds)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_person_goes_on_with_the_helper_of_an_accepted_job(self):
+        self.accepted()
+        self.assertEqual((self.woken(), self.shown()["stage"]), ([], "asks"))
+        self.talked((0.02, "user", "звук пошёл"), (0.01, "end", "Отлично."), (0.005, "user", "час прошёл, обрывов нет"), (0, "end", "Замер снят."))
+        self.assertEqual(self.woken(), [])          # the talk may go on
+        self.silence()
+        self.board.refresh()
+        self.assertEqual(len(self.woken()), 1)
+        for part in ("Дело 1 «Грядка 1» ты уже принял", "звук пошёл\nчас прошёл, обрывов нет\n" + texts.say("board.lead_talked_end") + "\nЗамер снят."):
+            self.assertIn(part, self.woken()[0])
+        self.assertNotIn("делай", self.woken()[0])
+        self.assertEqual(self.shown()["jobs"][0]["state"], "ok")
+        self.turn("Какую лейку взять?")
+        self.anew()
+        self.assertEqual(len(self.woken()), 1)      # once, after a new start too
+        self.talked((0.01, "user", "и громкость проверь"), (0, "end", "Проверил."))
+        self.assertEqual(len(self.woken()), 2)
+        self.assertIn("и громкость проверь", self.woken()[1])
+        self.assertNotIn("звук пошёл", self.woken()[1])
+
+    def test_nobody_hurries_while_the_person_talks_with_a_helper(self):
+        self.accepted("Всё.")
+        self.assertEqual(len(self.woken()), 1)      # the reminder
+        self.board.leads.all[0]["reminded"] = False
+        self.talked((0.01, "user", "погоди, проверяю"))
+        self.turn("Жду.")
+        self.assertEqual((len(self.woken()), self.shown()["stage"]), (1, "waits"))
+        self.refused("board.lead_busy", self.ask, "finish", summary="всё")
+        self.talked((0, "end", "Проверил."))
+        self.assertEqual((len(self.woken()), self.shown()["stage"]), (1, "waits"))
+
+    def test_finish_tells_of_the_talk_first(self):
+        self.accepted()
+        self.talked((0.01, "user", "обрывов нет"), (0, "end", "Замер снят."))
+        call = {"token": self.board.leads.all[0]["token"], "tool": "finish", "given": {"summary": "всё"}, "key": "call-finish-1"}
+        for _ in range(2):          # the answer was lost on its way
+            with self.assertRaises(texts.Refusal) as said:
+                self.board.leads.call(call)
+            self.assertIn("обрывов нет", str(said.exception))
+        self.ask("finish", summary="всё")
+        self.board.leads.all[0]["over"]["at"] += 5           # the made-up log of its turn is ahead of the clock
+        self.silence()
+        self.talked((0.01, "user", "спасибо"), (0, "end", "Пожалуйста."))
+        self.assertEqual((self.woken(), self.shown()["stage"]), ([], "done"))         # a finished one is not woken
+
+    def test_a_helper_that_ends_later_by_itself_is_no_talk(self):
+        self.accepted()
+        self.silence()
+        self.talked((0, "end", "Фоновая команда закончилась."))
+        self.assertEqual(self.woken(), [])
+
+    def test_a_talk_begun_before_the_update(self):
+        self.accepted()
+        self.board.leads.all[0]["jobs"][0].pop("taken")
+        self.silence()
+        self.talked((0.01, "user", "звук пошёл"), (0, "end", "Отлично."))
+        self.assertIn("звук пошёл", self.woken()[0])
+
     def test_a_letter_does_not_answer_a_permission(self):
         self.led(1)
         self.turn()

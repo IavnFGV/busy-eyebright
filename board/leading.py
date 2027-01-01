@@ -37,11 +37,13 @@ PLAIN = re.compile(r"[\w.:-]{1,80}")
 WORKS = ("works", "back")
 LATE = ("board.still_answers", "board.is_sending")      # why a chat cannot be written to now, but can when its turn is over
 SAID = 12000            # letters of the person's words in one letter: news of the helpers must find room beside them
+QUIET = 600             # seconds of silence after which a talk of the person with the helper of an accepted job is told to the architect: one letter, not one for every line
 READ = 600              # seconds the page still says that a letter was read
 ENDS = {"by_hand": "hand", "not_done": "undone"}        # how an architect calls the outcome of a job it has not accepted, and the state it gives
 MARK = re.compile(r"(?<![\w./-])[a-z2-9]{5}(?![\w/-])")       # a number of a mark in the words of an architect: only those the board knows count
 TOLD = {"done": lambda *a, **k: texts.say("board.lead_done", *a, **k), "asks": lambda *a, **k: texts.say("board.lead_asks", *a, **k),
-        "stuck": lambda *a, **k: texts.say("board.lead_stuck", *a, **k), "stopped": lambda *a, **k: texts.say("board.lead_stopped", *a, **k)}
+        "stuck": lambda *a, **k: texts.say("board.lead_stuck", *a, **k), "stopped": lambda *a, **k: texts.say("board.lead_stopped", *a, **k),
+        "talked": lambda *a, **k: texts.say("board.lead_talked", *a, **k)}
 
 
 def helper_key(h):
@@ -180,7 +182,7 @@ class Leads:
             cards = self.board.data.get("cards") or []
             if self.stage(old, cards)[0] in ("works", "waits"):
                 raise texts.Refusal("board.lead_works")
-            heard = {**old.get("heard", {}), **{j["id"]: key for j, key, _, _ in self.news(old, cards)}}        # the new one reads of them in its task
+            heard = {**old.get("heard", {}), **{j["id"]: key for j, key, how, _ in self.news(old, cards) if how != "talked"}}        # the new one reads of them in its task, but not of a talk
             lead = {**old, "token": token, "chat": chat, "past": [*old.get("past", []), old["chat"]], "may": may, "over": None, "halted": None, "wakes": True, "heard": heard, "letter": None, "reminded": False}
             self.sort(old, old["chat"])
             carried = self.unread(old, old["chat"])
@@ -260,7 +262,7 @@ class Leads:
         lost = self.toolless(lead)
         if lost and how in ("done", "asks") and lead["chat"].get("mended", 0) >= MENDS and lead.get("wakes") and not lead.get("letter") and not self.unread(lead, lead["chat"]):
             return "stopped", texts.say("board.lead_toolless")
-        if how == "done" and lead.get("wakes") and (lost or not lead.get("reminded") or lead.get("letter") or self.unread(lead, lead["chat"]) or self.works(lead, cards) or self.news(lead, cards)):
+        if how == "done" and lead.get("wakes") and (lost or not lead.get("reminded") or lead.get("letter") or self.unread(lead, lead["chat"]) or self.works(lead, cards) or self.news(lead, cards) or self.talks(lead, cards)):
             return "waits", ""
         return ("works", "") if how == "works" else ("asks", words) if how == "asks" else ("stopped", words if how == "stuck" else "")
 
@@ -314,8 +316,50 @@ class Leads:
         return None
 
     def works(self, lead, cards):
-        """Whether a helper works."""
-        return any(self.job(j, cards)[0] in WORKS for j in lead["jobs"])
+        """Whether a helper works, for the architect or for the person."""
+        return any(self.job(j, cards)[0] in WORKS or (self.talk(lead, j, cards) or ("",))[0] in WORKS for j in lead["jobs"])
+
+    # The person may go on with the helper of an accepted job by themselves, and the architect has to know what came of it
+
+    @staticmethod
+    def told_at(lead, job):
+        """Up to what time the architect knows the chat of a job: its last event ends with the time of the words."""
+        name = lead.get("heard", {}).get(job["id"], "")
+        return float(name.rsplit("|", 1)[1]) if name.startswith(job["chat"]["session"] + "|") else 0
+
+    @staticmethod
+    def talked(lead, job):
+        return "|talked|" in lead.get("heard", {}).get(job["id"], "")
+
+    def talk(self, lead, job, cards):
+        """What the person has begun with the helper of an accepted job and the architect has not heard: (works or talked, when the last word was said). None: nothing."""
+        if job["state"] != "ok" or not lead.get("wakes") or not (job.get("chat") or {}).get("session"):
+            return None
+        since, chat = max(job.get("taken") or 0, self.told_at(lead, job)), job["chat"]
+        wrote = (self.card(chat["session"], cards) or {}).get("user") or 0
+        said = self.board.answer(chat["session"])["at"]
+        if not since or max(wrote, said) <= since or not (wrote > since or self.talked(lead, job)):       # a command in the background may end after the job was accepted: nobody has asked for it
+            return None
+        how = self.look(chat, cards)[0]
+        return ("works" if how in WORKS or self.owed(chat, how) else "talked"), max(wrote, said)
+
+    def talks(self, lead, cards, quiet=float("-inf")):
+        """[(job, name of the event, "talked", the last words of the helper)]."""
+        found = [(j, self.talk(lead, j, cards)) for j in lead["jobs"]]
+        return [(j, f"{j['chat']['session']}|{j['chat'].get('asked')}|talked|{t[1]}", "talked", self.board.answer(j["chat"]["session"])["text"]) for j, t in found
+                if t and t[0] == "talked" and time.time() - t[1] >= quiet]
+
+    def tell(self, lead, news, lang):
+        """The news in words. Of a talk also what the person has said, the last of it when it is long."""
+        room, found = WORDS // len(news), []
+        for j, _, state, words in news:
+            lines = [TOLD[state](lang, job=j["id"], title=short(j["title"], 100))]
+            if state == "talked":
+                mine = "\n".join(self.board.person_said(j["chat"]["session"], max(j.get("taken") or 0, self.told_at(lead, j))))
+                most = max(room, LONG)
+                lines += [mine if len(mine) <= most else "…" + mine[-most:], texts.say("board.lead_talked_end", lang)]
+            found.append("\n".join(filter(None, [*lines, short(words, room)])))
+        return "\n\n".join(found)
 
     # The architect sleeps while its helpers work, and is woken by a letter
 
@@ -333,11 +377,11 @@ class Leads:
     def news(self, lead, cards):
         """What the architect has not heard yet: [(job, name of the event, state, words)]."""
         found = [(j, self.event(j, cards)) for j in lead["jobs"]]
-        return [(j, *e) for j, e in found if e and lead.get("heard", {}).get(j["id"]) != e[0]]
+        return [(j, *e) for j, e in found if e and lead.get("heard", {}).get(j["id"]) != e[0]] + self.talks(lead, cards, QUIET)
 
     def hear(self, lead, job, cards):
         """The architect knows it by itself, no letter is needed."""
-        event = self.event(job, cards)
+        event = self.event(job, cards) or next((x[1:] for x in self.talks(lead, cards) if x[0] is job), None)
         if event and lead.get("wakes") and lead.get("heard", {}).get(job["id"]) != event[0]:
             with self.lock:
                 lead.setdefault("heard", {})[job["id"]] = event[0]
@@ -398,13 +442,12 @@ class Leads:
             return None
         news, remind = self.news(lead, cards)[:LETTER] if calm else [], False
         if news:
-            text = texts.say("board.lead_wake", lang, n=n, news="\n\n".join(
-                "\n".join(filter(None, (TOLD[state](lang, job=j["id"], title=short(j["title"], 100)), short(words, WORDS // len(news))))) for j, _, state, words in news))
+            text = texts.say("board.lead_wake", lang, n=n, news=self.tell(lead, news, lang))
             if words:
                 text += "\n\n" + texts.say("board.lead_words", lang, text=words["text"])
         elif words:
             text = words["text"]
-        elif calm and how == "done" and not lead.get("reminded") and not self.works(lead, cards):
+        elif calm and how == "done" and not lead.get("reminded") and not self.works(lead, cards) and not self.talks(lead, cards):
             left = "; ".join(j["title"] for j in lead["jobs"] if j["state"] != "ok")
             remind, text = True, texts.say("board.lead_remind", lang, n=n) + (" " + texts.say("board.lead_left", lang, jobs=short(left, 500)) if left else "")
         elif lost:
@@ -981,6 +1024,11 @@ class Leads:
         if self.job(job, self.board.data.get("cards") or [])[0] in WORKS:
             raise texts.Refusal("board.lead_busy")
         with self.lock:
+            if job["state"] != "ok":            # what the helper says from now on, it says to the person
+                chat = job.get("chat") or {}
+                read = lead.get("heard", {}).get(job["id"], "").startswith(f"{chat.get('session')}|{chat.get('asked')}|")
+                card = self.card(chat.get("session"), self.board.data.get("cards") or []) or {}
+                job["taken"] = read and self.told_at(lead, job) or max(time.time(), card.get("user") or 0, self.board.answer(chat.get("session"))["at"])
             job.update(state="ok", said=checked, end=None, bug=None, yours=False, marks=self.marks(a))
             self.keep()
         self.close_marks(lead, job["marks"], checked)
@@ -1021,11 +1069,24 @@ class Leads:
                 self.keep()
                 raise texts.Refusal("board.lead_unread", text=said)
 
+    def tell_talks(self, lead, key, cards):
+        """The same for a talk of the person with a helper: it may be the very end of the work."""
+        was, news = lead.get("talked") or {}, self.talks(lead, cards)
+        if news:
+            was = {"key": key, "text": self.tell(lead, news, lead.get("lang") or "ru")}
+            with self.lock:
+                lead["talked"] = was
+                lead.setdefault("heard", {}).update({j["id"]: name for j, name, _, _ in news})
+                self.keep()
+        if news or key and was.get("key") == key:
+            raise texts.Refusal("board.lead_talks", text=was["text"])
+
     def finish(self, lead, a):
         self.hand_over(lead, a.get("key"))
         cards = self.board.data.get("cards") or []
         if self.works(lead, cards):
             raise texts.Refusal("board.lead_busy")
+        self.tell_talks(lead, a.get("key"), cards)
         rows, ends = a.get("outcomes") or [], {}
         rows = json.loads(rows) if isinstance(rows, str) else rows          # a program begun before an update does not know this field and may send it as text
         if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
