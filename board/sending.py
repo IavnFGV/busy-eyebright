@@ -1,7 +1,7 @@
 """An answer to a chat right from the board, with files. Each agent and each state of a chat has its own way, and where there is no sure one the answer is a refusal.
 
 Claude Code: a closed chat is woken by `claude --bg --resume`, one in the background is typed into through a hidden console. Codex: an open chat has a queue,
-a closed one goes on by `codex exec resume`. Antigravity: only a closed chat, by `agy --print`. "Came" is said only when the message is in the log of the chat.
+a closed one goes on by `codex exec resume`, an architect that another program holds without its tools by `codex exec fork`. Antigravity: only a closed chat, by `agy --print`. "Came" is said only when the message is in the log of the chat.
 The words of the person never stand on a command line. How it was found out: issue #25. Python 3.8+, no packages.
 """
 import codecs
@@ -645,7 +645,8 @@ class Sender:
         """write() for the person and for an architect."""
         at, was = time.time(), self.board.answer(given["session"])["at"]
         told = self.write(given)
-        self.board.leads.touch(given["session"], asked=at, was=was, halted=None)        # what was said before is no answer to this
+        if "session" not in told:       # a branch has nothing said before
+            self.board.leads.touch(given["session"], asked=at, was=was, halted=None)        # what was said before is no answer to this
         return told
 
     def whole(self, place, agent, text, files):
@@ -679,7 +680,7 @@ class Sender:
         return session, text, files, key
 
     def write(self, given):
-        """{session, text, files, key} -> {state}: came, queued or unknown. A refusal means that nothing was sent."""
+        """{session, text, files, key} -> {state}: came, queued or unknown; session, when the chat goes on under another number. A refusal means that nothing was sent."""
         session, text, files, key = self.right(given)
         with self.lock:
             letter = self.letters.get(key)
@@ -695,7 +696,7 @@ class Sender:
             letter["over"].wait(180)
             if letter.get("no"):
                 raise letter["no"]
-            return {"state": letter["state"]}
+            return self.end_of(letter)
         try:
             letter["state"] = self.send(letter, session, harmless(clean(text)), [self.files.get(f) for f in dict.fromkeys(files)])
         except Exception as error:
@@ -708,7 +709,11 @@ class Sender:
             with self.lock:
                 self.busy.discard(session)
             letter["over"].set()
-        return {"state": letter["state"]}
+        return self.end_of(letter)
+
+    @staticmethod
+    def end_of(letter):
+        return {k: letter[k] for k in ("state", "session") if k in letter}
 
     def send(self, letter, session, text, files):
         if not text and not files:
@@ -922,7 +927,20 @@ class Sender:
             start[:1] = program
         return start, options
 
+    def branch(self, letter, place, chat, text, pictures):
+        """An architect that another program holds, a window of another chat for one: the message would be answered there, without the tools of an architect, and that program takes none from outside.
+        The same talk goes on in a branch of its own, which has them. docs/architect.md"""
+        if chat.turn:
+            raise texts.Refusal("board.still_answers")
+        start, options = self.program(place, "codex", ["exec", "fork", "--json", "--skip-git-repo-check", *starting.careful(place.home), *self.board.leads.arguments(chat.session, "codex"), *(f"--image={p}" for p in pictures), chat.session, "-"], chat.home)
+        letter["session"] = self.begin(start, options, text.encode("utf-8"))
+        letter["gone"] = True
+        self.board.leads.moved(chat.session, letter["session"])
+        return "came"
+
     def codex(self, letter, place, chat, held, text, pictures, log):
+        if held and self.board.leads.astray(chat.session):
+            return self.branch(letter, place, chat, text, pictures)
         server = Server(self.board.popen, *self.program(place, "codex", ["app-server"], chat.home))
         try:
             if not held:

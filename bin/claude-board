@@ -319,7 +319,7 @@ class Chat:
 
 class Codex(Chat):
     """One log of Codex. The terminal, the app, the editor and `codex exec` write them alike; docs/codex.md tells how."""
-    FIELDS = (*Chat.FIELDS, "id", "parent", "copying", "born", "source", "turn", "total", "records", "fast", "limit", "later")
+    FIELDS = (*Chat.FIELDS, "id", "parent", "copying", "born", "source", "turn", "total", "records", "fast", "limit", "later", "origin", "equipped")
     agent_name = "codex"
 
     def __init__(self, path, saved=None, counters=False):
@@ -334,6 +334,8 @@ class Codex(Chat):
         self.fast = False
         self.limit = None       # {at, windows: [[minutes, used percent, when it starts anew]]}
         self.later = []         # questions asked without stopping the work
+        self.origin = None      # the chat this one goes on as a branch of
+        self.equipped = None    # whether its last turn had the tools of an architect; None: the log does not say
         super().__init__(path, saved, counters)
         self.owner = "codex"
 
@@ -384,6 +386,8 @@ class Codex(Chat):
                 self.seen(seconds(head[1].decode()))
                 return any(word in line[:600] for word in (CODEX_TALK[:1] if self.counters and not self.first else () if self.counters else CODEX_TALK))
             return inner in (b"token_count", b"task_started", b"task_complete", b"turn_aborted", b"thread_settings_applied")
+        if kind == b"world_state":
+            return not self.counters and b'"tools":{' in line
         return kind in (b"session_meta", b"turn_context", b"token_usage_record")
 
     def own(self, turn, at):
@@ -404,6 +408,11 @@ class Codex(Chat):
         if kind == "turn_context":
             self.model = p.get("model") or self.model
             self.home = (p.get("cwd") or self.home or "").replace("\\\\?\\", "", 1)
+            return
+        if kind == "world_state":           # the whole of what the agent is told about, or only what has changed since the last turn: null is what it has lost
+            tools, name = p["state"]["tools"], f"mcp__{leading.SERVER}"
+            if p.get("full") or name in tools:
+                self.equipped = tools.get(name) is not None
             return
         if kind == "token_usage_record":
             self.records, self.total = True, p.get("thread_token_usage")
@@ -454,6 +463,7 @@ class Codex(Chat):
             self.source = source or ""
         self.entry, self.home = p.get("originator") or "", (p.get("cwd") or "").replace("\\\\?\\", "", 1)
         self.branch = (p.get("git") or {}).get("branch")
+        self.origin = p.get("forked_from_id")
         if p.get("forked_from_id") and not p.get("history_base"):       # with a base the history is not copied but named
             self.copying, self.born = True, at
 
@@ -1039,6 +1049,8 @@ class Board:
             if saved.get("format") == FORMAT and not self.ledger.new:
                 self.names = saved["names"]
                 for path, (place, chat) in saved["chats"].items():
+                    if "equipped" not in chat and path[-42:-6] in self.leads.architects:        # kept by 1.28.0 and before: whether an architect has its tools is read anew
+                        chat = None
                     self.chats[path], self.where[path] = kind_of(path)(path, chat), place
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -1187,6 +1199,10 @@ class Board:
             if told and told["done"]:
                 return {"at": told["at"], "text": told["text"]}
         return {"at": reply.get("at") or 0, "text": reply.get("text") or ""}
+
+    def equipped(self, session):
+        """Whether the last turn of a chat had the tools of an architect. None: nobody knows, and for Claude it is not asked."""
+        return next((c.equipped for c in list(self.chats.values()) if c.agent_name == "codex" and c.session == session), None)
 
     def waits(self, session):
         """Whether a chat stands in the middle of its turn and waits for a yes or for a choice: any message would be taken for the answer."""
@@ -1404,13 +1420,13 @@ class Board:
         for item in self.items.values():
             if item.get("session") and not item["id"].startswith("s:"):
                 marks.setdefault(item["session"], []).append(item)
-        spent = self.ledger.of_chats({c.main for c in self.chats.values()})
+        spent = self.ledger.of_chats({c.main for c in list(self.chats.values())})
         project = lru_cache(None)(self.project)
         config = lru_cache(None)(lambda place, email: self.config(place, email, None))        # the disk is asked once, not for every chat
         helping = self.helping.look(self.chats, self.where, self.lives)
-        self.opening.meet([(c.session, c.agent_name, self.where[p], c.home, p, c.last) for p, c in self.chats.items() if c.agent_name != "claude" and not c.helper and not getattr(c, "app", None)])
+        self.opening.meet([(c.session, c.agent_name, self.where[p], c.home, p, c.last) for p, c in list(self.chats.items()) if c.agent_name != "claude" and not c.helper and not getattr(c, "app", None)])
         terms = self.opening.keys()
-        for path, chat in self.chats.items():
+        for path, chat in list(self.chats.items()):
             if chat.helper or chat.last < now - KEEP and not any(m["col"] != "ok" for m in marks.get(chat.session, [])):
                 continue
             key, codex, claude = chat.session, chat.agent_name == "codex", chat.agent_name == "claude"
@@ -1487,7 +1503,7 @@ class Board:
                 card["old"] = card["at"] < now - DAY
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
-        names, architects = self.leads.names(), self.leads.architects | {c.session for c in self.chats.values() if c.architect and not c.helper}
+        names, architects = self.leads.names(), self.leads.architects | {c.session for c in list(self.chats.values()) if c.architect and not c.helper}
         for card in cards:
             card["architect"] = card.get("session") in architects
             card["title"] = names.get(card.get("session"), card["title"])
@@ -1618,7 +1634,7 @@ class Board:
     def newborn(self, now, held=()):
         """Chats in the background that have no words in a log: just started, opened without a task, or finished and known only to Claude itself.
         held: chats whose marks are still open. Gives the session, about the chat, the words for its card and what it said last."""
-        written = {c.session for c in self.chats.values() if c.last}
+        written = {c.session for c in list(self.chats.values()) if c.last}
         for key in [k for k, b in self.begun.items() if k in written or now - b["at"] > 60 and k not in self.lives]:
             del self.begun[key]
         for key in {**self.begun, **self.lives}:
@@ -2201,7 +2217,7 @@ class Board:
         """What is left of every service. Codex also writes it into its logs: of the two words the newer is right."""
         paused = self.asker.reason()
         found = [r for r in self.asker.rows() if paused or now - r["at"] <= DAY]
-        logs = [(c.limit["at"], self.where[p], c.limit["windows"]) for p, c in self.chats.items() if c.agent_name == "codex" and c.limit]
+        logs = [(c.limit["at"], self.where[p], c.limit["windows"]) for p, c in list(self.chats.items()) if c.agent_name == "codex" and c.limit]
         if logs:
             at, place, windows = max(logs)
             same = next((r for r in found if r["service"] == "codex"), None)

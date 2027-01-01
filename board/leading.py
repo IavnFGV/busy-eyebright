@@ -30,6 +30,7 @@ LONG = 2000             # letters of a word about a job
 FRESH = 60              # seconds after a message while the cards may still show what was before it
 WAIT = 45               # an answer to the architect must come before its program loses patience
 READS = 150             # seconds a call may wait until a board that has just started has read the chats; less than the patience of architect.py
+MENDS = 2               # letters in a row that may bring an architect its tools back; then the person is told
 PAUSES = (15, 30, 60, 120)      # seconds until a letter that was not taken is tried again
 LETTER, WORDS = 10, 2000        # helpers in one letter and letters of all their words: read_chat gives the rest
 PLAIN = re.compile(r"[\w.:-]{1,80}")
@@ -256,7 +257,10 @@ class Leads:
             return ("works", "") if how == "works" else ("asks", words) if how == "asks" else ("done", over["text"])
         if how == "stuck" and lead["chat"].get("agent") == "claude" and self.board.permission(lead["chat"].get("session")):
             words = texts.say("board.permission")           # nobody but the person can help the architect itself
-        if how == "done" and lead.get("wakes") and (not lead.get("reminded") or lead.get("letter") or self.unread(lead, lead["chat"]) or self.works(lead, cards) or self.news(lead, cards)):
+        lost = self.toolless(lead)
+        if lost and how in ("done", "asks") and lead["chat"].get("mended", 0) >= MENDS and lead.get("wakes") and not lead.get("letter") and not self.unread(lead, lead["chat"]):
+            return "stopped", texts.say("board.lead_toolless")
+        if how == "done" and lead.get("wakes") and (lost or not lead.get("reminded") or lead.get("letter") or self.unread(lead, lead["chat"]) or self.works(lead, cards) or self.news(lead, cards)):
             return "waits", ""
         return ("works", "") if how == "works" else ("asks", words) if how == "asks" else ("stopped", words if how == "stuck" else "")
 
@@ -270,6 +274,44 @@ class Leads:
         """It hands out work after its end: it is not over, and what it had said stays in sight."""
         if lead.get("over"):
             lead.update(before=lead["over"]["text"], over=None, reminded=False)
+
+    # The tools of an architect of Codex belong to the program that runs its turn. Another program that has opened its chat, to bring it a message of another chat for one, knows nothing of them
+
+    def toolless(self, lead):
+        """Whether the last turn of an architect had no tools. After a try to bring them back the log must say that they are there."""
+        has = self.board.equipped(lead["chat"].get("session")) if lead["chat"].get("agent") == "codex" else True
+        return has is False or has is None and bool(lead["chat"].get("mended"))
+
+    def astray(self, session):
+        """Whether a chat is an architect without its tools."""
+        lead = next((x for x in self.all if session and x["chat"].get("session") == session), None)
+        return bool(lead) and self.toolless(lead)
+
+    def moved(self, old, new):
+        """An architect goes on in a branch of its chat: all that was for the old one is for the new one."""
+        with self.lock:
+            for lead in self.all:
+                chat = lead["chat"]
+                if chat.get("session") == old:
+                    lead["past"] = [*lead.get("past", []), {**chat, "moved": new}]
+                    chat.update(session=new, asked=time.time(), was=0, halted=None)
+                    for w in lead.get("words", []):
+                        if w["session"] == old and not w.get("read"):
+                            w["session"] = new
+            self.known()
+            with contextlib.suppress(OSError, texts.Refusal):       # it has begun: a full disk does not take that back
+                self.keep()
+
+    def branched(self, chat, letter):
+        """The branch that has got a letter when the board was closed before it could write that down."""
+        known = {c.get("session") for x in self.all for c in self.chats(x)}
+        for path, c in list(self.board.chats.items()):
+            if c.agent_name == "codex" and c.origin and c.origin == chat["session"] and c.session not in known:
+                log = sending.Log(lambda path=path: path, "codex")
+                log.at = 0
+                if log.has(letter["text"]):
+                    return c.session
+        return None
 
     def works(self, lead, cards):
         """Whether a helper works."""
@@ -349,7 +391,12 @@ class Leads:
     def letter(self, lead, cards, how):
         lang, n, words = lead.get("lang") or "ru", lead.get("letters", 0) + 1, self.parcel(self.due(lead, lead["chat"], how, cards))
         calm = how in ("done", "asks") and lead.get("wakes") and not lead.get("over") and not self.board.waits(lead["chat"]["session"])        # a letter must not answer a question about a permission
-        news = self.news(lead, cards)[:LETTER] if calm else []
+        lost, tries = calm and self.toolless(lead), lead["chat"].get("mended", 0)
+        if calm and tries and not lost:
+            lead["chat"]["mended"] = tries = 0
+        if lost and tries >= MENDS and not words:       # it could do nothing with news
+            return None
+        news, remind = self.news(lead, cards)[:LETTER] if calm else [], False
         if news:
             text = texts.say("board.lead_wake", lang, n=n, news="\n\n".join(
                 "\n".join(filter(None, (TOLD[state](lang, job=j["id"], title=short(j["title"], 100)), short(words, WORDS // len(news))))) for j, _, state, words in news))
@@ -359,10 +406,14 @@ class Leads:
             text = words["text"]
         elif calm and how == "done" and not lead.get("reminded") and not self.works(lead, cards):
             left = "; ".join(j["title"] for j in lead["jobs"] if j["state"] != "ok")
-            text = texts.say("board.lead_remind", lang, n=n) + (" " + texts.say("board.lead_left", lang, jobs=short(left, 500)) if left else "")
+            remind, text = True, texts.say("board.lead_remind", lang, n=n) + (" " + texts.say("board.lead_left", lang, jobs=short(left, 500)) if left else "")
+        elif lost:
+            text = texts.say("board.lead_mend", lang, n=n)
         else:
             return None
-        return {**(words or {}), "n": n, "text": text, "heard": {j["id"]: key for j, key, _, _ in news}, "remind": not news and not words}
+        if lost and (news or words or remind):
+            text += "\n\n" + texts.say("board.lead_tools", lang)
+        return {**(words or {}), "n": n, "text": text, "heard": {j["id"]: key for j, key, _, _ in news}, "remind": remind, **({"mends": 1 if words else tries + 1} if lost else {})}
 
     def wake(self, lead, chat, letter):
         """The letter is written down before it is sent: when the board is closed in between, the log of the chat tells whether it has come."""
@@ -388,7 +439,7 @@ class Leads:
                 self.keep()
             return
         if self.stops.get(session, 0) > began:
-            self.touch(session, halted=self.stops[session])         # the person was faster
+            self.touch(chat["session"], halted=self.stops[session])         # the person was faster
         if told == "unknown":
             with self.lock, contextlib.suppress(texts.Refusal):
                 letter["asked"] = chat.get("asked")
@@ -404,6 +455,10 @@ class Leads:
         desk = self.desk(lead, chat)[1]
         letter = desk["letter"]
         if self.has_come(chat, letter):
+            return self.settle(lead, chat, letter)
+        branch = desk is lead and self.branched(chat, letter)
+        if branch:
+            self.moved(chat["session"], branch)
             return self.settle(lead, chat, letter)
         if letter.get("typed"):
             return self.wake(lead, chat, letter)
@@ -421,6 +476,8 @@ class Leads:
             self.were_read(lead, letter.get("words") or [])
             if desk is lead:
                 lead.update(heard={**lead.get("heard", {}), **letter["heard"]}, reminded=letter.get("remind", not letter["heard"]))
+                if letter.get("mends"):
+                    chat["mended"] = letter["mends"]
             self.keep()
 
     def put_off(self, key, why=None):
@@ -612,6 +669,10 @@ class Leads:
                 waits.add(lead["chat"].get("session"))
             if lead.get("wakes") and stage in ("works", "waits"):
                 kept |= {j["chat"].get("session") for j in lead["jobs"] if j.get("chat")}
+            for chat in lead.get("past", []):
+                card = chat.get("moved") and self.card(chat.get("session"), cards)
+                if card:
+                    card["moved"] = chat["moved"]
             for chat in (lead["chat"], *(j["chat"] for j in lead["jobs"] if j.get("chat"))):
                 card = self.card(chat.get("session"), cards)
                 if card:

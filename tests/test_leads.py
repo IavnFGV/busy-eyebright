@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_board  # noqa: E402
 
 board, texts, starting = test_board.board, test_board.texts, test_board.starting
-leading = board.leading
+leading, sending = board.leading, board.sending
 sys.path.insert(0, str(test_board.ROOT / "board"))
 import architect  # noqa: E402
 
@@ -66,7 +66,7 @@ class LeadCase(Helped):
 
     def ask(self, tool, token=None, **given):
         token = token or self.board.leads.all[-1]["token"]
-        return self.board.leads.call({"token": token, "tool": tool, "given": given, "key": f"call-{time.time_ns()}"})["told"]
+        return self.board.leads.call({"token": token, "tool": tool, "given": given, "key": f"call-{uuid.uuid4().hex}"})["told"]
 
     def refused(self, why, call, *args, **more):
         with self.assertRaises(texts.Refusal) as said:
@@ -463,6 +463,121 @@ class LeadCase(Helped):
             self.assertEqual(self.woken(), [])
         self.board.refresh()
         self.assertEqual(len(self.woken()), 1)
+
+    def tools(self, n, whole=False, **names):
+        """What the log of a chat says of its tools: None for lost ones."""
+        file = next((self.home / ".codex" / "sessions").rglob(f"*{CODEX.format(n)}.jsonl"))
+        with open(file, "a", encoding="utf-8") as out:
+            out.write(json.dumps({"timestamp": "2026-12-24T10:00:00.000Z", "ordinal": 1, "type": "world_state", "payload": {"full": whole, "state": {"tools": names}}}, separators=(",", ":")) + "\n")
+
+    def equipped(self, n, text, **names):
+        """A chat has done its turn, and its log says which tools it had."""
+        with unittest.mock.patch.object(self.board.leads, "step", lambda *_: None):
+            self.answered(n, text)
+        self.tools(n, True, **names)
+        self.board.leads.all[0]["chat"].update(asked=time.time() - 2, was=0)
+        self.board.refresh()
+
+    def strayed(self, held=True):
+        """Another program of Codex has opened the chat of the architect and has answered in it, without our tools."""
+        session = self.led(1)
+        self.board.sender.write = types.MethodType(sending.Sender.write, self.board.sender)
+        opened = unittest.mock.patch.object(board.Place, "codex_open", lambda place, key: held and key != CODEX.format(1))
+        opened.start()
+        self.addCleanup(opened.stop)
+        self.turn()
+        self.tools(0, mcp__eyebright=None, mcp__codex_tui="")
+        return session
+
+    def test_a_chat_that_another_program_holds(self):
+        """#187: a message of another chat had opened the architect in the window of that chat, and every letter was answered there, without the tools."""
+        session, lead = self.strayed(), self.board.leads.all[0]
+        token = lead["token"]
+        self.board.refresh()
+        self.assertEqual(len(self.begun), 3)            # the architect, its helper and the branch
+        start, words = self.begun[2]
+        self.assertEqual(start[2:6], ["exec", "fork", "--json", "--skip-git-repo-check"])
+        self.assertEqual(start[-2:], [session, "-"])
+        self.assertTrue(any(a.startswith("mcp_servers.eyebright.command=") for a in start) and 'approvals_reviewer="auto_review"' in start)
+        self.assertEqual(words, texts.say("board.lead_mend", n=1))
+        self.assertEqual((lead["chat"]["session"], [c["session"] for c in lead["past"]], lead["token"], lead["letter"]), (CODEX.format(2), [session], token, None))
+        self.assertEqual(self.shown()["stage"], "works")
+        self.assertEqual(len(self.board.leads.all[0]["jobs"]), 1)           # the same plan, nobody is begun anew
+        self.assertEqual(next(c for c in self.board.data["cards"] if c["session"] == session)["moved"], CODEX.format(2))
+        # It has its tools, and the next news goes the usual way.
+        self.equipped(2, "Жду помощника.", mcp__eyebright="Tools")
+        self.assertEqual((self.shown()["stage"], len(self.begun)), ("waits", 3))
+        self.board.sender.codex = lambda letter, place, chat, held, text, pictures, log: self.replies.append((chat.session, text)) or "came"
+        self.answered(1, "Полита.")
+        self.assertEqual([(r[0], "Полита." in r[1], texts.say("board.lead_tools") in r[1]) for r in self.replies], [(CODEX.format(2), True, False)])
+        self.assertEqual(self.board.leads.all[0]["chat"]["mended"], 0)
+
+    def test_news_and_words_reach_the_branch(self):
+        session = self.strayed()
+        self.board.leads.step, step = (lambda *_: None), self.board.leads.step
+        self.answered(1, "Полита.")
+        self.board.leads.step = step
+        self.assertEqual(self.board.leads.reply({"session": session, "text": "Поспеши", "files": [], "key": "press-word-1"}), {"state": "came", "session": CODEX.format(2)})
+        self.assertEqual((self.begun[2][1], len(self.begun)), ("Поспеши", 3))
+        self.board.sender.codex = lambda letter, place, chat, held, text, pictures, log: self.replies.append(text) or "came"
+        self.equipped(2, "Спешу.", mcp__eyebright="Tools")
+        self.assertEqual(["Полита." in r for r in self.replies], [True])
+
+    def test_lost_tools_come_back_in_the_same_chat(self):
+        """Nobody holds it any more: the usual way gives the tools."""
+        session = self.strayed(held=False)
+        self.board.sender.codex = lambda letter, place, chat, held, text, pictures, log: self.replies.append((chat.session, text)) or "came"
+        self.board.refresh()
+        self.assertEqual(self.replies, [(session, texts.say("board.lead_mend", n=1))])
+        self.assertEqual(self.shown()["session"], session)
+
+    def test_tools_that_do_not_come_back(self):
+        """No endless letters about a finish that cannot be called: the person is told why and what to do."""
+        self.strayed()
+        self.board.refresh()
+        for n in (2, 3):
+            self.assertEqual(len(self.begun), n + 1)
+            self.equipped(n, "Инструментов нет.", mcp__codex_tui="")
+            for _ in range(3):
+                self.board.refresh()
+        self.assertEqual(len(self.begun), 4)
+        self.assertEqual((self.shown()["stage"], self.shown()["text"]), ("stopped", texts.say("board.lead_toolless")))
+        self.answered(1, "Полита.")
+        self.board.refresh()
+        self.assertEqual((len(self.begun), self.shown()["stage"]), (4, "stopped"))
+        # The person has closed the other window and writes: it is tried again.
+        self.board.leads.reply({"session": CODEX.format(3), "text": "продолжай", "files": [], "key": "press-word-2"})
+        self.assertEqual((len(self.begun), self.shown()["stage"]), (5, "works"))
+
+    def test_a_branch_begun_when_the_board_was_closed(self):
+        """The branch works already, but the board had no time to write its number down: a second one would do all twice."""
+        session = self.strayed()
+        lead = self.board.leads.all[0]
+        lead["letter"] = {"n": 1, "text": "Письмо 1", "heard": {}, "mends": 1, "before": {"asked": lead["chat"]["asked"], "was": 0}}
+        self.codex_id = lambda _: CODEX.format(7)
+        self.now = time.time()
+        self.codex(7, (0.01, "user", "Письмо 1"), entry="codex_exec", source="exec", cwd=self.given["folder"], forked_from_id=session, history_base={"x": 1})
+        self.board.refresh()
+        self.assertEqual((len(self.begun), lead["chat"]["session"], lead["chat"]["mended"], lead["letter"]), (2, CODEX.format(7), 1, None))
+
+    def test_an_old_cache_says_nothing_of_the_tools(self):
+        """After the update the log of an architect is read anew: what it had lost before is known too."""
+        session = self.strayed()
+        self.board.leads.step = lambda *_: None
+        self.board.refresh()
+        self.assertIs(self.board.equipped(session), False)
+        self.board.saved = 0
+        self.board.keep()
+        cache = json.loads(self.board.cache.read_text(encoding="utf-8"))
+        for _, chat in cache["chats"].values():
+            chat.pop("equipped", None)
+        self.board.cache.write_text(json.dumps(cache), encoding="utf-8")
+        again = board.Board(self.board.fixed, self.home / "cache.json", self.home)
+        self.addCleanup(again.ledger.db.close)
+        self.assertIsNone(again.equipped(session))
+        again.leads.step = lambda *_: None
+        again.refresh()
+        self.assertIs(again.equipped(session), False)
 
     def test_the_board_was_closed(self):
         """Between the event and the letter, and then between the letter and its mark."""
