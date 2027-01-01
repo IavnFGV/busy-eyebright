@@ -21,6 +21,7 @@ FIRST = 20              # seconds after the word of the chat: GitHub must notice
 PAUSE, BLIND = 60, 300  # between two looks; the same when GitHub cannot be seen
 EMPTY = 300             # no check and no run has appeared for so long: there will be none
 LONGEST = 86400         # a build that goes on so long is not waited for any more
+SHOWN = 86400           # a build that is over stays on the board so long
 NEWS = 7 * 86400        # a word older than this is no news: the board was away for too long
 KEPT = 14 * 86400
 TRIES, CHECK, PATIENCE = 3, 120, 600    # letters that did not come; when to look whether one has come; how long a chat may refuse one
@@ -142,7 +143,7 @@ class GitHub:
             if not own:
                 return {"state": "goes"} if now - build["at"] < EMPTY else {"state": "off", "why": "none"}
             key = min(own, key=lambda r: r["createdAt"])["databaseId"]
-        run = self.json("run", "view", str(key), "-R", repo, "--json", "status,conclusion,url,event,createdAt,updatedAt,jobs,workflowDatabaseId")
+        run = self.json("run", "view", str(key), "-R", repo, "--json", "status,conclusion,url,event,createdAt,updatedAt,jobs,workflowDatabaseId,headBranch")
         seen = {"url": run["url"], "follows": key}
         found = self.verdict(repo, [(j["name"], j["conclusion"], j["url"]) for j in run["jobs"]])
         if found:
@@ -154,7 +155,19 @@ class GitHub:
         if run["conclusion"] not in GOOD:
             return {**seen, "state": "red", "failed": [run["conclusion"]], "log": ""}
         after = self.next(repo, key, run) if run["event"] == "workflow_dispatch" else None
-        return {**seen, "state": "goes", "follows": after} if after else {**seen, "state": "green"}
+        if after:
+            return {**seen, "state": "goes", "follows": after}
+        return {**seen, "state": "green", **self.release(repo, run.get("headBranch") or "")}
+
+    def release(self, repo, tag):
+        """The page of what has come out, when the run was on a tag that has one."""
+        if not re.fullmatch(r"v?\d[\w.+-]*", tag):
+            return {}
+        try:
+            made = self.json("release", "view", tag, "-R", repo, "--json", "url,isDraft")
+        except Unseen:
+            return {}           # the build itself is good all the same
+        return {} if made["isDraft"] else {"url": made["url"], "out": True}
 
     def next(self, repo, key, run):
         """A release may put its tag and start itself again on it: the first run is over in seconds, and the build has only begun."""
@@ -171,11 +184,13 @@ class Builds:
     def __init__(self, board, folder, github=None):
         self.board, self.file, self.github = board, folder / "board-builds.json", github or GitHub()
         self.lock, self.working, self.next = threading.RLock(), False, {}        # next: {build: when to look again}
+        self.view, self.folded = folder / "board-builds-view.json", False         # folded: the person has folded the list over the board
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
         try:
             self.all = [b for b in keeping.read(self.file, list) if isinstance(b, dict) and b.get("id") and b.get("state")]
             if not self.file.exists():
                 self.keep()             # by this file mark.py knows that somebody watches
+            self.folded = keeping.read(self.view, dict).get("folded") is True
         except (OSError, texts.Refusal):
             self.all = []
 
@@ -199,6 +214,32 @@ class Builds:
         if changed or len(kept) != len(self.all):
             self.all = kept
             self.keep()
+
+    def fold(self, on):
+        self.folded = on
+        keeping.write(self.view, {"folded": on})
+
+    def shown(self, now):
+        """The rows for the page: of every chat and repository the last one, a finished one for a day."""
+        last = {}
+        for b in self.all:
+            last[b.get("session") or b["id"], b["repo"]] = b
+        rows = []
+        for b in last.values():
+            if b.get("over") or not self.waits(b) and now - b.get("ended", b["at"]) > SHOWN:
+                continue
+            kind = "call" if b.get("call") else {"red": "fix", "goes": "blind" if b.get("blind") else "goes"}.get(b["state"], b["state"])
+            rows.append({"id": b["id"], "kind": kind, "why": b.get("call") or b.get("why") or (b.get("blind") or [None])[0], "title": b["title"], "what": b.get("what") or [], "failed": b.get("failed") or [], "fails": b["fails"],
+                         "out": bool(b.get("out")), "url": b["url"] if str(b.get("url")).startswith("https://github.com/") else None, "at": b["at"], "ended": b.get("ended"), "session": b.get("session"),
+                         **{k: b.get(k) for k in ("project", "cwd", "place")}})
+        return sorted(rows, key=lambda r: ({"call": 0, "fix": 1, "goes": 2, "blind": 2}.get(r["kind"], 3), -(r["ended"] or r["at"])))
+
+    @staticmethod
+    def news(rows, told):
+        """What is said near the clock, each once: a good build and one that only the person can help. told: the names of what was said."""
+        found = [{"id": f"build|{r['id']}|{r['kind']}", "why": "build-bad" if r["kind"] == "call" else "build-out" if r["out"] else "build-good", "at": r["ended"] or r["at"],
+                  "project": r["shown"], "title": r["title"], "more": "\n".join(r["failed"][:5] if r["kind"] == "call" else ["• " + w for w in r["what"][:5]]), "url": r["url"] or ""} for r in rows if r["kind"] in ("green", "call")]
+        return [x for x in found if x["id"] not in told]
 
     @staticmethod
     def waits(build):

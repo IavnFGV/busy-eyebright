@@ -3,6 +3,9 @@
   "projects": ["Погода", "Рецепты", "Маршруты", "Библиотека", "Огород"],
   "planned": [{ "project": "Огород", "agent": "claude", "account": "anna", "text": "Напомнить о поливе за день до жары" }],
   "lead": {"project": "Огород", "title": "Подготовить огород к осени", "stage": "waits", "text": "", "hand": "", "jobs": [{"title": "Соседство растений", "state": "ok", "said": "Открыл таблицу и сверил пять пар растений", "agent": "claude", "account": "anna@example.com", "model": "sonnet", "session": null}, {"title": "Календарь на осень", "state": "back", "returns": 2, "said": "Нет озимого чеснока, хотя он был в задаче", "agent": "claude", "account": "studio@example.com", "model": "sonnet", "session": "demo-9", "doing": ["run", "python -m unittest tests.test_calendar"]}, {"title": "Напоминание о поливе", "state": "works", "said": "", "agent": "codex", "account": null, "model": "gpt-6-luna", "session": "demo-7", "doing": ["edit", "watering.py"]}, {"title": "Список семян на весну", "state": "wait", "said": "", "agent": null, "account": null, "model": null, "session": null}]},
+  "builds": [
+    {"session": "demo-8", "kind": "green", "out": true, "title": "Погода 2.1.0", "what": ["Значки дождя и снега"]},
+    {"session": "demo-6", "kind": "goes", "out": false, "title": "Рецепты 1.4.0", "what": ["Печать рецептов"]}],
   "left": [
   {"project": "Рецепты", "kind": "h", "agent": "claude", "account": "anna", "title": "Посмотреть список на телефоне", "note": "Не съезжают ли длинные названия"},
   {"project": "Рецепты", "kind": "a", "agent": "claude", "account": "anna", "title": "Сортировка по отделам магазина", "note": "Отделы уже есть в словаре продуктов"},

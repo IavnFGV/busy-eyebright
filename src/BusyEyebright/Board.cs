@@ -14,7 +14,9 @@ internal sealed record BoardState(BoardStage Stage, Uri? Address = null, bool Re
 }
 
 /// <summary>Something is wrong with a chat, or with the board itself. The board names every trouble until it hears that the user has been told.</summary>
-internal sealed record Trouble(string Id, string Why, string Project, string Title);
+/// <param name="More">Of a build: what goes into it, or what has failed.</param>
+/// <param name="Url">Of a build: its page.</param>
+internal sealed record Trouble(string Id, string Why, string Project, string Title, string More = "", string Url = "");
 
 /// <summary>
 /// Moving: the old data are on their way. NotMoved: they did not come, and the board waits for the word of the user:
@@ -149,8 +151,9 @@ internal sealed class Board(Func<IBoardRun> start, Action<string, long> log, Act
             var root = said.RootElement;
             return (root.GetProperty("ready").GetBoolean(), [.. root.GetProperty("waits").EnumerateArray().Select(chat => chat.GetProperty("id").GetString()!).Where(id => id != null).Distinct()],
                 root.TryGetProperty("read", out var read) ? (read[0].GetInt32(), read[1].GetInt32()) : null,
-                root.TryGetProperty("troubles", out var troubles) ? [.. troubles.EnumerateArray().Select(one => new Trouble(Word(one, "id"), Word(one, "why"), Word(one, "project"), Word(one, "title")))] : []);
+                root.TryGetProperty("troubles", out var troubles) ? [.. troubles.EnumerateArray().Select(one => new Trouble(Word(one, "id"), Word(one, "why"), Word(one, "project"), Word(one, "title"), Maybe(one, "more"), Maybe(one, "url")))] : []);
 
+            static string Maybe(JsonElement one, string name) => one.TryGetProperty(name, out var word) ? word.GetString() ?? "" : "";
             static string Word(JsonElement one, string name) => one.GetProperty(name).GetString() ?? "";
         }
         catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or FormatException) { return null; }

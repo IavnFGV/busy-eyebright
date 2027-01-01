@@ -222,7 +222,19 @@ internal sealed class BoardDemo : IBoardRun
             if (!days.ContainsKey(project)) days[project] = new JsonArray();
             foreach (var (from, to) in new[] { (ago + 5000, ago), (ago + 30000, ago + 21000) }) days[project]!.AsArray().Add(new JsonArray(now - from, now - to));
         }
-        return new() { ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["left"] = Left(now), ["leads"] = Led ? Leads(now) : new JsonArray(), ["unwanted"] = new JsonArray(), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
+        var builds = new JsonArray();
+        foreach (var made in all["builds"]!.AsArray())
+        {
+            var (build, card, over) = (made!.DeepClone().AsObject(), cards.FirstOrDefault(card => (string)card!["id"]! == (string)made["session"]!), (string)made["kind"]! != "goes");
+            if (card == null) continue;
+            foreach (var (key, value) in new (string, JsonNode?)[]
+            {
+                ("id", "build-" + (string)made["session"]!), ("shown", (string)card["project"]!), ("why", null), ("failed", new JsonArray()), ("fails", 0), ("url", "https://github.com/"), ("at", now - (over ? 1500 : 240)), ("ended", over ? now - 900 : null),
+            }) build[key] = value;
+            builds.Add(build);
+            card["build"] = build.DeepClone();
+        }
+        return new() { ["builds"] = new JsonObject { ["folded"] = false, ["rows"] = builds }, ["ready"] = true, ["now"] = now, ["awake"] = true, ["limits"] = Limits(now), ["planned"] = Planned(now), ["left"] = Left(now), ["leads"] = Led ? Leads(now) : new JsonArray(), ["unwanted"] = new JsonArray(), ["cards"] = cards, ["skills"] = new JsonArray(), ["days"] = days };
     }
 
     /// <summary>A task that waits for its start.</summary>

@@ -34,9 +34,14 @@ internal static class Phrases
             "git" => Speech.Text("trouble.git"),
             "board" => Speech.Text("trouble.board"),
             "night" => Speech.Text("trouble.night"),
+            "build-out" => Speech.Text("trouble.build-out", first.Title),
+            "build-good" => Speech.Text("trouble.build-good", first.Title),
+            "build-bad" => Speech.Text("trouble.build-bad", first.Title),
             _ => Speech.Text("trouble.stopped"),
         };
-        var more = first.Why == "night" ? Speech.Text("trouble.night-more") : first.Title == "" ? Speech.Text("trouble.board-more") : first.Project + ": " + first.Title;
+        var more = first.Why == "night" ? Speech.Text("trouble.night-more") : first.Why == "build-bad" ? first.Project + "\n" + Speech.Text("trouble.build-failed", first.More.Replace("\n", ", "))
+            : first.Why.StartsWith("build-") ? (first.Project + "\n" + first.More).TrimEnd()
+            : first.Title == "" ? Speech.Text("trouble.board-more") : first.Project + ": " + first.Title;
         return (words, troubles.Count > 1 ? more + "\n" + Speech.Text("trouble.others", troubles.Count - 1) : more);
     }
 

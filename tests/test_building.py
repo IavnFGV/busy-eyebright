@@ -86,6 +86,9 @@ class GitHubSays(unittest.TestCase):
         found = self.github.ask({**build, **found}, AT)
         self.assertEqual((found["state"], found["follows"]), ("green", 6))
         self.assertIn(["run", "view", "6"], [c[:3] for c in self.calls])
+        run["headBranch"], self.says["release view"] = "v1.4.0", {"url": "https://github.com/a/b/releases/tag/v1.4.0", "isDraft": False}
+        found = self.github.ask({**build, **found}, AT)
+        self.assertEqual((found["out"], found["url"]), (True, "https://github.com/a/b/releases/tag/v1.4.0"))
         run.update(conclusion="failure", jobs=[{"name": "app", "conclusion": "failure", "url": ""}])
         self.assertEqual(self.github.ask(build, AT)["failed"], ["app"])
         self.says["run list"] = []
@@ -299,7 +302,33 @@ class InTheBoard(Made):
         for _ in range(3):
             self.board.refresh()
         self.assertEqual([x["session"] for x in sent], [key], self.board.builds.all)
+        data = self.board.data
+        self.assertEqual(([r["kind"] for r in data["builds"]["rows"]], data["cards"][0]["build"]["kind"]), (["fix"], "fix"))
         self.assertTrue(json.loads((self.home / "board-builds.json").read_text(encoding="utf-8"))[0]["told"])
+
+
+    def test_a_build_the_chat_cannot_mend_waits_for_the_person(self):
+        key, answer = "0" * 8 + "-0000-0000-0000-" + "0" * 12, {"state": "red", "url": "https://github.com/a/b/pull/7", "failed": ["tests"], "log": "", "fails": 2}
+        self.log(key, (5, "user", "Сделай печать"), (4, "text", "Готово."))
+        self.board.builds.begin = lambda job: job()
+        self.board.builds.github = types.SimpleNamespace(ask=lambda build, now: dict(answer))
+        row = {"id": "b1", "at": self.now - 60, "repo": "a/b", "pr": 7, "title": "Печать", "session": key, "what": ["На одной странице"], "state": "goes", "fails": 1}
+        self.board.builds.all = [row]
+        self.card(key)
+        card = self.card(key)
+        self.assertEqual((card["col"], card["build"]["why"], card["watch"], night.stage(card)), ("stuck", "twice", None, "asks"))
+        state = self.board.state()
+        self.assertEqual([w["why"] for w in state["waits"]], ["stuck"])
+        self.assertEqual([(t["why"], t["more"]) for t in state["troubles"]], [("build-bad", "tests")])
+        self.board.told_of.add([t["id"] for t in state["troubles"]], self.now)
+        self.assertNotIn("troubles", self.board.state())
+        self.log(key, (-1, "user", "Дальше"), (-1.1, "text", "Исправил."))           # the person has answered
+        self.assertEqual(self.card(key)["col"], "ok")
+        row.update(state="green", call=None, out=True)
+        self.card(key)
+        self.assertEqual([(t["why"], t["more"], t["url"]) for t in self.board.state()["troubles"]], [("build-out", "• На одной странице", "https://github.com/a/b/pull/7")])
+        self.board.builds.fold(True)
+        self.assertTrue(self.restarted().builds.folded)
 
 
 class Saying(unittest.TestCase):

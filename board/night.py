@@ -32,7 +32,7 @@ def stage(card):
     # A chat may write its question down and go on with the rest. A hung one is not continued then: the question would count as answered.
     if card.get("works") and not (column == "ask" and level == "stuck"):
         return level if level in ("doubt", "stuck") else "works"
-    if column == "ask":
+    if column == "ask" or card.get("stays"):       # a build that the chat could not mend waits for the person
         return "asks"
     if column == "stuck":
         return "limit" if (card.get("reply") or {}).get("how") == "limit" else "failed"

@@ -256,6 +256,9 @@ public sealed class Tests
         Assert.Equal("garden: Beds\nAnd more chats: 2", Phrases.Warning([one, one, one]).More);
         Assert.Equal("The board has not been updated for a while", Phrases.Warning([new("board|1", "board", "", "")]).Words);
         Assert.Equal(("The computer turns off in 5 minutes", "It can be stopped on the board."), Phrases.Warning([new("night|1|2", "night", "", "")]));
+        Trouble build = new("build|b1|green", "build-out", "garden", "Garden 1.4.0", "• Beds\n• Roses", "https://github.com/a/b");
+        Assert.Equal(("Released: Garden 1.4.0", "garden\n• Beds\n• Roses"), Phrases.Warning([build]));
+        Assert.Equal(("The build failed: Garden 1.4.0", "garden\nFailed: tests, app"), Phrases.Warning([build with { Why = "build-bad", More = "tests\napp" }]));
         Assert.Equal("A chat has stopped", Phrases.Warning([one with { Why = "something new" }]).Words);
     }
 
