@@ -64,6 +64,8 @@ def unborn(begins, at, now, woke=0):
 def settled(card, now, unsaved):
     """The mark of a card in its final column. unsaved(card): how many files the finished chat has left out of git."""
     column, watch = card["col"], card.get("watch")
+    if card.get("stays"):       # its build has failed, and that is said already
+        return None
     if column in ("now", "stuck") or column == "ask" and (card.get("trouble") or card.get("works") and watch):
         # Why a chat has stopped is written on its card already. One that works beside its question may go silent too.
         return watch or ({"level": "stuck", "why": "stopped", "at": card["at"]} if column == "stuck" and not card.get("old") and card["id"].startswith("s:") else None)

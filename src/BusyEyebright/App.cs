@@ -289,7 +289,13 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         base.OnExit(e);
     }
 
-    private void Say(string words, string more) => hint!.Say(words, more, tray!.Bounds(), longer: true);
+    private string aim = ""; // What a click on the hint opens instead of the board.
+
+    private void Say(string words, string more, string url = "")
+    {
+        aim = url;
+        hint!.Say(words, more, tray!.Bounds(), longer: true);
+    }
 
     /// <summary>One hint for everything that has gone wrong since the last look. Who has the board before the eyes reads it on the cards.</summary>
     private void Warn(IReadOnlyList<Trouble> troubles)
@@ -302,7 +308,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         }
         else if (!Settings.TellTroubles || window is { IsActive: true }) return;
         var (words, more) = Phrases.Warning(troubles);
-        Say(words, more);
+        Say(words, more, troubles is [{ Why: "build-out" or "build-good" } build] ? build.Url : ""); // What has failed is read on the board first.
     }
 
     /// <summary>The menu and the hint have their language from the beginning, so another one brings new ones.</summary>
@@ -313,7 +319,7 @@ internal sealed class App(Diary diary, bool demo = false, bool updated = false, 
         hint?.Close();
         menu = new TrayMenu(Phrases.Name) { Unwatched = Still, Sign = new FlowerSign { Width = 30, Height = 30, Stage = Eyes.Window } };
         hint = new TrayHint(Phrases.Name) { Sign = new FlowerSign { Stage = Eyes.Window } };
-        hint.Clicked += ShowBoard;
+        hint.Clicked += () => { if (aim == "" || !Links.Open(aim)) ShowBoard(); };
         menu.SetState(Phrases.State(State));
         tray?.Update(Phrases.Tip(State));
         Fill();

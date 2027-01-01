@@ -66,6 +66,10 @@
   "trouble.begins": "A chat has not started for a long time",
   "trouble.board": "The board has not been updated for a while",
   "trouble.board-more": "The cards may be out of date. Click to open the board.",
+  "trouble.build-bad": "The build failed: {0}",
+  "trouble.build-failed": "Failed: {0}",
+  "trouble.build-good": "Checks passed: {0}",
+  "trouble.build-out": "Released: {0}",
   "trouble.command": "A command runs unusually long",
   "trouble.git": "A chat has finished, its changes are not in git",
   "trouble.helper": "A helper has been silent for a long time",
@@ -89,6 +93,6 @@
   "work.about": "Busy Eyebright reads the logs of Claude Code, Codex and Antigravity on this computer and changes nothing in them. While it is closed, nobody watches the chats.",
   "work.title": "Work",
   "work.limits": "Watch the limits",
-  "work.troubles": "Tell near the clock when something is wrong with a chat",
+  "work.troubles": "Tell near the clock when something is wrong with a chat or a build is over",
   "work.with-windows": "Start with Windows"
 }

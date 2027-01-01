@@ -5,6 +5,8 @@ mark.py ask   --title T --q "Question?" [--q ...] [--why W] [--advice A] [--link
 mark.py hand  --title T [--note N]      the person has to check or do it
 mark.py later --title T [--note N] [--wait]      it is left to do; --wait: the person asked not to begin yet
 mark.py done  --title T [--note N]
+mark.py build --pr N | --workflow F.yml [--ref B] | --run N    --title T [--what CHANGE ...]
+                                        Eyebright waits for the build on GitHub instead of the chat
 mark.py close ID [--note N]             answered or finished, in any chat
 mark.py list  [--project P] [--all]
 """
@@ -13,6 +15,8 @@ import json
 import os
 import random
 import re
+import secrets
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -121,12 +125,40 @@ def replaced(items, new):
     return found
 
 
+def asked(*command):
+    """What git says here, or nothing."""
+    try:
+        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=20).stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def build(a, parser, project):
+    """Say what runs on GitHub: the board watches it, and the chat may end its turn."""
+    if not a.title or sum(x is not None for x in (a.pr, a.workflow, a.run)) != 1:
+        parser.error("build needs --title and one of --pr, --workflow, --run")
+    if a.workflow and not re.fullmatch(r"[\w. -]+\.ya?ml", a.workflow):
+        parser.error("--workflow is the name of its file, such as release.yml")
+    repo = a.repo or (re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", asked("git", "remote", "get-url", "origin")) or [None, None])[1]
+    if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        parser.error("no GitHub project here, name it: --repo owner/name")
+    if os.name == "nt" and not (data() / "board-builds.json").is_file():
+        print("Очанка здесь не следит за сборками: она не установлена или старая. Дождись сборки сам.")
+        return 1
+    commit = (a.commit or asked("git", "rev-parse", "HEAD") or None) if a.pr is not None else None
+    event = {"id": secrets.token_hex(4), "at": time.time(), "project": project, "cwd": os.getcwd(), "session": a.session or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"),
+             "repo": repo, "pr": a.pr, "workflow": a.workflow, "ref": a.ref, "run": a.run, "commit": commit, "title": a.title, "what": a.what_in}
+    write(store().with_name("builds.jsonl"), {k: v for k, v in event.items() if v is not None})
+    print("Очанка следит за сборкой. Закончи ход, ждать не нужно: упадёт – она напишет сюда." if event["session"] else "Очанка следит за сборкой. Номер этого чата неизвестен: о поломке она скажет человеку.")
+    return 0
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=[*COLUMN, "close", "list"])
+    parser.add_argument("what", choices=[*COLUMN, "build", "close", "list"])
     parser.add_argument("id", nargs="?")
     parser.add_argument("--title")
     parser.add_argument("--q", action="append")
@@ -135,11 +167,21 @@ def main(argv=None):
     parser.add_argument("--note")
     parser.add_argument("--link", help="a page or a file to look at: https://... or a path")
     parser.add_argument("--wait", action="store_true", help="for later: the person asked not to begin it yet")
+    parser.add_argument("--pr", type=int, help="for build: the number of the pull request, its last commit is the one of this folder")
+    parser.add_argument("--workflow", help="for build: a workflow just started by hand, such as release.yml")
+    parser.add_argument("--ref", help="for build: the branch the workflow was started on")
+    parser.add_argument("--run", type=int, help="for build: the number of a run")
+    parser.add_argument("--what", dest="what_in", action="append", help="for build: one change that goes into it")
+    parser.add_argument("--repo", help="for build: owner/name, by default from git")
+    parser.add_argument("--commit", help="for build: the whole number of the commit, by default the last one here")
+    parser.add_argument("--session", help="for build: the chat to write to, by default this one")
     parser.add_argument("--project", help="folder name, by default from the current folder")
     parser.add_argument("--all", action="store_true")
     a = parser.parse_args(argv)
     path, items = store(), read(store())
     project = a.project if a.project is not None else folder(os.getcwd())
+    if a.what == "build":
+        return build(a, parser, project)
     if a.what == "list":
         for i, x in items.items():
             if (a.all or x.get("col") != "ok") and (not project or x.get("project") == project):

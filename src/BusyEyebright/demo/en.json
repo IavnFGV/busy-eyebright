@@ -3,6 +3,9 @@
   "projects": ["Weather", "Recipes", "Routes", "Library", "Garden"],
   "planned": [{"project": "Garden", "agent": "claude", "account": "anna", "text": "Remind about watering a day before the heat"}],
   "lead": {"project": "Garden", "title": "Get the garden ready for autumn", "stage": "waits", "text": "", "hand": "", "jobs": [{"title": "Plants that go together", "state": "ok", "said": "Opened the table and compared five pairs of plants", "agent": "claude", "account": "anna@example.com", "model": "sonnet", "session": null}, {"title": "Calendar for autumn", "state": "back", "returns": 2, "said": "No winter garlic, though the task asked for it", "agent": "claude", "account": "studio@example.com", "model": "sonnet", "session": "demo-9", "doing": ["run", "python -m unittest tests.test_calendar"]}, {"title": "Reminder to water", "state": "works", "said": "", "agent": "codex", "account": null, "model": "gpt-6-luna", "session": "demo-7", "doing": ["edit", "watering.py"]}, {"title": "List of seeds for spring", "state": "wait", "said": "", "agent": null, "account": null, "model": null, "session": null}]},
+  "builds": [
+    {"session": "demo-8", "kind": "green", "out": true, "title": "Weather 2.1.0", "what": ["Icons of rain and snow"]},
+    {"session": "demo-6", "kind": "goes", "out": false, "title": "Recipes 1.4.0", "what": ["Printing recipes"]}],
   "left": [
   {"project": "Recipes", "kind": "h", "agent": "claude", "account": "anna", "title": "Look at the list on a phone", "note": "Do long names fit"},
   {"project": "Recipes", "kind": "a", "agent": "claude", "account": "anna", "title": "Sort by the sections of the shop", "note": "The sections are in the dictionary already"},

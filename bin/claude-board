@@ -40,6 +40,7 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
 import asking  # noqa: E402
+import building  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import planning  # noqa: E402
@@ -1021,7 +1022,8 @@ class Board:
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
         self.used = folder / "board-used.json"             # {project: {place: {folder, at}}}: where the person has last wanted to work
         self.veils = folder / "board-hidden.json"          # {project: when the person took it off the list}
-        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign)
+        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign, builds=lambda now: self.builds.pending(now))
+        self.builds, self.said = building.Builds(self, folder), {}       # said: what chats have told about builds, by the places
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.away = folder / "board-limits.json"           # limits the person does not want to see over the board
@@ -1118,6 +1120,7 @@ class Board:
                 for key, item in once(source, mark.read).items():
                     items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
                     sources[key] = source
+                self.said[place.name] = [{**b, "place": place.name} for b in once(source.with_name("builds.jsonl"), building.told)]
                 held |= {i["session"] for i in items.values() if i.get("session") and i["col"] != "ok"}
                 claude = place.transcripts(now - KEEP, held)
                 known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "claude" and (c.last >= now - KEEP or c.main in held)}
@@ -1154,7 +1157,7 @@ class Board:
         with self.lock:
             self.data = self.build(now)
         self.watch_over(now)
-        if self.night.busy or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
+        if self.night.busy or self.builds.pending(now) or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
             self.awake()
         self.clock.seen = time.time()       # a long reading is not a sleep
         self.keep()
@@ -1170,6 +1173,7 @@ class Board:
 
     def watch_over(self, now):
         self.leads.step(self.data["cards"], now)
+        self.builds.step([b for said in list(self.said.values()) for b in said], self.data["cards"], now)
         self.night.step(self.data["cards"], now)
         with self.lock:
             self.data = {**self.data, "night": self.night.told(now)}
@@ -1519,9 +1523,17 @@ class Board:
                 card["since"] = next((i["title"] for i in sorted(about.values(), key=lambda i: -i["user"])
                                       if i["project"] == card["project"] and i["session"] != card.get("session") and i["user"] > card["at"]), None)
         names, architects = self.leads.names(), self.leads.architects | {c.session for c in list(self.chats.values()) if c.architect and not c.helper}
+        builds = [{**b, "shown": self.project_of(b)} for b in self.builds.shown(now)]
+        built = {b["session"]: b for b in reversed(builds) if b["session"]}
         for card in cards:
             card["architect"] = card.get("session") in architects
             card["title"] = names.get(card.get("session"), card["title"])
+            build = built.get(card.get("session"))
+            if build:
+                card["build"] = build
+                # The chat does not go on by itself any more, and it has said its last word: the person is asked instead of it. A helper of an architect is not the person's care.
+                if build["kind"] == "call" and card["col"] in ("ok", "hand", "later") and not card.get("works") and card["user"] <= build["ended"] and not (card["session"] in self.leads.hired and not card["architect"]):
+                    card.update(col="stuck", stays=True, at=build["ended"])
             card["watch"] = watching.settled(card, now, self.left)
         cards.sort(key=lambda c: -(c["col"] == "now" and c.get("user") or c.get("at", 0)))
         cards = self.in_line(cards)
@@ -1531,7 +1543,7 @@ class Board:
             return (info["agent"], info["email"]) if info else self.ledger.owner(session)
         left, leads = leaving.listed(self.items, cards, self.project_of, now, whose), self.leads.shown(cards)
         self.leads.mark(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "builds": {"folded": self.builds.folded, "rows": builds}, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
 
     def watch(self, chat, info, place, now):
         """What is wrong with a chat that counts as busy, None when it works."""
@@ -2308,6 +2320,7 @@ class Board:
         news, stale = self.told_of.news([c for c in data["cards"] if not c.get("kept")], now) if data["ready"] else [], self.stale(now)
         if stale and f"board|{int(stale)}" not in self.told_of.ids:
             news.insert(0, {"id": f"board|{int(stale)}", "why": "board", "at": stale, "project": "", "title": ""})
+        news += building.Builds.news(data["builds"]["rows"], self.told_of.ids or {}) if data["ready"] else []
         soon = self.night.told(now)
         if soon.get("left") is not None and f"night|{int(soon['since'])}|{soon['off_at']}" not in (self.told_of.ids or {}):
             news.insert(0, {"id": f"night|{int(soon['since'])}|{soon['off_at']}", "why": "night", "at": now, "project": "", "title": ""})
@@ -2711,6 +2724,9 @@ def handler(board, port):
                     board.place_at(str(given["id"]), None if given["before"] is None else str(given["before"]))
                 elif path == "/api/told":
                     board.told_of.add([str(i)[:200] for i in given["ids"][:100]], time.time())
+                elif path == "/api/builds":
+                    board.builds.fold(given["folded"] is True)
+                    board.show_leads()
                 elif path == "/api/seen":
                     board.look_at(str(given["session"]))
                 elif path == "/api/name":
@@ -3034,6 +3050,7 @@ def main():
     board.installed = mark.subject("program " + a.installed)[1]
     if a.stand:
         board.prices.due = lambda: []
+        board.builds.step = lambda *_: None
     elif WIN:
         board.night.power = lambda force: night.power_off(subprocess.run, force)
     try:
