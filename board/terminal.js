@@ -8,7 +8,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 const UNSEEN=8000;       // milliseconds: by then a program has asked its terminal all it wants to know
 const QUIET=250,LITTLE=2000,PATIENCE=3000;       // a program that has said less than so many bytes in so many milliseconds has drawn its page; one that never stops is shown anyway
 const LOADS={codex:'Resuming session…'},LOADING=30000,AFTER=1500;       // the line that stands on the screen while the agent silently reads its log; the conversation comes up to half a second after it is gone, and a short one or a question is not waited for longer
-const TRUSTS=/do you trust|trust (the contents of )?this (folder|directory|project|workspace)/i;
+const TRUSTS=/do you trust|trust (the contents of )?this (folder|directory|project|workspace)/i,ELSEWHERE=/\ball \d+\s+needs you \d+/i;
 const views=new Map(),told=new Set();
 let kept=new Map(),ready=null,heard=false;
 const say=(term,key,more)=>HOST.postMessage({term,key,...more});
@@ -87,9 +87,12 @@ function view(box,key,agent,how,over,entered,linux,brief){
  function written(){const b=x?.buffer.active;if(b)for(let i=0;i<b.length;i++)if(b.getLine(i).translateToString(true).trim())return true;return false}
  function loads(){const b=x?.buffer.active,line=LOADS[agent];if(b&&line)for(let i=b.baseY;i<b.length;i++)if(b.getLine(i)?.translateToString(true).trim()==line)return true;return false}
  // Whether the program asks on its screen about trust in the folder. Each of them says it in its own words.
- function asks(){const b=x?.buffer.active;let all='';if(b)for(let i=b.baseY;i<b.baseY+x.rows;i++)all+=(b.getLine(i)?.translateToString(true).trim()||'')+' ';return TRUSTS.test(all)}
+ function shown(){const b=x?.buffer.active;let all='';if(b)for(let i=b.baseY;i<b.baseY+x.rows;i++)all+=(b.getLine(i)?.translateToString(true).trim()||'')+' ';return all}
+ const asks=()=>TRUSTS.test(shown());
+ // After a refusal Codex does not end: it goes to the list of its chats, and ours never begins.
+ const refused=()=>{const all=shown();return !TRUSTS.test(all)&&ELSEWHERE.test(all)};
  function tell(){if(drawn&&!gone)say('ack',key,{bytes:drawn});drawn=0}
- const api={key,get state(){return state},asks,/** Its screen can be read. */get drawn(){return state=='works'&&seen&&written()},
+ const api={key,get state(){return state},asks,refused,/** Its screen can be read. */get drawn(){return state=='works'&&seen&&written()},
   // The program waits when the page is far behind, so it hears how much is drawn, but not of every letter.
   said(data){came+=data.length;undrawn+=data.length;x?.write(data,()=>{undrawn-=data.length;if(data.length>=LITTLE)came+=data.length;drawn+=data.length;clearTimeout(slow);drawn>=5000?tell():slow=setTimeout(tell,50)})},
   // What was said before this window came is drawn in the sizes it was said for. The questions of the past have been answered long ago: a new answer would be typed into the program.
