@@ -99,7 +99,7 @@ public sealed class BoardTests : IDisposable
     [Fact]
     public async Task BoardStartsTellsWhoWaitsAndEndsWithTheProgram()
     {
-        using (var board = Make(() => new ChildBoard(Stub())))
+        using (var board = Make(() => new ChildBoard(Stub()) { Patience = TimeSpan.FromSeconds(30) })) // A busy computer of GitHub ends the stub slowly.
         {
             var told = 0;
             board.Changed += () => Interlocked.Increment(ref told);

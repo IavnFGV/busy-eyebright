@@ -7,6 +7,8 @@ mark.py later --title T [--note N] [--wait]      it is left to do; --wait: the p
 mark.py done  --title T [--note N]
 mark.py build --pr N | --workflow F.yml [--ref B] | --run N    --title T [--what CHANGE ...]
                                         Eyebright waits for the build on GitHub instead of the chat
+                                        --merge: merge it when it is good; --release F.yml: and release it then
+mark.py hold | go                       the person wants to wait with releases of this project, or not any more
 mark.py close ID [--note N]             answered or finished, in any chat
 mark.py list  [--project P] [--all]
 """
@@ -135,19 +137,29 @@ def asked(*command):
 
 def build(a, parser, project):
     """Say what runs on GitHub: the board watches it, and the chat may end its turn."""
-    if not a.title or sum(x is not None for x in (a.pr, a.workflow, a.run)) != 1:
+    if a.what != "build":
+        a.title = a.what
+    elif not a.title or sum(x is not None for x in (a.pr, a.workflow, a.run)) != 1:
         parser.error("build needs --title and one of --pr, --workflow, --run")
-    if a.workflow and not re.fullmatch(r"[\w. -]+\.ya?ml", a.workflow):
-        parser.error("--workflow is the name of its file, such as release.yml")
+    if any(f and not re.fullmatch(r"[\w. -]+\.ya?ml", f) for f in (a.workflow, a.release)):
+        parser.error("a workflow is the name of its file, such as release.yml")
+    if a.merge and a.pr is None or a.release and not a.merge:
+        parser.error("--merge needs --pr, --release needs --merge")
     repo = a.repo or (re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", asked("git", "remote", "get-url", "origin")) or [None, None])[1]
     if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         parser.error("no GitHub project here, name it: --repo owner/name")
     if os.name == "nt" and not (data() / "board-builds.json").is_file():
         print("Очанка здесь не следит за сборками: она не установлена или старая. Дождись сборки сам.")
         return 1
+    if a.what != "build":
+        write(store().with_name("builds.jsonl"), {"id": secrets.token_hex(4), "at": time.time(), "repo": repo, "hold": a.what == "hold"})
+        print("Очанка подождёт с выпусками этого проекта, пока не скажут go." if a.what == "hold" else "Очанка снова выпускает этот проект.")
+        return 0
     commit = (a.commit or asked("git", "rev-parse", "HEAD") or None) if a.pr is not None else None
+    if a.merge and not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
+        parser.error("--merge needs the whole number of the commit: run it in the folder of the project or name --commit")
     event = {"id": secrets.token_hex(4), "at": time.time(), "project": project, "cwd": os.getcwd(), "session": a.session or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"),
-             "repo": repo, "pr": a.pr, "workflow": a.workflow, "ref": a.ref, "run": a.run, "commit": commit, "title": a.title, "what": a.what_in}
+             "repo": repo, "pr": a.pr, "workflow": a.workflow, "ref": a.ref, "run": a.run, "commit": commit, "merge": a.merge or None, "release": a.release, "title": a.title, "what": a.what_in}
     write(store().with_name("builds.jsonl"), {k: v for k, v in event.items() if v is not None})
     print("Очанка следит за сборкой. Закончи ход, ждать не нужно: упадёт – она напишет сюда." if event["session"] else "Очанка следит за сборкой. Номер этого чата неизвестен: о поломке она скажет человеку.")
     return 0
@@ -158,7 +170,7 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=[*COLUMN, "build", "close", "list"])
+    parser.add_argument("what", choices=[*COLUMN, "build", "hold", "go", "close", "list"])
     parser.add_argument("id", nargs="?")
     parser.add_argument("--title")
     parser.add_argument("--q", action="append")
@@ -171,6 +183,8 @@ def main(argv=None):
     parser.add_argument("--workflow", help="for build: a workflow just started by hand, such as release.yml")
     parser.add_argument("--ref", help="for build: the branch the workflow was started on")
     parser.add_argument("--run", type=int, help="for build: the number of a run")
+    parser.add_argument("--merge", action="store_true", help="for build --pr: merge it when all its checks are good")
+    parser.add_argument("--release", help="for build --merge: the workflow that releases, such as release.yml")
     parser.add_argument("--what", dest="what_in", action="append", help="for build: one change that goes into it")
     parser.add_argument("--repo", help="for build: owner/name, by default from git")
     parser.add_argument("--commit", help="for build: the whole number of the commit, by default the last one here")
@@ -180,7 +194,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     path, items = store(), read(store())
     project = a.project if a.project is not None else folder(os.getcwd())
-    if a.what == "build":
+    if a.what in ("build", "hold", "go"):
         return build(a, parser, project)
     if a.what == "list":
         for i, x in items.items():
