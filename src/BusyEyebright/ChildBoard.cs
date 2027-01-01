@@ -50,6 +50,9 @@ internal sealed class ChildBoard : IBoardRun
         process.BeginErrorReadLine();
     }
 
+    /// <summary>How long it may take to end by itself before it is killed.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(3);
+
     public Task<Uri?> Address => address.Task;
     public Task Ended => ended.Task;
     internal int Id => process.Id;
@@ -77,7 +80,7 @@ internal sealed class ChildBoard : IBoardRun
         try
         {
             process.StandardInput.Close();
-            if (!process.WaitForExit(3000)) process.Kill(); // Only itself, not the terminals it has opened.
+            if (!process.WaitForExit(Patience)) process.Kill(); // Only itself, not the terminals it has opened.
             process.WaitForExit(1000);
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
