@@ -95,6 +95,31 @@ class GitHubSays(unittest.TestCase):
         self.assertEqual(self.github.ask(build, AT)["state"], "goes")
         self.assertEqual(self.github.ask(build, AT + building.EMPTY)["why"], "none")
 
+    def test_a_merge(self):
+        build = {"repo": "a/b", "pr": 7, "commit": SHA, "at": AT}
+        pr = {"state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "mergedAt": None, "headRefOid": SHA}
+        self.says.update({"pr view": pr, "repo view": {"viewerDefaultMergeMethod": "MERGE", "mergeCommitAllowed": False, "squashMergeAllowed": True, "rebaseMergeAllowed": True}, "pr merge": ""})
+        self.assertEqual(self.github.merge(build), {"why": "merge"})         # asked, and a queue of GitHub has not taken it yet
+        self.assertIn(["pr", "merge", "7", "-R", "a/b", "--squash", "--match-head-commit", SHA], self.calls)
+        self.calls.clear()
+        for change, words in (({"isDraft": True}, "draft"), ({"mergeable": "CONFLICTING"}, "conflict"), ({"state": "CLOSED"}, "closed")):
+            self.says["pr view"] = {**pr, **change}
+            with self.assertRaisesRegex(building.Refused, words):
+                self.github.merge(build)
+        self.says["pr view"] = {**pr, "mergeable": "UNKNOWN"}
+        self.assertEqual(self.github.merge(build), {"why": "merge"})
+        self.says["pr view"] = {**pr, "headRefOid": "b" * 40}
+        self.assertEqual(self.github.merge(build)["why"], "replaced")
+        self.assertFalse([c for c in self.calls if c[:2] == ["pr", "merge"]])
+        self.says.update({"pr view": pr, "pr merge": (1, "the base branch policy prohibits the merge")})
+        with self.assertRaisesRegex(building.Refused, "policy"):
+            self.github.merge(build)
+        self.says["pr merge"] = (1, "dial tcp: no route")
+        with self.assertRaises(building.Unseen):
+            self.github.merge(build)
+        self.says["pr view"] = {**pr, "state": "MERGED", "mergedAt": ISO}
+        self.assertEqual(self.github.merge(build), {"merged": AT})
+
     def test_why_github_is_not_seen(self):
         for code, said, why in ((4, "To get started", "login"), (1, "HTTP 401: Bad credentials", "login"), (1, "HTTP 404: Not Found", "gone"), (1, "GraphQL: Could not resolve to a PullRequest", "gone"),
                                 (1, "proxyconnect tcp", "net")):
@@ -107,7 +132,7 @@ class GitHubSays(unittest.TestCase):
         self.assertEqual(str(error.exception), "no_gh")
 
 
-class Watching(unittest.TestCase):
+class Stand(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -149,6 +174,8 @@ class Watching(unittest.TestCase):
     def red(self):
         self.answer = {"state": "red", "url": "https://github.com/a/b/pull/7", "failed": ["tests"], "log": "AssertionError"}
 
+
+class Watching(Stand):
     def test_nothing_is_asked_without_a_build_and_rarely_with_one(self):
         self.go(600)
         self.assertEqual(self.asked, 0)
@@ -290,6 +317,138 @@ class Watching(unittest.TestCase):
         self.assertEqual(len(offs), 1)
 
 
+class Releasing(Stand):
+    """What a chat has allowed: merge, and one release for all that is ready."""
+
+    def setUp(self):
+        super().setUp()
+        self.merged, self.started, self.goes, self.last_run, self.refuses = [], [], False, 0, None
+        self.states = {}            # {pr: what GitHub says of it}; the release is asked with a build that is dispatched
+        self.builds.github = self.hub()
+
+    def hub(self):
+        return types.SimpleNamespace(ask=self.hears, merge=self.merge, releases=lambda repo, flow: ("main", self.goes, self.last_run), start=self.start)
+
+    def hears(self, build, now):
+        self.asked += 1
+        if build.get("dispatched"):
+            return {"state": self.states.get("release", "goes"), "url": "r", "follows": 9, **({"out": True} if self.states.get("release") == "green" else {"failed": ["app"], "log": ""} if self.states.get("release") == "red" else {})}
+        return {"state": self.states.get(build["pr"], "goes"), "url": "u"}
+
+    def merge(self, build):
+        if self.refuses:
+            raise self.refuses
+        self.merged.append(build["pr"])
+        return {"merged": self.at}
+
+    def start(self, repo, flow, branch):
+        if isinstance(self.goes, Exception):
+            raise self.goes
+        self.started.append((repo, flow, branch))
+
+    def allow(self, key, pr, **more):
+        self.tell(key, pr=pr, merge=True, release="release.yml", what=[f"Дело {pr}"], **more)
+
+    def why(self):
+        return [b.get("why") for b in self.builds.all]
+
+    def test_without_a_word_nothing_is_merged(self):
+        self.tell()
+        self.states[7] = "green"
+        self.go(600)
+        self.assertEqual((self.merged, self.started, self.last()["state"]), ([], [], "green"))
+
+    def test_only_merged(self):
+        self.tell(merge=True)
+        self.states[7] = "green"
+        self.go(600)
+        self.assertEqual((self.merged, self.started, self.last()["state"]), ([7], [], "green"))
+
+    def test_two_chats_go_out_in_one_release_and_it_is_told_once(self):
+        self.allow("b1", 7)
+        self.allow("b2", 8, session="s2")
+        self.states[7] = "green"
+        self.go(300)
+        self.assertEqual((self.merged, self.started, self.why()), ([7], [], ["together", None]))
+        self.states[8] = "green"
+        self.go(300)
+        self.assertEqual((self.merged, self.started), ([7, 8], [("a/b", "release.yml", "main")]))
+        self.assertTrue(self.builds.pending(self.at))
+        self.builds = self.made()           # a new start does not begin it again
+        self.builds.github = self.hub()
+        self.states["release"] = "green"
+        self.go(300)
+        self.assertEqual((len(self.started), [b["state"] for b in self.builds.all]), (1, ["green", "green"]))
+        rows = [{**r, "shown": "garden"} for r in self.builds.shown(self.at)]
+        news = self.builds.news(rows, {})
+        self.assertEqual([(x["why"], sorted(x["more"].splitlines())) for x in news], [("build-out", ["• Дело 7", "• Дело 8"])])
+        self.assertEqual(self.builds.news(rows, {news[0]["id"]: 1}), [])
+
+    def test_a_common_release_that_fails_wakes_one_chat(self):
+        self.allow("b1", 7, session="s2")
+        self.allow("b2", 8)
+        self.states.update({7: "green", 8: "green", "release": "red"})
+        self.go(600)
+        self.assertEqual([x["session"] for x in self.sent], ["s1"])
+        self.assertEqual([b["state"] for b in self.builds.all], ["red", "red"])
+
+    def test_who_is_late_does_not_hold_the_release_for_ever(self):
+        self.allow("b1", 7)
+        self.allow("b2", 8, session="s2")
+        self.states[7] = "green"
+        self.go(building.TOGETHER + 300)
+        self.assertEqual(len(self.started), 1)
+
+    def test_a_release_goes_on_already(self):
+        self.goes = True
+        self.allow("b1", 7)
+        self.states[7] = "green"
+        self.go(600)
+        self.assertEqual((self.started, self.why()), ([], ["queue"]))
+        self.goes = False
+        self.go(120)
+        self.assertEqual(len(self.started), 1)
+
+    def test_somebody_has_released_it_by_hand(self):
+        self.goes = True
+        self.allow("b1", 7)
+        self.states[7] = "green"
+        self.go(120)
+        self.last_run = self.at + 5
+        self.go(120)
+        self.assertEqual((self.started, self.last()["dispatched"]), ([], self.last_run))
+
+    def test_the_person_wants_to_wait(self):
+        self.said.append({"id": "h1", "at": self.at, "repo": "a/b", "hold": True})
+        self.allow("b1", 7)
+        self.states[7] = "green"
+        self.go(600)
+        self.builds.fold(True)
+        self.builds = self.made()
+        self.builds.github = self.hub()
+        self.go(3600)
+        self.assertEqual((self.merged, self.started, self.why(), self.builds.pending(self.at)), ([7], [], ["hold"], False))
+        self.said.append({"id": "h2", "at": self.at, "repo": "a/b", "hold": False})
+        self.go(120)
+        self.assertEqual(len(self.started), 1)
+
+    def test_what_github_refuses_goes_to_the_chat(self):
+        self.refuses = building.Refused("the pull request is in conflict with the main branch")
+        self.allow("b1", 7)
+        self.states[7] = "green"
+        self.go(300)
+        self.assertEqual((self.started, len(self.sent)), ([], 1))
+        self.assertIn("in conflict", self.sent[0]["text"])
+        self.assertIn("слияние PR", self.sent[0]["text"])
+        self.setUp()
+        self.builds.github.start = unittest.mock.Mock(side_effect=building.Refused("HTTP 422"))
+        self.allow("b1", 7)
+        self.states[7] = "green"
+        self.go(300)
+        self.assertIn("запуск выпуска", self.sent[0]["text"])
+        self.assertEqual((self.last()["state"], self.last()["fails"]), ("red", 1))
+
+
 class InTheBoard(Made):
     def test_a_finished_chat_hears_of_its_build(self):
         key, sent = "0" * 8 + "-0000-0000-0000-" + "0" * 12, []
@@ -360,6 +519,16 @@ class Saying(unittest.TestCase):
         self.assertEqual({k: first[k] for k in ("repo", "pr", "commit", "what", "session")}, {"repo": "a/b", "pr": 7, "commit": SHA, "what": ["Печать", "Список"], "session": "s1"})
         self.assertEqual((second["workflow"], "commit" in second), ("release.yml", False))
 
+    def test_what_is_allowed_and_the_word_to_wait(self):
+        self.assertEqual(self.say("--pr", "7", "--title", "x", "--merge", "--release", "release.yml")[0], 0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            mark.main(["hold"])
+            mark.main(["go"])
+        one, hold, go = building.told(self.home / "builds.jsonl")
+        self.assertEqual((one["merge"], one["release"], hold["hold"], go["hold"], go["repo"]), (True, "release.yml", True, False, "a/b"))
+        for words in (["--merge", "--run", "5", "--title", "x"], ["--pr", "7", "--title", "x", "--release", "release.yml"], ["--pr", "7", "--title", "x", "--merge", "--commit", "abc"]):
+            self.assertEqual(self.say(*words)[0], 2, words)
+
     def test_what_is_refused(self):
         for words in (["--pr", "7"], ["--title", "x"], ["--pr", "7", "--run", "8", "--title", "x"], ["--workflow", "../x", "--title", "x"], ["--pr", "7", "--title", "x", "--repo", "b"]):
             self.assertEqual(self.say(*words)[0], 2, words)
@@ -374,7 +543,7 @@ class Saying(unittest.TestCase):
 
     def test_a_damaged_line_is_passed_over(self):
         good = {"id": "x", "at": AT, "repo": "a/b", "run": 5, "title": "x"}
-        rows = ["{", "[]", json.dumps({**good, "repo": "-x"}), json.dumps({**good, "pr": 7}), json.dumps({**good, "what": [1]}), json.dumps(good)]
+        rows = ["{", "[]", json.dumps({**good, "repo": "-x"}), json.dumps({**good, "pr": 7}), json.dumps({**good, "what": [1]}), json.dumps({**good, "merge": True}), json.dumps(good)]
         (self.home / "builds.jsonl").write_text("\n".join(rows), encoding="utf-8")
         self.assertEqual(building.told(self.home / "builds.jsonl"), [good])
         self.assertEqual(building.told(self.home / "none"), [])
