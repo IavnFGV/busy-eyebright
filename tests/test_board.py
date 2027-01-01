@@ -2951,6 +2951,19 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         done = subprocess.run([shutil.which("node"), "-e", source + script], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual((done.stdout.strip(), done.stderr), ("[]", ""))
 
+    def test_the_words_of_the_question_about_a_folder(self):
+        """As the real programs say it on 1 January 2027."""
+        source = (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")
+        asks, refused = (re.compile(re.search(rf"\b{name}=/(.+?)/i[,;]", source)[1], re.I) for name in ("TRUSTS", "ELSEWHERE"))
+        codex = "Folder access D:\\projects\\new Trust this folder? Codex can read, edit, and run files here. › 1. Trust and continue 2. Back to Agent Command Center"
+        for screen in (codex, "Do you trust the contents of this project? Antigravity CLI requires permission", "Trust this folder? ❯ No, exit Yes, I trust this folder"):
+            self.assertTrue(asks.search(screen), screen)
+            self.assertIsNone(refused.search(screen), screen)
+        # An old frame may stand in the middle of the list, and its heading may be lost.
+        for screen in ("Agent command center Group: Project All 11   Needs you 0   Working 0   Ready 0", "Group: Project ctrl+g │ All 11 Needs you 0 › │ │ Update available!"):
+            self.assertTrue(refused.search(screen), screen)
+            self.assertIsNone(asks.search(screen), screen)
+
     def test_codex_spending(self):
         million = 1_000_000
         one, both = (200_000, 100_000, 0), (200_000, 100_000, 100_000)

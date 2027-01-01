@@ -396,8 +396,9 @@ const TRUST=(()=>{const W=$('#trust');let now=null,view=null;
     if(!d.waits){if(now==me)end();await load();if(x.lead)return toast(tr('lead_started'));born(d.session);return began(x.agent,open,d.session)}
     if(now!=me)return;if(d.agreed){me.agreed=true;view?.close();view=null;$('#trl').disabled=true;$('#trt').replaceChildren(el('p','note twait',tr('trust_begins')))}await rest(1000)}}
   catch(e){if(now==me)end();toast(why(e));load()}finally{running.delete('trust'+id)}}
+ // After the answer the dialog stays till the chat is there or the agent shows that it was refused: that takes it a second or two.
  async function chat(k){if(now)return;const x=find(k);if(!x)return;const says=on=>call('asks',{session:k,on}).then(load,()=>{}),me=begin(x,k,'join');me.over=()=>unopened(x);says(true);let met=false,without=0;
-  while(now==me){await rest(400);if(now!=me)return;if(!view?.drawn)continue;if(!find(k)?.opens){end();return}if(view.asks()){met=true;without=0}else if(++without>=(met?3:12)){end();says(false);return toast(tr('task_started'))}}}
+  while(now==me){await rest(400);if(now!=me)return;if(!view?.drawn)continue;if(!find(k)?.opens){end();return}if(view.asks()){met=true;without=0}else if(met&&view.refused()){met=false;without=-50;TERM.end(k)}else if(++without>=12){end();says(false);return toast(tr('task_started'))}}}
  // In the terminal Esc is an answer for the agent, elsewhere it puts the question off.
  W.oncancel=e=>{e.preventDefault();later()};W.onclose=()=>{if(now&&!now.agreed)later()};$('#trl').onclick=later;return{task,chat}})();
 // Working chats stand in the order the person knows; they are moved by dragging or from the menu.
