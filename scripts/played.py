@@ -21,6 +21,11 @@ def talk(text):
     """A new chat of Codex in its terminal: the log comes with the first message, the answer a little later. With an empty task it waits for one."""
     key, home = f"{int(time.time() * 1000):012x}"[:8] + "-" + f"{int(time.time() * 1000):012x}"[8:] + "-7000-8000-" + uuid.uuid4().hex[:12], Path.home() / ".codex" / "sessions"
     print("Codex (played)", flush=True)
+    if json.loads(Path(sys.argv[1], "codex.json").read_text(encoding="utf-8")).get("trust"):
+        print("Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit", flush=True)
+        if input().strip() == "2":
+            sys.exit(1)
+        print("\x1b[2J\x1b[HCodex (played)", flush=True)
     text = text or input("> ").strip()
     file = home / time.strftime("%Y/%m/%d") / f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S')}-{key}.jsonl"
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +126,29 @@ def grab(file):
             out.write(sys.stdin.buffer.raw.read(4096))
 
 
+def trusted():
+    """The settings of Claude in the home of the stand, and whether the person lets it into this folder."""
+    file = Path.home() / ".claude.json"
+    known = json.loads(file.read_text(encoding="utf-8"))
+    return file, known, known.get("projects", {}).get(Path.cwd().as_posix(), {}).get("hasTrustDialogAccepted")
+
+
+def ask():
+    """Claude in a new folder: asks whether to trust it, writes the answer down and goes on as an ordinary chat."""
+    import msvcrt
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(f"Accessing workspace:\n\n{Path.cwd()}\n\nQuick safety check: Is this a project you created or one you trust?\n\n❯ 1. Yes, I trust this folder\n  2. No, exit\n\nEnter to confirm · Esc to cancel", flush=True)
+    while (key := msvcrt.getwch()) not in "\r\x1b2":
+        pass
+    if key != "\r":
+        sys.exit(1)
+    file, known, _ = trusted()
+    known.setdefault("projects", {})[Path.cwd().as_posix()] = {"hasTrustDialogAccepted": True}
+    file.write_text(json.dumps(known), encoding="utf-8")
+    print("\x1b[2J\x1b[HWelcome (played)\n> ", end="", flush=True)
+    input()
+
+
 def main():
     folder, name, *args = sys.argv[1:]
     if args == ["--version"]:
@@ -141,6 +169,13 @@ def main():
         return talk(" ".join(args[1:]))
     if name == "codex" and args[0] == "exec":
         return work(args, json.loads(file.read_text(encoding="utf-8")).get("works", 60))
+    if name == "claude" and json.loads(file.read_text(encoding="utf-8")).get("trust"):     # a folder the person has not been asked about yet
+        if not args:
+            return ask()
+        if "--bg" in args and trusted()[2]:
+            return say("backgrounded · 0a1b2c3d · played")
+        if args[0] == "agents":
+            return say([])
     if name == "claude" and "--bg" in args:        # so a closed chat goes to the keeper, as those of Codex do
         sys.exit("Workspace not trusted.")
     if name == "claude" and "--resume" in args and "stream-json" not in args:

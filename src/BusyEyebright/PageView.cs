@@ -23,6 +23,7 @@ internal sealed partial class PageView : Border
     private static Task<CoreWebView2Environment>? shared; // One browser for all the windows.
 
     private const string Throwing = "\"throws\""; // A chat begins: the flower of the window has its part in it.
+    private const string Calling = "\"calls\""; // An agent asks the person about something before its chat begins.
     private const string Drawn = "\"drawn\""; // All that the page can tell besides the requests about a chat and for a folder: its cards are there.
     private readonly DispatcherTimer later = new() { Interval = TimeSpan.FromSeconds(2) }, patience = new() { Interval = TimeSpan.FromSeconds(15) }, soon = new() { Interval = TimeSpan.FromSeconds(1) };
     private WebView2? view;
@@ -79,6 +80,7 @@ internal sealed partial class PageView : Border
 
     internal event Action<string, string>? Asked;
     internal event Action? Throws;
+    internal event Action? Calls;
 
     /// <summary>What the page asks about the terminal of a chat.</summary>
     internal event Action<TerminalAsk>? Terminal;
@@ -339,6 +341,7 @@ internal sealed partial class PageView : Border
             if (!Links.Inside(e.Source, going)) return;
             if (e.WebMessageAsJson == Drawn) Told(e.Source);
             else if (e.WebMessageAsJson == Throwing) Dispatcher.BeginInvoke(() => Throws?.Invoke());
+            else if (e.WebMessageAsJson == Calling) Dispatcher.BeginInvoke(() => Calls?.Invoke());
             else if (TerminalAsk.Read(e.WebMessageAsJson) is { } ask)
             {
                 if (ask.Do == "files") ask = ask with { Files = [.. e.AdditionalObjects.OfType<CoreWebView2File>().Select(file => file.Path).Where(path => path.Length > 0)] };
