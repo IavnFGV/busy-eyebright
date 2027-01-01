@@ -40,6 +40,7 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(KIT / "skills" / "board"), str(KIT / "board")]
 import asking  # noqa: E402
+import building  # noqa: E402
 import mark  # noqa: E402
 import moving  # noqa: E402
 import planning  # noqa: E402
@@ -1021,7 +1022,8 @@ class Board:
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
         self.used = folder / "board-used.json"             # {project: {place: {folder, at}}}: where the person has last wanted to work
         self.veils = folder / "board-hidden.json"          # {project: when the person took it off the list}
-        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign)
+        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign, builds=lambda now: self.builds.pending(now))
+        self.builds, self.said = building.Builds(self, folder), {}       # said: what chats have told about builds, by the places
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
         self.away = folder / "board-limits.json"           # limits the person does not want to see over the board
@@ -1118,6 +1120,7 @@ class Board:
                 for key, item in once(source, mark.read).items():
                     items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
                     sources[key] = source
+                self.said[place.name] = once(source.with_name("builds.jsonl"), building.told)
                 held |= {i["session"] for i in items.values() if i.get("session") and i["col"] != "ok"}
                 claude = place.transcripts(now - KEEP, held)
                 known = {p for p, c in self.chats.items() if self.where[p] == place.name and c.agent_name == "claude" and (c.last >= now - KEEP or c.main in held)}
@@ -1154,7 +1157,7 @@ class Board:
         with self.lock:
             self.data = self.build(now)
         self.watch_over(now)
-        if self.night.busy or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
+        if self.night.busy or self.builds.pending(now) or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
             self.awake()
         self.clock.seen = time.time()       # a long reading is not a sleep
         self.keep()
@@ -1170,6 +1173,7 @@ class Board:
 
     def watch_over(self, now):
         self.leads.step(self.data["cards"], now)
+        self.builds.step([b for said in list(self.said.values()) for b in said], self.data["cards"], now)
         self.night.step(self.data["cards"], now)
         with self.lock:
             self.data = {**self.data, "night": self.night.told(now)}

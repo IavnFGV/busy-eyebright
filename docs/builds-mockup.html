@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Очанка: сборка вместо чата</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Onest;src:url(../board/Onest.ttf) format("truetype");font-weight:100 900}
+:root{--surface:#FBFAF8;--raised:#fff;--ink:#171513;--muted:#635D57;--line:#17151322;--accent:#AD1457;--on:#fff;--tint:#AD145714;--warn:#A22830;--warnt:#D1242F14;--good:#00704F;--goodt:#00A37A1C;--run:#7440C9;--claude:#C65F3E;color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;--surface:#1D1C1B;--raised:#2A2827;--ink:#F6F3EF;--muted:#B3ABA3;--line:#FFFFFF24;--accent:#FF8FB8;--on:#33071A;--tint:#FF8FB824;--warn:#FF9B9B;--warnt:#FF6B6B24;--good:#1FE0AC;--goodt:#1FE0AC1F;--run:#C3A2FF;--claude:#E8916F}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--surface);color:var(--ink);font:15px/22px Onest,"Segoe UI",system-ui,sans-serif}
+p,h1,h2{margin:0}h1{font-size:17px;line-height:23px}h2{font-size:17px;line-height:23px;margin:0 4px}.n{font-weight:400;color:var(--muted)}
+.note{font-size:13px;line-height:18px;color:var(--muted)}a{color:var(--accent)}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:9px;min-height:32px;padding:4px 10px;font-size:13px;cursor:pointer}[aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.desk{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 20px;border-bottom:2px dashed var(--line)}.set{display:flex;flex-wrap:wrap;gap:4px}
+main{max-width:1180px;margin:0 auto;padding:20px;display:grid;gap:20px}
+.say{max-width:75ch}
+.strip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;border:1px solid var(--line);border-radius:9px;background:var(--raised);padding:10px 14px}
+.board{display:grid;grid-template-columns:repeat(4,minmax(210px,1fr));gap:12px;align-items:start;overflow-x:auto}
+.col{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;padding:12px 10px;display:grid;gap:8px}
+.card{display:grid;gap:6px;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px}
+.plate{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:9px;padding:2px 8px 2px 4px;background:color-mix(in srgb,var(--claude) 14%,var(--raised));font-weight:600;font-size:14px}.plate i{font-style:normal;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#7440C9;color:#fff;font-size:12px}
+.b{border-radius:9px;padding:8px 10px;display:grid;gap:2px;background:color-mix(in srgb,var(--run) 10%,transparent)}.b b{display:flex;align-items:center;gap:7px;color:var(--run)}.b .note{color:var(--ink)}.b.good{background:var(--goodt)}.good b{color:var(--good)}.b.bad{background:var(--warnt)}.bad b{color:var(--warn)}.b.dim{background:color-mix(in srgb,var(--ink) 6%,transparent)}.dim b{color:var(--muted)}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:currentColor}
+.pc{border-top:2px dashed var(--line);padding-top:16px;display:grid;gap:10px;justify-items:end}.pc>p{justify-self:start}
+.hint{width:360px;max-width:100%;display:flex;gap:12px;background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px #0003;padding:14px 16px}.hint svg{flex:none;width:30px;height:30px}.hint ul{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:18px;color:var(--muted)}
+</style></head><body>
+<div class="desk"><h1>Сборка вместо чата</h1><span class="set" id="look"></span><span class="set" id="how"></span><span class="set" id="theme"></span><span class="note">Макет, данные выдуманные</span></div>
+<main><p class="say" id="say"></p><div id="strip"></div><div class="board" id="board"></div><div class="pc"><p><b>У часов</b></p><div id="hint" style="display:contents"></div></div></main>
+<script>{
+const now={look:'card',how:'goes',theme:'light'},$=s=>document.querySelector(s);
+const sets={look:[['card','1. На карточке чата'],['strip','2. Строкой над доской']],how:[['goes','Собирается'],['good','Вышло'],['bad','Не собралось'],['twice','Не собралось дважды'],['blind','Не видно']],theme:[['light','Светлая'],['dark','Тёмная']]};
+const link='<a href="#" onclick="return false">Открыть на GitHub</a>',list='<ul><li>Список покупок по отделам</li><li>Печать рецепта на одной странице</li></ul>';
+const S={
+goes:{col:3,c:'',h:'Собирается, 4 мин',t:'Рецепты 1.4.0: список по отделам, печать на одной странице',say:'Чат всё сделал, сказал Очанке о сборке и закончил. Его карточка лежит в «Готово», лимит не тратится. У часов ничего нет.'},
+good:{col:3,c:'good',h:'Вышло в 14:20',t:'Рецепты 1.4.0: список по отделам, печать на одной странице',say:'Всё зелёное. Чат не будится, вам один сигнал у часов. Нажатие на него открывает страницу выпуска.',hint:['Вышло: Рецепты 1.4.0',list]},
+bad:{col:0,c:'bad',h:'Не собралось, чат исправляет',t:'Упала проверка «Тесты»',say:'Очанка сама написала чату, что упало, и он снова работает. Вас это не отвлекает: сигнала нет.'},
+twice:{col:2,c:'bad',h:'Не собралось 2 раза подряд',t:'Упала проверка «Тесты». Чат больше не будим, посмотрите сами',say:'Чат исправил, но снова красное. Дальше Очанка его не будит и зовёт вас. Так же выглядит красная сборка, если у чата кончился лимит или вы его остановили.',hint:['Сборка не получается: Рецепты','<p class="note">Упала проверка «Тесты», 2 раза подряд</p>']},
+blind:{col:3,c:'dim',h:'Не видно, что со сборкой',t:'Нет связи с GitHub. Посмотрю снова сам',say:'Нет сети, нет программы gh, не выполнен вход или запуск отменён. Это не успех и не поломка, сигнала нет.'}};
+function draw(){document.documentElement.dataset.theme=now.theme;
+for(const k in sets)$('#'+k).innerHTML=sets[k].map(([v,t])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${now[k]==v}">${t}</button>`).join('');
+const s=S[now.how],strip=now.look=='strip',box=`<div class="b ${s.c}"><b><i class="dot"></i>${s.h}</b><span class="note">${s.t}</span><span class="note">${link}</span></div>`;
+$('#say').textContent=s.say;
+$('#strip').innerHTML=strip?`<div class="strip"><b>Сборки: 1</b><span class="b ${s.c}" style="background:none;padding:0"><b><i class="dot"></i>Рецепты: ${s.h[0].toLowerCase()+s.h.slice(1)}</b></span><span class="note">${s.t}</span><span class="note">${link}</span></div>`:'';
+const card=(p,t,x='')=>`<div class="card"><div class="top"><strong>${p}</strong><span class="plate"><i>An</i>anna</span></div><span>${t}</span>${x}<span class="note">Windows</span></div>`;
+const cols=[['В работе',[card('Погода','Прогноз на неделю')]],['Ждёт ответа',[card('Сад','Когда сажать укроп?')]],['Застряло',[]],['Готово',[card('Музыка','Плейлист для уборки')]]];
+cols[s.col][1].unshift(card('Рецепты','Список покупок',strip?'':box));
+$('#board').innerHTML=cols.map(([n,c])=>`<div class="col"><h2>${n} <span class="n">${c.length}</span></h2>${c.join('')}</div>`).join('');
+$('#hint').innerHTML=s.hint?`<div class="hint"><svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><circle cx="12" cy="6" r="4"/><circle cx="18" cy="12" r="4"/><circle cx="12" cy="18" r="4"/><circle cx="6" cy="12" r="4"/></svg><div><b>${s.hint[0]}</b>${s.hint[1]}</div></div>`:'<p class="note">Сигнала нет</p>'}
+addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){now[b.dataset.k]=b.dataset.v;draw()}});
+for(const p of location.hash.slice(1).split('-'))for(const k in sets)if(sets[k].some(([v])=>v==p))now[k]=p;
+draw()}</script></body></html>

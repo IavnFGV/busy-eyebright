@@ -43,10 +43,10 @@ class Night:
     """act(session, stops): continue a chat, stopping the hung one first; it may take minutes and raises when nothing came of it.
     power(force): turn the computer off; None where that must never happen. renews(card): when the limit of a chat renews, or None.
     words(session): the last words of a chat. idle(session): whether neither a command nor a helper of the chat goes on.
-    sign(session): when the chat, a helper or a command of it wrote last, 0 when that is not known."""
+    sign(session): when the chat, a helper or a command of it wrote last, 0 when that is not known. builds(now): whether a build may still wake a chat."""
 
-    def __init__(self, file, act, words, idle, renews, sign, power=None):
-        self.file, self.act, self.words, self.idle, self.renews, self.sign, self.power = file, act, words, idle, renews, sign, power
+    def __init__(self, file, act, words, idle, renews, sign, power=None, builds=lambda now: False):
+        self.file, self.act, self.words, self.idle, self.renews, self.sign, self.power, self.builds = file, act, words, idle, renews, sign, power, builds
         self.lock, self.acting, self.last = threading.RLock(), set(), 0
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
         try:
@@ -192,7 +192,7 @@ class Night:
     def finish(self, now):
         """Is everything over? Then the night ends, or the computer is turned off after a countdown that any change stops."""
         late = now - self.now["since"] > LONGEST
-        if not (late and self.now.get("force")) and (self.acting or not all(self.rests(key, chat, now) for key, chat in self.now["chats"].items())):
+        if not (late and self.now.get("force")) and (self.acting or self.builds(now) or not all(self.rests(key, chat, now) for key, chat in self.now["chats"].items())):
             self.now.pop("calm", None)
             self.now.pop("count", None)
             if late:

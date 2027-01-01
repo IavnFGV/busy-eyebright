@@ -3203,7 +3203,7 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
                             ("watch_", "command request helper silent no_log begins waits git"), ("todo_", "command request helper silent no_log begins waits git")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
-        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/leading.py", "board/leaving.py", "board/planning.py", "board/projects.py") if (ROOT / f).is_file())
+        code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/building.py", "board/leading.py", "board/leaving.py", "board/planning.py", "board/projects.py") if (ROOT / f).is_file())
         server = set(re.findall(r"""(?:say|Refusal|attempt|no)\(["'](\w+\.\w+)["']""", code))
         self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_", "now_", "helper_", "watch_", "todo_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
