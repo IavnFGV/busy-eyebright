@@ -45,6 +45,17 @@ class Plans:
             task = {"id": key, "at": old["at"] if old else time.time(), **what}
             self.keep([task if t["id"] == key else t for t in self.all] if old else [*self.all, task])
 
+    def ask(self, key, what):
+        """Claude asks the person about the folder of this task: it waits on the disk, a new one too, and the answer starts it."""
+        with self.lock:
+            old = next((t for t in self.all if t["id"] == key), None)
+            task = {**({k: v for k, v in old.items() if k != "error"} if old else {"id": key, "at": time.time(), **what}), "trust": time.time()}
+            if not old or not old.get("trust"):
+                self.keep([task if t["id"] == key else t for t in self.all] if old else [*self.all, task])
+
+    def asked(self, key):
+        return next((t for t in self.all if t["id"] == key and t.get("trust")), None)
+
     def drop(self, key):
         with self.lock:
             self.find(key)
@@ -72,7 +83,7 @@ class Plans:
             if done:
                 self.keep([t for t in self.all if t["id"] != key])
             elif any(t["id"] == key and t.get("error") != error for t in self.all):
-                self.keep([{**{k: v for k, v in t.items() if k != "error"}, **({"error": error} if error else {})} if t["id"] == key else t for t in self.all])
+                self.keep([{**{k: v for k, v in t.items() if k != "error" and not (error and k == "trust")}, **({"error": error} if error else {})} if t["id"] == key else t for t in self.all])
 
     def move(self, old, new):
         """Tasks go to the new folder with their project; old and new: (place, folder)."""
@@ -91,15 +102,15 @@ def tidy(files):
     return [{"id": f["id"], "name": str(f.get("name") or "")[:200], "type": str(f.get("type") or "")[:100], "size": f["size"] if isinstance(f.get("size"), int) else 0} for f in files]
 
 
-def checked(given):
-    """What the page wants to keep, or a refusal: a task that could never start is told about now and not later."""
+def checked(given, empty=False):
+    """What the page wants to keep, or a refusal: a task that could never start is told about now and not later. empty: a chat may begin without words, a planned task may not."""
     what = {k: given.get(k) for k in FIELDS}
     if given["agent"] not in ("claude", *starting.OTHERS) or not all(isinstance(what[k], str) for k in ("place", "folder", "text")) or given["agent"] == "claude" and not isinstance(what["account"], str):
         raise ValueError("wrong request")
     if what["model"] is not None and not (isinstance(what["model"], str) and re.fullmatch(r"[\w.:-]{1,80}", what["model"])):
         raise ValueError("wrong request")
     what["files"] = tidy(given.get("files"))
-    if not what["text"].strip() and not what["files"]:
+    if not empty and not what["text"].strip() and not what["files"]:
         raise texts.Refusal("board.plan_empty")
     if len(what["text"]) > starting.LONGEST or given["agent"] != "claude" and len(what["text"].encode("utf-16-le", "replace")) // 2 > starting.LINE:
         raise texts.Refusal("board.too_long")

@@ -84,6 +84,7 @@ internal sealed class BoardWindow : Window
         page.Asked += app.Ask;
         app.Terminals.Serve(page);
         page.Throws += Throw;
+        page.Calls += () => { if (!app.Still) Calling.Flash(this); };
         page.Leave = Leave;
         page.Failed += error => app.Diary.Failed("page", error);
         page.Did += (what, problem, took) => app.Diary.Often($"{what}|board", what, problem, took, ("window", "board"));

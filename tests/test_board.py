@@ -408,6 +408,11 @@ class Case(unittest.TestCase):
             self.assertEqual(stage(window), ("stuck", False, texts.say("board.opens_shut")))
             self.board.opening.tell(here, at=time.time() - opening.QUIET - 1)
             self.assertEqual(stage(here), ("stuck", False, texts.say("board.opens_quiet")))
+            self.board.asks({"session": here, "on": True})
+            card = next(c for c in self.board.data["cards"] if c["session"] == here)
+            self.assertEqual((card["col"], card["trust"], card["q"]), ("ask", True, [texts.say("board.opens_trust")]))
+            self.board.asks({"session": here, "on": False})
+            self.assertEqual(stage(here), ("stuck", False, texts.say("board.opens_quiet")))
             self.board.opening.closed(here), self.board.opening.closed(empty)
             self.assertEqual((stage(here), stage(empty)), (("stuck", False, texts.say("board.opens_closed")), None))
             self.assertEqual(self.board.terminal({"session": here})["start"][-1], "делай")          # the same task again
@@ -1100,6 +1105,62 @@ class Case(unittest.TestCase):
         os.utime(next(iter(self.board.places.values())).settings()[0][0], (2, 2))
         self.answer = (0, "backgrounded · 0a1b2c3d · x", "")
         self.assertEqual((press()["job"], self.board.data["planned"]), ("0a1b2c3d", []))
+
+    @unittest.mock.patch.object(board, "WIN", True)
+    def test_claude_asks_about_a_new_folder_inside_the_program(self):
+        """No window comes. The task waits on the disk and begins by itself after a yes, also when the program has started anew meanwhile."""
+        _, given = self.project()
+        file, no = self.home / ".claude.json", (1, "", "Workspace not trusted. Run `claude` in x once")
+        ready = (0, "backgrounded · 0a1b2c3d · x", "")
+
+        def trust(folder):
+            file.write_text(json.dumps({**json.loads(file.read_text()), "projects": {folder: {"hasTrustDialogAccepted": True}}}))
+        key, self.answer = given["key"], no
+        press, run = {**given, "here": True}, lambda: self.board.run_planned({"id": key, "here": True})
+        asks = {"waits": True, "asks": key}
+        self.assertEqual([self.board.start(press), run(), run()], [asks] * 3)
+        self.assertEqual((len(self.calls), self.windows), (1, []))
+        task, = self.board.data["planned"]
+        self.assertTrue(task["trust"])
+        self.assertEqual((task["text"], "error" in task), (given["text"], False))
+        self.assertIn("trust-" + key, [w["id"] for w in self.board.state()["waits"]])
+        way = self.board.terminal({"session": key, "look": True})
+        self.assertEqual((way["start"][1:], Path(way["folder"]), way["attach"]), ([], Path(given["folder"]), True))
+
+        trust((self.home / "projects" / "garden-other").as_posix())      # not this one
+        self.assertEqual((run(), len(self.calls)), (asks, 2))
+        self.again()
+        self.assertEqual(run(), asks)
+        trust(Path(given["folder"]).as_posix())
+        self.assertEqual((run(), len(self.calls)), ({**asks, "agreed": True}, 3))
+        self.answer = ready
+        self.assertEqual((run()["job"], self.board.data["planned"], self.board.agreeing), ("0a1b2c3d", [], {}))
+        self.assertEqual(self.calls[3][1]["input"].decode(), given["text"])
+
+    @unittest.mock.patch.object(board, "WIN", True)
+    def test_the_question_about_a_folder_has_other_ends(self):
+        _, given = self.project()
+        file, key, self.answer = self.home / ".claude.json", given["key"], (1, "", "Workspace not trusted")
+        run = lambda: self.board.run_planned({"id": key, "here": True})
+        self.assertIn("asks", self.board.start({**given, "text": "", "here": True}))        # a chat may begin without words
+        self.assertTrue(self.board.data["planned"][0]["title"])
+        # Trusted, and still refused: the person is not asked in a circle, and the task becomes an ordinary one with the reason on it.
+        file.write_text(json.dumps({**json.loads(file.read_text()), "projects": {Path(given["folder"]).as_posix(): {"hasTrustDialogAccepted": True}}}))
+        self.assertTrue(run()["agreed"])
+        self.assertEqual(self.refusal(run), "board.still_not_trusted")
+        task, = self.board.data["planned"]
+        self.assertEqual((task["error"]["code"], "trust" in task), ("board.still_not_trusted", False))
+        self.assertIn("asks", run())
+        self.board.unplan({"id": key})
+        self.assertEqual(self.board.data["planned"], [])
+        # A page in a browser has no terminal: the same task asks in a window.
+        self.board.start({**given, "key": "press-0002", "here": True})
+        window = types.SimpleNamespace(code=None, poll=lambda: window.code, terminate=lambda: setattr(window, "code", 0))
+        self.board.popen = lambda args, **o: self.windows.append(args) or window
+        self.assertEqual(self.board.run_planned({"id": "press-0002"}), {"waits": True})
+        self.assertEqual(len(self.windows), 1)
+        self.assertIn("asks", self.board.run_planned({"id": "press-0002", "here": True}))
+        self.assertEqual(window.code, 0)
 
     def test_planned_tasks_are_not_lost_by_the_disk(self):
         _, given = self.project()

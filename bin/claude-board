@@ -1720,12 +1720,14 @@ class Board:
             stage = self.opening.stage(key, now)
             info = {"session": key, "term": key, "agent": x["agent"], "project": self.project(self.links.whose(x["place"], x["cwd"], mark.folder(x["cwd"]))), "account": None, "email": None,
                     "title": short(x["text"], 70) or texts.say("board.new_chat"), "model": None, "place": x["place"], "cwd": x["cwd"], "branch": None, "skills": [], "live": False, "user": x["at"], "spent": None,
-                    "job": None, "app": None, "config": None, "unseen": True, "opens": "window" if x["window"] else "here", "begins": stage == "begins",
+                    "job": None, "app": None, "config": None, "unseen": True, "opens": "window" if x["window"] else "here", "begins": stage == "begins", **({"trust": True} if x.get("trust") and stage != "closed" else {}),
                     "reply": {"how": "no", "why": texts.say("board.opens_answer")}}
-            column = {"begins": "now", "empty": "ask"}.get(stage, "stuck")
+            column = "ask" if info.get("trust") else {"begins": "now", "empty": "ask"}.get(stage, "stuck")
             if column != "now" and now - x["at"] > DAY:
                 column = None
-            if stage == "empty":
+            if info.get("trust"):
+                words = {"q": [texts.say("board.opens_trust")]}
+            elif stage == "empty":
                 words = {"q": [texts.say("board.no_task")]}
             elif stage == "begins":
                 words = {"note": texts.say("board.begins")}
@@ -2038,6 +2040,7 @@ class Board:
         """Start a chat: Claude in the background, others in a terminal of the program or, when a page in a browser asks, in a window. The page names only what it was given by choices(): nothing else is run.
         quiet: an architect begins it for itself, so no window may come."""
         key, text = given["key"], given.get("text", "")
+        whole, inside = given, given.get("here") is True and not quiet
         if not isinstance(key, str) or not 8 <= len(key) <= 64 or not isinstance(text, str) or given["agent"] not in ("claude", *starting.OTHERS):
             raise ValueError("wrong request")
         if not isinstance(given.get("marks") or [], list) or not all(isinstance(i, str) for i in given.get("marks") or []):
@@ -2109,16 +2112,31 @@ class Board:
                 start, options = place.claude(args, cwd, config, False, whole="--bg" in args)
                 return start, {**options, **hidden}
             asked, stamp = self.agreeing.get(key), starting.stamp(file)
-            if asked and asked["stamp"] == stamp:
+            if asked and ("window" in asked) == inside:       # asked in the other place the last time
+                asked = self.forget(key)
+            if asked and inside:
+                if asked["stamp"] == stamp:
+                    return {"waits": True, "asks": key}
+                if not asked.get("agreed") and linking.flat(cwd).startswith(tuple(map(linking.flat, starting.trusted(file)))):     # the page takes the terminal away first: the same press comes again in a second
+                    asked["agreed"] = True
+                    return {"waits": True, "asks": key, "agreed": True}
+            elif asked and asked["stamp"] == stamp:
                 return self.agreed(key, asked)      # Claude writes there when the person agrees: nothing to try yet
             try:
                 job, session = starting.launch(self.run, claude, text.strip(), bool(given.get("copy")), (lambda job: self.wait(place, job)) if place.proc else None,
                                                [*starting.model_arguments(model), *tools], bool(leads or quiet))
             except texts.Refusal as error:
                 if error.key != "board.not_trusted" or not WIN or quiet:
-                    if asked:
-                        starting.close(self.agreeing.pop(key)["window"])
+                    self.forget(key)
                     raise
+                if inside:
+                    if asked and asked.get("agreed"):
+                        self.forget(key)
+                        raise texts.Refusal("board.still_not_trusted") from None
+                    self.plans.ask(key, {**planning.checked(whole, True), **{k: whole[k] for k in ("marks", "lead") if whole.get(k)}})
+                    self.agreeing[key] = {"stamp": stamp}
+                    self.show_plans()
+                    return {"waits": True, "asks": key}
                 if not asked:
                     start, options = place.claude([], cwd, config, True)
                     if not place.proc:
@@ -2127,8 +2145,7 @@ class Board:
                     asked = self.agreeing[key] = {"window": self.popen(start, creationflags=0x10, **options), "until": time.time() + 600}
                 asked["stamp"] = stamp
                 return self.agreed(key, asked)
-            if asked:
-                starting.close(self.agreeing.pop(key)["window"])
+            self.forget(key)
             session = session or (leads or quiet) and self.wait(place, job, 20) or session
             self.made[key] = {"job": job, "session": session}
             if leads:
@@ -2144,9 +2161,15 @@ class Board:
                 self.window(place, ["attach", job], cwd, config)
             return self.made[key]
 
+    def forget(self, key):
+        """The question about a folder is over, and so is the window the board has opened for it."""
+        asked = self.agreeing.pop(key, None)
+        if asked and "window" in asked:
+            starting.close(asked["window"])
+
     def planned(self):
         return [{**task, "project": self.project(self.links.whose(task["place"], task["folder"], mark.folder(task["folder"]))), "email": task.get("account"),
-                 "account": task.get("account") and task["account"].split("@")[0], "title": short(task["text"]) or ", ".join(f["name"] for f in task.get("files") or [])} for task in self.plans.all]
+                 "account": task.get("account") and task["account"].split("@")[0], "title": short(task["text"]) or ", ".join(f["name"] for f in task.get("files") or []) or texts.say("board.new_chat")} for task in self.plans.all]
 
     def show_plans(self):
         with self.lock:
@@ -2156,7 +2179,7 @@ class Board:
     def leave_window(self, key):
         """A task must not change while Claude asks about its folder: it would begin with the old words. A question nobody waits for any more is forgotten."""
         asked = self.agreeing.get(key)
-        if asked and asked["window"].poll() is None and time.time() < asked["until"]:
+        if asked and "window" in asked and asked["window"].poll() is None and time.time() < asked["until"]:
             raise texts.Refusal("board.is_starting")
         self.agreeing.pop(key, None)
 
@@ -2316,6 +2339,7 @@ class Board:
         # A new question in a chat that waits already is a new id: the eye must notice it.
         waits = [{"id": next((n["id"] for n in c["notes"] if n["col"] == "ask" and n["at"] == c["at"]), c["id"]), "at": c["at"], "why": c["col"], "project": c["project"], "title": c["title"]}
                  for c in reversed(data.get("cards", [])) if c["col"] in ("ask", "stuck") and not c.get("old") and not c.get("kept")]
+        waits += [{"id": "trust-" + t["id"], "at": t["trust"], "why": "ask", "project": t["project"], "title": t["title"]} for t in data.get("planned", []) if t.get("trust")]
         now = time.time()
         news, stale = self.told_of.news([c for c in data["cards"] if not c.get("kept")], now) if data["ready"] else [], self.stale(now)
         if stale and f"board|{int(stale)}" not in self.told_of.ids:
@@ -2415,6 +2439,9 @@ class Board:
     def terminal(self, given):
         """The same for the window of the program: it runs this in a terminal of its own. The page never sees or gives a command, only the number of a chat."""
         session, end = self.opening.behind(str(given["session"])), time.time() + BIRTH
+        asked = self.plans.asked(session)
+        if asked:
+            return self.question(asked)
         new = self.opening.waiting().get(session)
         if new:
             self.at_hand(new["place"])
@@ -2437,6 +2464,26 @@ class Board:
             args = self.resume(session) or args
         start, options = self.command(place, args, cwd, config, program)
         return self.told_way(start, options, args[0] == "attach")
+
+    def question(self, task):
+        """Claude by itself in the folder of a task: it asks whether to trust it. Only a look: nobody needs this terminal after the answer."""
+        self.at_hand(task["place"])
+        place = self.places.get(task["place"])
+        file, folder = next(((f, folder) for f, folder in place.settings() if place.owner(f) == task["account"]), (None, None)) if place else (None, None)
+        if not file:
+            raise texts.Refusal("board.unknown_account")
+        if place.proc:      # ends with Claude, without a shell after it
+            start, options = place.claude([], task["folder"], place.config(folder), False, whole=True)
+        else:
+            start, options = self.command(place, [], task["folder"], place.config(folder))
+        return self.told_way(start, options, True)
+
+    def asks(self, given):
+        """Codex or Antigravity asks in its terminal about the folder, or has had its answer: the page sees that terminal, the board does not."""
+        self.opening.tell(str(given["session"]), trust=given["on"] is True)
+        with self.lock:
+            if self.data["ready"]:
+                self.data = self.build(time.time())
 
     def resume(self, session):
         """A closed chat of Claude goes on in the background, as one begun from here does: Claude itself keeps it and shows its last page. None when it cannot,
@@ -2754,6 +2801,8 @@ def handler(board, port):
                     board.leads.unsend(given)
                 elif path == "/api/entered":
                     board.opening.entered(str(given["session"]))
+                elif path == "/api/asks":
+                    board.asks(given)
                 elif path == "/api/closed":
                     board.opening.closed(str(given["session"]))
                 elif path == "/api/unplan":
