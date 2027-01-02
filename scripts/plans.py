@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,6 +122,21 @@ def cost(window, before, work):
     return found
 
 
+@contextmanager
+def folder():
+    """A folder for one run. What stays of it is an error, not a silence."""
+    work, failed = tempfile.mkdtemp(prefix="eyebright-plans-"), True
+    try:
+        yield work
+        failed = False
+    finally:
+        trouble = pages.remove(work, 20)
+        if trouble:
+            print(f"Not taken away: {work}: {trouble}", file=sys.stderr)
+            if not failed:              # what went wrong before is more important
+                sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("parts", nargs="*", metavar="part", help="look, cost")
@@ -132,7 +148,7 @@ def main():
         parser.error("there are only: look, cost")
     git = lambda *what: subprocess.run(["git", *what], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     found = {"before": git("rev-parse", "--short", a.before), "after": git("rev-parse", "--short", "HEAD") + (" and what is not committed" if git("status", "--porcelain", "--", "board", "bin") else ""), "day": time.strftime("%Y-%m-%d"), "processors": os.cpu_count()}
-    with tempfile.TemporaryDirectory(prefix="eyebright-plans-", ignore_cleanup_errors=True) as work, pages.Window() as window:
+    with folder() as work, pages.Window() as window:
         own = {k: os.environ.get(k) for k in world.dressed("")}
         os.environ.update(world.dressed(Path(work) / "nobody"))
         try:
@@ -140,11 +156,11 @@ def main():
             for name in a.parts or parts:
                 found[name] = parts[name](window, before, Path(work))
                 print(json.dumps({name: found[name]}, ensure_ascii=False, indent=1), flush=True)
+                if a.out:
+                    a.out.write_text(json.dumps(found, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
         finally:
             for k, v in own.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    if a.out:
-        a.out.write_text(json.dumps(found, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     if any(isinstance(v, dict) and v["differ"] for v in found.get("look", {}).values()):
         sys.exit("The page looks different.")
 

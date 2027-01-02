@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PREFIX, LEFT = "eyebright-page-", ".not-removed.txt"
 KINDS = {".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".html": "text/html"}
 
 
@@ -24,6 +25,53 @@ def browser():
             if (Path(root) / name).is_file():
                 return str(Path(root) / name)
     return next(filter(None, map(shutil.which, ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"))), None)
+
+
+def remove(folder, seconds):
+    """Takes a folder away, trying for so long. Returns what does not let it go, None when it is gone."""
+    end = time.time() + seconds
+    while True:
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            if time.time() >= end:
+                return f"{type(error).__name__}: {error}"
+        if not Path(folder).exists():
+            return None
+        time.sleep(.5)
+
+
+def note_of(folder):
+    return Path(f"{folder}{LEFT}")
+
+
+def left():
+    """What the small programs of earlier runs could not take away. A note goes away together with its folder."""
+    found = []
+    for note in Path(tempfile.gettempdir()).glob(PREFIX + "*" + LEFT):
+        if Path(str(note)[:-len(LEFT)]).exists():
+            found.append(note.read_text(encoding="utf-8"))
+        else:
+            note.unlink()
+    return found
+
+
+def hand_over(folder, seconds=600):
+    """A program of its own goes on taking the folder away, from the root of the disk: where it stands, nothing can be taken away. Returns the trouble when it has not begun; its own failure is written beside the folder, and the next run tells it."""
+    try:
+        cleaner = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--remove", str(folder), str(seconds)], cwd=Path(folder).absolute().anchor, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   **({"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}))
+    except OSError as error:
+        return f"Not taken away, and no program for that: {folder}: {error}"
+    with cleaner.stdout:
+        said = cleaner.stdout.readline().decode("utf-8", "replace").strip()
+    if said != "begun":
+        return f"Not taken away, and the program for that has not begun: {folder}: {said}"
+    cleaner.returncode = 0              # nobody waits for it
+    print(f"The browser still ends, its folder goes away after it: {folder}. If not, {note_of(folder)} tells why.", file=sys.stderr)
+    return None
 
 
 def started(args):
@@ -40,8 +88,11 @@ def started(args):
     process = subprocess.Popen(args, **quiet, creationflags=4)      # it does not run until it is in the job
     if not kernel.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits)) or not kernel.AssignProcessToJobObject(job, int(process._handle)):
         process.kill()
+        kernel.CloseHandle(job)
         raise OSError("no job for the browser")
-    ctypes.WinDLL("ntdll").NtResumeProcess(null(int(process._handle)))
+    if ctypes.WinDLL("ntdll").NtResumeProcess(null(int(process._handle))):
+        kernel.CloseHandle(job)
+        raise OSError("the browser does not go on")
     return process, lambda: kernel.CloseHandle(job)
 
 
@@ -49,8 +100,10 @@ class Window:
     """One browser for many pages, one after another: it begins in two seconds and may end for a minute. `with Window() as w: w.run(...)`"""
 
     def __enter__(self):
-        self.given, self.told, self.home = queue.Queue(), queue.Queue(), Path(tempfile.mkdtemp(prefix="eyebright-page-"))
-        self.job, self.count, window = None, 0, self
+        self.given, self.told, self.home = queue.Queue(), queue.Queue(), Path(tempfile.mkdtemp(prefix=PREFIX))
+        self.job, self.count, self.process, self.end, window = None, 0, None, None, self
+        for note in left():
+            print(note, file=sys.stderr)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -84,23 +137,35 @@ class Window:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.process, self.end = started([browser(), "--headless=new", "--disable-gpu", "--no-first-run", "--no-sandbox", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-backgrounding-occluded-windows",
-                            f"--user-data-dir={self.home}", "--window-size=1400,1000", f"http://127.0.0.1:{self.server.server_address[1]}/idle"])
+        try:
+            self.process, self.end = started([browser(), "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-backgrounding-occluded-windows",
+                                f"--user-data-dir={self.home}", "--window-size=1400,1000", f"http://127.0.0.1:{self.server.server_address[1]}/idle"])
+        except BaseException:           # __exit__ is not called then
+            trouble = self.close()
+            if trouble:
+                print(trouble, file=sys.stderr)
+            raise
         return self
 
-    def __exit__(self, *_):
-        self.end()
+    def __exit__(self, kind, *_):
+        trouble = self.close()
+        if trouble and kind is None:
+            raise OSError(trouble)
+        if trouble:                     # what went wrong before is more important
+            print(trouble, file=sys.stderr)
+
+    def close(self):
+        """Ends the browser and takes its folder away; says what is wrong when nobody is going to do that."""
+        if self.end:
+            self.end()
         self.server.shutdown()
         self.server.server_close()
         for _ in range(40):             # a browser leaves its files later than it ends
-            shutil.rmtree(self.home, ignore_errors=True)
-            if self.process.poll() is not None and not self.home.exists():
-                return
+            if (not self.process or self.process.poll() is not None) and not remove(self.home, 0):
+                return None
             time.sleep(.25)
-        # On a busy computer it ends for a minute and longer: nobody waits for that, a small program takes its folder away.
-        subprocess.Popen([sys.executable, "-c", LATER, str(self.home)], cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **({"creationflags": 0x08000008} if os.name == "nt" else {"start_new_session": True})).returncode = 0
-        self.process.returncode = self.process.returncode or 0
-        print(f"The browser still ends, its folder goes away after it: {self.home}", file=sys.stderr)
+        # On a busy computer it ends for a minute and longer: a small program takes its folder away.
+        return hand_over(self.home)
 
     def run(self, script, answers, board=ROOT / "board", query="lang=ru", seconds=60):
         """Opens the page of the folder `board`, gives it `answers` as STAND.given and runs `script` in it, the body of an async function. Returns what that returns.
@@ -120,7 +185,6 @@ class Window:
         return heard["said"]
 
 
-LATER = "import os, shutil, sys, time\nfor _ in range(300):\n    shutil.rmtree(sys.argv[1], ignore_errors=True)\n    if not os.path.exists(sys.argv[1]): break\n    time.sleep(2)"
 # The browser waits for the next page.
 NEXT = "fetch('/next').then(r=>r.text()).then(to=>location.replace(to))"
 # Stands before the scripts of the page. answer is what /api/board gives, a copy each time, as from the network; no: {path: [code, body]}, what is refused; broken: errors of the page.
@@ -141,3 +205,13 @@ addEventListener('load',async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)
   })()}}catch(e){said={failed:String(e.stack||e)+' '+STAND.broken.join('; ')}}
  await STAND.fetch('/told',{method:'POST',body:JSON.stringify(said)});location.replace(await(await STAND.fetch('/next')).text())});
 """
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] != ["--remove"] or not Path(sys.argv[2]).name.startswith(PREFIX):
+        sys.exit("only for its own folders")
+    print("begun", flush=True)
+    trouble = remove(sys.argv[2], float(sys.argv[3]))
+    if trouble:
+        note_of(sys.argv[2]).write_text(f"Not taken away: {sys.argv[2]}: {trouble}", encoding="utf-8")
+        sys.exit(1)
