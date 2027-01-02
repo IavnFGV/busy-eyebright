@@ -18,6 +18,7 @@ claude-board               — второе имя той же команды
 Страница видна только на этом компьютере. Журналы чатов только читаются. Python 3.8+, без пакетов.
 """
 import argparse
+import copy
 import json
 import ntpath
 import os
@@ -31,7 +32,7 @@ import time
 import urllib.parse
 import urllib.request
 import webbrowser
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +55,7 @@ import leaving  # noqa: E402
 import linking  # noqa: E402
 import lodging  # noqa: E402
 import night  # noqa: E402
+import observing  # noqa: E402
 import opening  # noqa: E402
 import sending  # noqa: E402
 import showing  # noqa: E402
@@ -208,6 +210,17 @@ class Chat:
 
     def save(self):
         return {key: getattr(self, key) for key in self.FIELDS}
+
+    def read_on(self, known=None):
+        """The same chat with what was written since; itself when that is nothing. Who looks at the old one meanwhile never sees it half read."""
+        if os.path.getsize(self.path) == self.offset and (not known or known == self.known):
+            return self
+        new = type(self)(self.path, copy.deepcopy(self.save()), self.counters)
+        new.hired, new.spent = self.hired, dict(self.spent)
+        if known:
+            new.know(known)
+        new.update()
+        return new
 
     def update(self):
         size = os.path.getsize(self.path)
@@ -664,22 +677,15 @@ def stay_awake():
 KNOWN = {}      # what was read from small files that the board needs at every look, with their stamps
 
 
-def printed(place, file):
-    """When a command in the background wrote into its file last."""
-    try:
-        return os.path.getmtime(place.real(file) if place else file)
-    except OSError:
-        return 0
-
-
 def once(file, read, *beside):
     """What read(file) gives; the disk is read again only when the file, or one of those beside it, has changed. A failure is not remembered.
     What it gives is shared: nobody changes it."""
     now, key = [starting.stamp(f) for f in (file, *beside)], (str(file), read.__name__)
-    if key not in KNOWN or KNOWN[key][0] != now or now[0] is None:
+    known = KNOWN.get(key)          # several sources are read at once
+    if not known or known[0] != now or now[0] is None:
         KNOWN.pop(key, None)
-        KNOWN[key] = now, read(file)
-    return KNOWN[key][1]
+        known = KNOWN[key] = now, read(file)
+    return known[1]
 
 
 def account_of(file):
@@ -757,6 +763,34 @@ class Place:
             env["CLAUDE_CONFIG_DIR"] = config
         return [program, *args], {"env": env, "cwd": cwd or str(self.home)}
 
+    def signed(self):
+        """How many accounts there are."""
+        return sum(1 for file, _ in self.settings() if file.is_file())
+
+    def printed(self, file):
+        """When a command in the background wrote into its file last."""
+        try:
+            return os.path.getmtime(self.real(file))
+        except OSError:
+            return 0
+
+    def still(self, before, now):
+        """Chats that were open and are not in the new list, and yet have not ended: that is told only by a file that is gone or by a program that is gone.
+        An error says that the place itself cannot be seen."""
+        kept, files = {}, {live["file"] for live in now.values()}
+        for key, live in before.items():
+            if key in now or live["file"] in files:
+                continue
+            try:
+                os.stat(live["file"])
+            except FileNotFoundError:
+                continue
+            if self.alive(live["pid"]):
+                kept[key] = live        # its file is being written at this moment
+            elif self.proc:
+                os.stat(self.proc)
+        return kept
+
     def live(self):
         found = {}
         for _, folder in self.settings():
@@ -766,7 +800,7 @@ class Place:
                     if self.alive(s["pid"]):
                         found[s["sessionId"]] = {"status": s.get("status") or "idle", "waits": s.get("waitingFor"), "name": s.get("name"), "folder": folder, "app": s.get("entrypoint"),
                                                  "cwd": s.get("cwd"), "at": (s.get("startedAt") or 0) / 1000, "asked": (s.get("promptedAt") or 0) / 1000,
-                                                 "job": s.get("jobId") if s.get("kind") == "bg" else None}
+                                                 "job": s.get("jobId") if s.get("kind") == "bg" else None, "file": str(file), "pid": s["pid"]}
                 except (OSError, ValueError, KeyError):
                     continue
         return found
@@ -953,6 +987,56 @@ class Place:
             return False
 
 
+class Memory(Place):
+    """What a place has answered while it was read. The cards are made of this: a Linux that does not answer must not hold the page."""
+
+    def __init__(self, place, lives, held, chats, now):
+        super().__init__(place.name, place.home, place.proc)
+        self.lives, self.files, self.accounts_here = lives, place.settings(), place.signed()
+        self.owners = {file: place.owner(file) for file, _ in self.files}
+        self.ended = place.over(now - DAY, {k[:8] for k in held})
+        written = {c.session for c in chats if c.last}
+        bare = {k: live for k, live in {**self.ended, **lives}.items() if live["job"] and k not in written}
+        self.logs = {k for k, live in bare.items() if place.written(k, live["folder"])}
+        silent = {c.session for c in chats if not c.reply and not c.helper}
+        self.jobs = {(str(live["folder"]), live["job"]): place.job(live) for k, live in {**self.ended, **lives}.items()
+                     if live["job"] and (k in bare and (k in lives or k not in self.logs) or k in lives and (live["status"] == "shell" or k in silent))}
+        others = [c for c in chats if c.agent_name != "claude" and getattr(c, "source", None) != "subagent"]
+        self.held = {c.session: place.codex_open(c.session) if c.agent_name == "codex" else place.antigravity_open(c.session) for c in others}
+        tasks = {task[2] for c in chats if (c.main in lives if c.agent_name == "claude" else c.turn) for task in c.run["tasks"].values()}
+        self.prints = {file: place.printed(file) for file in tasks if file}
+
+    def settings(self):
+        return self.files
+
+    def signed(self):
+        return self.accounts_here
+
+    def owner(self, file):
+        return self.owners.get(file)
+
+    def live(self):
+        return self.lives
+
+    def over(self, since, held):
+        return self.ended
+
+    def job(self, live):
+        return self.jobs.get((str(live["folder"]), live["job"]))
+
+    def written(self, session, folder):
+        return session in self.logs
+
+    def antigravity_open(self, session):
+        return self.held.get(session, None if self.proc else False)
+
+    def codex_open(self, session):
+        return self.held.get(session, False)
+
+    def printed(self, file):
+        return self.prints.get(file, 0)
+
+
 def linux_places():
     """Only Linux systems that already run: looking into a stopped one would start it. None: Windows did not answer in time."""
     if not WIN:
@@ -1016,13 +1100,18 @@ class Board:
         self.told_of, self.unsaved = watching.Told(folder / "board-told.json"), watching.Unsaved()
         self.clock, self.asked_at = watching.Clock(90), watching.Clock(60)        # between two readings, between two questions of the page or the app
         self.reveal = getattr(os, "startfile", None)
+        self.sights, self.origin, self.readers, self.finder = {}, {}, {}, observing.Reader()       # what every source has said last, and who reads it; origin: which of them a log is from
+        self.turns, self.started, self.patience, self.waited = 0, time.time(), observing.PATIENCE, 0
+        self.own, self.metas, self.progress = (0, {}, []), {}, {}       # own: the marks of this computer and what its chats have told about builds
+        self.seen, self.failed = {}, {}         # how every chat goes by its own log, whatever is done with its card; parts of the board that do not work, and since when
+        self.as_before = (folder / "reading-before").exists()       # the way of 1.31, for one release: docs/observing.md
         self.data, self.about = {"ready": False}, {}      # about: every chat the board knows, also those without a card
         self.installed = None       # the version of the program near the clock, when it is the one that runs this board
         self.titles = folder / "board-projects.json"        # names of projects instead of their folders
         self.links = linking.Links(folder / "board-folders.json")      # where projects lie, by the word of the person
         self.used = folder / "board-used.json"             # {project: {place: {folder, at}}}: where the person has last wanted to work
         self.veils = folder / "board-hidden.json"          # {project: when the person took it off the list}
-        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign, builds=lambda now: self.builds.pending(now))
+        self.night = night.Night(folder / "board-night.json", self.carry_on, self.last_words, self.is_idle, lambda card: night.renewal(self.data.get("limits", []), card, time.time()), self.last_sign, builds=lambda now: bool(self.failed.keys() & {"leads", "builds"}) or self.builds.pending(now))
         self.builds, self.said = building.Builds(self, folder), {}       # said: what chats have told about builds, by the places
         self.plans = planning.Plans(folder / "board-planned.json")     # tasks that wait for their start
         self.called = folder / "board-accounts.json"       # short names the person gave to accounts
@@ -1054,8 +1143,14 @@ class Board:
                     if "equipped" not in chat and path[-42:-6] in self.leads.architects:        # kept by 1.28.0 and before: whether an architect has its tools is read anew
                         chat = None
                     self.chats[path], self.where[path] = kind_of(path)(path, chat), place
+                for name, (at, lives) in saved.get("lives", {}).items():        # a Linux may answer much later than the board begins
+                    self.sights[name, None] = observing.Sight(name, True, 0, at, None, {k: {**live, "folder": Path(live["folder"])} for k, live in lives.items()})
         except (OSError, ValueError, KeyError, TypeError):
             pass
+
+    @staticmethod
+    def here():
+        return Place("Windows" if WIN else "Linux", Path.home())
 
     def look_around(self):
         """The places that can be read now."""
@@ -1067,7 +1162,7 @@ class Board:
                     self.linux_at = now
                 elif now - self.linux_at < TRUSTED:     # its chats must not leave the board because Windows is slow
                     linux = [place for place in self.places.values() if place.proc]
-                places = [Place("Windows" if WIN else "Linux", Path.home()), *(linux or [])]
+                places = [self.here(), *(linux or [])]
             self.places = {place.name: place for place in places}
         return places
 
@@ -1105,17 +1200,283 @@ class Board:
         if isinstance(name, str) and name in self.asleep():
             self.wake(name)
 
+    # Every source is read by itself, and the cards are made of what each has said last. docs/observing.md
+
     def refresh(self):
+        if self.as_before:
+            return self.refresh_before()
+        now, self.waited = time.time(), 0
+        self.clock.tick(now)
+        self.take()             # what has come since the last reading
+        with self.part("marks"):
+            self.own = self.own_marks(now)
+        places = self.look_around() if self.fixed else [self.here()]
+        if not self.places:
+            self.places = {place.name: place for place in places}
+        own = next((p for p in places if not p.proc), places[0])
+        held, silent = self.held(), [r for r in (self.finder, *self.readers.values()) if r.busy]
+        if self.fixed:
+            self.ask_linux([p for p in places if p is not own], held)
+        else:                   # which Linux systems run is asked beside the board too: only those may be looked into
+            self.finder.ask(lambda: self.ask_linux(self.look_around()[1:], held))
+        try:
+            self.adopt(self.observe(own, held, self.turn()))
+        except Exception as error:
+            self.unread(own.name, False, error)
+        waits = time.monotonic()
+        for reader in (self.finder, *list(self.readers.values())):
+            if reader not in silent:        # who did not answer the last time is not waited for
+                reader.wait(waits + self.patience)
+        for reader in [r for r in list(self.readers.values()) if r not in silent]:      # those the finder has just begun
+            reader.wait(waits + self.patience)
+        self.waited = time.monotonic() - waits
+        self.take()
+        self.join(now)
+        with self.part("costs"):
+            self.count(self.chats)
+        self.rest(now)
+
+    @contextmanager
+    def part(self, name):
+        """What fails here is told and does not stop the rest of the board."""
+        try:
+            yield
+            if name in self.failed:
+                self.failed = {k: at for k, at in self.failed.items() if k != name}
+        except Exception as error:
+            self.failed = {**self.failed, name: self.failed.get(name) or time.time()}
+            print(f"Не работает часть доски ({name}): {journal.kind(error)}, {journal.place(error)}", file=sys.stderr)        # its words may hold a piece of a mark
+            journal.tell("part", journal.kind(error), often=True, service=name, at=journal.place(error))
+
+    def turn(self):
+        self.turns += 1
+        return self.turns
+
+    def own_marks(self, now):
+        """(when, the marks of this computer, what its chats have told about builds)."""
+        return now, self.fulfilled(self.marks, self.marked(self.marks, self.own[1]), now), once(self.marks.with_name("builds.jsonl"), building.told)
+
+    @staticmethod
+    def marked(store, before):
+        """The marks of one file. mark.read() says nothing of an error, and marks that cannot be read now are not gone."""
+        items = once(store, mark.read)
+        if before and not items:
+            with suppress(FileNotFoundError), open(store, "rb"):
+                pass
+        return items
+
+    def fulfilled(self, store, items, now):
+        for key in updated.fulfilled(items, self.installed):
+            event = {"id": key, "col": "ok", "at": now, "closed": "updated"}
+            with suppress(OSError):         # the next reading tries again
+                mark.write(store, event)
+                items = {**items, key: {**items[key], **event}}
+        return items
+
+    def held(self):
+        """Chats with open marks: their logs are read however old."""
+        return {i["session"] for items in (self.own[1], *(s.items for s in self.sights.values())) for i in items.values() if i.get("session") and i["col"] != "ok"}
+
+    def ask_linux(self, places, held):
+        for place in places:
+            reader = self.readers.setdefault((place.name, str(place.home)), observing.Reader())
+            reader.ask(lambda place=place: self.observe(place, held, self.turn(), False))
+
+    def unread(self, name, linux, error):
+        journal.tell("place", journal.kind(error), often=True, linux=linux, at=journal.place(error))       # a Linux may stop at any moment
+        if not isinstance(error, OSError):
+            print(f"Не прочитано ({name}): {journal.kind(error)}, {journal.place(error)}", file=sys.stderr)
+
+    def take(self):
+        """The answers that have come are laid into the board."""
+        answer = self.finder.take()
+        if answer and answer[1]:
+            journal.tell("place", journal.kind(answer[1]), often=True, linux=True, at=journal.place(answer[1]))
+        for (name, _), reader in list(self.readers.items()):
+            answer = reader.take()
+            if answer and answer[1]:
+                self.unread(name, True, answer[1])
+            elif answer:
+                self.adopt(answer[0])
+
+    def observe(self, place, held, turn, own=True):
+        """All that one source says now. Nothing of the board is changed here: the answer may come late, or break off."""
+        now, key = time.time(), (place.name, str(place.home))
+        sight, before = observing.Sight(place.name, bool(place.proc), turn, now), self.sights.get(key) or self.sights.get((place.name, None))
+        sight.names, lives = place.accounts(), place.live()
+        sight.lives = {**place.still(before.lives, lives), **lives} if before else lives
+        if not own:
+            sight.store = mark.store(place.home)
+            sight.items = self.fulfilled(sight.store, self.marked(sight.store, before and before.items), now)
+            sight.said = once(sight.store.with_name("builds.jsonl"), building.told)
+            held = held | {i["session"] for i in sight.items.values() if i.get("session") and i["col"] != "ok"}
+        chats = {p: c for p, c in self.chats.items() if self.where.get(p) == place.name}
+        of = lambda agent: {p for p, c in chats.items() if c.agent_name == agent}
+        claude = place.transcripts(now - KEEP, held)
+        gone = place.missing({p for p in of("claude") - set(claude) if chats[p].last >= now - KEEP or chats[p].main in held})       # the person has deleted the chat
+        full = now - self.walked.get(place.name, 0) > WALK
+        codex = place.codex_logs(now - KEEP, of("codex"), full)
+        sight.walked, sight.codex_names = now if full else 0, place.codex_titles()
+        gone += place.missing(of("codex") - set(codex))         # put into the archive or deleted
+        try:
+            sight.told = place.antigravity()
+            antigravity = place.antigravity_logs(sight.told, now - KEEP)
+            gone += place.missing(of("antigravity") - set(antigravity))
+        except OSError:
+            antigravity = []        # busy for a moment: the chats stay as they were
+        paths = [*claude, *codex, *antigravity]
+        for n, path in enumerate(paths):
+            self.reads(key, n, len(paths))
+            chat, known = chats.get(path), (sight.told or {}).get(Path(path).parts[-4]) if Path(path).name == "transcript.jsonl" else None
+            try:
+                if chat:
+                    chat = chat.read_on(known)
+                else:
+                    chat = kind_of(path)(path)
+                    if known:
+                        chat.know(known)
+                    chat.update()
+            except FileNotFoundError:
+                continue            # deleted just now
+            except OSError as error:        # one log that is held by another program must not hide the others
+                journal.tell("place", journal.kind(error), often=True, linux=sight.linux, at=journal.place(error))
+                continue
+            chat.hired = chat.session in self.leads.hired or chat.architect
+            sight.chats[path] = chat
+        sight.gone, sight.found = gone, set(paths)
+        for path in gone:
+            chats.pop(path, None)
+        chats.update(sight.chats)
+        metas = self.metas.setdefault(key, helpers.Helpers())
+        sight.metas = {p: metas.meta(p, c.offset, c.main in sight.lives) for p, c in chats.items() if c.agent_name == "claude" and c.helper}
+        metas.metas = {p: m for p, m in metas.metas.items() if p in sight.metas}
+        sight.place = Memory(place, sight.lives, held, list(chats.values()), now)
+        if not os.listdir(place.home) and place.proc:       # so a Linux looks that has stopped meanwhile: then nothing of this is true
+            raise FileNotFoundError("the home is empty")
+        return sight
+
+    def reads(self, key, done, whole):
+        """The first reading is long: the window shows how far it is."""
+        if not self.data["ready"]:
+            with self.lock:
+                self.progress[key] = done, whole
+                if not self.data["ready"]:
+                    self.data = {"ready": False, "read": [sum(n) for n in zip(*self.progress.values())]}
+
+    def adopt(self, sight):
+        """An answer that was asked for before the one the board has already is thrown away."""
+        key = sight.name, str(sight.place.home)
+        if key in self.sights and sight.turn <= self.sights[key].turn:
+            return False
+        chats, where, origin = dict(self.chats), dict(self.where), dict(self.origin)
+        for path in sight.gone:
+            for table in (chats, where, origin):
+                table.pop(path, None)
+        chats.update(sight.chats)
+        where.update(dict.fromkeys(sight.chats, sight.name))
+        origin.update(dict.fromkeys(sight.chats, key))
+        with self.lock:
+            self.sights = {**{k: s for k, s in self.sights.items() if k != (sight.name, None)}, key: sight}
+            self.chats, self.where, self.origin = chats, where, origin
+        self.names.update(sight.names)
+        self.codex_names.update(sight.codex_names)
+        if sight.told is not None:
+            self.told[sight.name] = sight.told
+        if sight.walked:
+            self.walked[sight.name] = sight.walked
+        return True
+
+    def join(self, now):
+        """One table of all the sources. What a source that is silent has said stays, and grows old."""
+        at, mine, said = self.own
+        first = next((s.name for s in self.sights.values() if not s.linux), self.here().name)
+        linux = [s for s in self.sights.values() if s.store]
+        items, sources, read = {k: {"place": first, **i} for k, i in mine.items()}, dict.fromkeys(mine, self.marks), {str(self.marks): at, **{str(s.store): s.at for s in linux}}
+        for sight in linux:
+            items.update({k: {**i, "place": sight.name} for k, i in sight.items.items()})
+            sources.update(dict.fromkeys(sight.items, sight.store))
+        lives = {k: live for s in self.sights.values() if now - s.at < observing.FORGET for k, live in s.lives.items()}
+        held = {i["session"] for i in items.values() if i.get("session") and i["col"] != "ok"}
+        # A log changed lately may hold only old words. It is remembered all the same, or it would be read from its beginning every time.
+        found = set().union(*(s.found for s in self.sights.values()))
+        old = {p for p, c in self.chats.items() if p not in found and c.last and c.last < now - KEEP and c.main not in held}
+        with self.lock:
+            # A press meanwhile must find its mark: a source that was asked before it knows nothing of it.
+            self.recent = [(when, event, store) for when, event, store in self.recent if when >= read.get(str(store), 0)]
+            for _, event, store in self.recent:
+                items[event["id"]] = self.laid(items.get(event["id"], {}), event)
+                sources.setdefault(event["id"], store)
+            self.items, self.sources, self.lives = items, sources, lives
+            if old:
+                self.chats, self.where, self.origin = ({p: x for p, x in table.items() if p not in old} for table in (self.chats, self.where, self.origin))
+            for chat in self.chats.values():
+                chat.hired = chat.session in self.leads.hired or chat.architect
+        self.said = {first: [{**b, "place": first} for b in said], **{s.name: [{**b, "place": s.name} for b in s.said] for s in linux}}
+
+    def rest(self, now):
+        """The cards out of what is known, and what follows from them."""
+        for chat in list(self.chats.values()):
+            if chat.agent_name == "codex" and chat.session in self.sender.running and not chat.turn:
+                self.sender.finished(chat.session, chat.user, chat.last, now)
+        with self.lock:
+            self.data = self.build(now)
+        self.watch_over(now)
+        with self.part("awake"):
+            if self.night.busy or self.builds.pending(now) or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
+                self.awake()
+        self.clock.seen = time.time()       # a long reading is not a sleep
+        self.keep()
+
+    def sight(self, path):
+        """Which source has told about a log, None when it was not read since the board began and nothing is kept of it."""
+        name = self.where.get(path)
+        return self.sights.get(self.origin.get(path)) or next((s for s in self.sights.values() if s.name == name), None)
+
+    def heard(self, name):
+        """When a place was read last."""
+        return max((s.at for s in self.sights.values() if s.name == name), default=0)
+
+    def memory(self, name):
+        """What is known of a place; it may be out of sight by now."""
+        return next((s.place for s in self.sights.values() if s.name == name and s.place), None)
+
+    def around(self):
+        return [s.place for s in self.sights.values() if s.place]
+
+    def fact(self, session):
+        """How a chat goes by its own word, and how old that word is: {source, session, at, quality, seen}; None for a chat nobody has seen.
+        seen: works, asks, stuck or ended. Moving its card changes nothing here. Only a fresh one tells how the chat is now."""
+        fact = self.seen.get(session)
+        return fact and {**fact, "quality": observing.quality(fact["at"], time.time(), self.clock.woke)}
+
+    def wrong(self, now):
+        """What the person has to know about the board itself; empty when all is well."""
+        unseen = []
+        for s in self.sights.values():
+            busy = any(f["seen"] == "works" for f in self.seen.values() if f["source"] == s.name)
+            if self.unheard(s, now) and (busy or s.name in self.places):     # a Linux that is simply not started is no trouble
+                unseen.append({"place": s.name, "at": s.at or self.started})
+        if now - self.started > observing.LATE:
+            unseen += [{"place": name, "at": self.started} for name in self.places if name not in [s.name for s in self.sights.values()]]
+        return {**({"unseen": unseen} if unseen else {}), **({"failed": [{"part": k, "at": at} for k, at in sorted(self.failed.items())]} if self.failed else {})}
+
+    def unheard(self, sight, now):
+        """Nobody knows how its chats are now. At the start it has a while to answer."""
+        return now - self.started > observing.LATE and observing.quality(sight.at, now, self.clock.woke) == "unknown"
+
+    def refresh_before(self):
+        """The reading of 1.31: one place after another, and a place that is silent has nobody at work. It goes away after one release, with its file."""
         now = time.time()
         self.clock.tick(now)
         places = self.look_around()
-        self.lives = {}
+        self.lives, self.sights, self.origin = {}, {}, {}
         items, sources = {}, {}         # they take their place when all is read: a press meanwhile must find its mark
         fresh, held = set(), set()          # held: chats with open marks, their logs are read however old
         for index, place in enumerate(places):
             try:
                 self.names.update(place.accounts())
                 self.lives.update(place.live())
+                self.sights[place.name, str(place.home)] = observing.Sight(place.name, bool(place.proc), 0, now, place, self.lives)
                 source = self.marks if index == 0 else mark.store(place.home)
                 for key, item in once(source, mark.read).items():
                     items[key] = {"place": place.name, **item} if index == 0 else {**item, "place": place.name}
@@ -1142,8 +1503,8 @@ class Board:
                 journal.tell("place", journal.kind(error), often=True, linux=bool(place.proc), at=journal.place(error))
                 continue        # a Linux may stop at any moment
         with self.lock:
-            self.recent = [(at, event) for at, event in self.recent if at >= now]
-            for _, event in self.recent:
+            self.recent = [(at, event, store) for at, event, store in self.recent if at >= now]
+            for _, event, _ in self.recent:
                 items[event["id"]] = self.laid(items.get(event["id"], {}), event)
             self.items, self.sources = items, sources
         self.close_updated(now)
@@ -1151,16 +1512,7 @@ class Board:
         for path in [p for p, c in self.chats.items() if p not in fresh and c.last and c.last < now - KEEP and c.main not in held]:
             del self.chats[path], self.where[path]
         self.count(self.chats)
-        for chat in list(self.chats.values()):
-            if chat.agent_name == "codex" and chat.session in self.sender.running and not chat.turn:
-                self.sender.finished(chat.session, chat.user, chat.last, now)
-        with self.lock:
-            self.data = self.build(now)
-        self.watch_over(now)
-        if self.night.busy or self.builds.pending(now) or any(card.get("works") and not (card.get("watch") and card["watch"]["level"] != "note" and now - card["watch"]["at"] > watching.AWAKE) for card in self.data["cards"]):
-            self.awake()
-        self.clock.seen = time.time()       # a long reading is not a sleep
-        self.keep()
+        self.rest(now)
 
     def close_updated(self, now):
         for key in updated.fulfilled(self.items, self.installed):
@@ -1172,11 +1524,14 @@ class Board:
             self.items[key].update(event)
 
     def watch_over(self, now):
-        self.leads.step(self.data["cards"], now)
-        self.builds.step([b for said in list(self.said.values()) for b in said], self.data["cards"], now)
-        self.night.step(self.data["cards"], now)
+        with self.part("leads"):
+            self.leads.step(self.data["cards"], now)
+        with self.part("builds"):
+            self.builds.step([b for said in list(self.said.values()) for b in said], self.data["cards"], now)
+        with self.part("night"):
+            self.night.step(self.data["cards"], now)
         with self.lock:
-            self.data = {**self.data, "night": self.night.told(now)}
+            self.data = {**{k: v for k, v in self.data.items() if k not in ("unseen", "failed")}, "night": self.night.told(now), **self.wrong(now)}
 
     def look_after(self, given):
         """What the person asks of the night mode: to begin, to end it, or only to leave the computer on."""
@@ -1198,7 +1553,7 @@ class Board:
         chat = next((c for c in list(self.chats.values()) if c.session == session and not c.helper), None)
         reply = chat and chat.reply or {}
         if not reply and session in self.lives:         # a chat that has no log yet
-            place, live = next(((p, self.lives[session]) for p in list(self.places.values()) if self.lives[session]["folder"] in [f for _, f in p.settings()]), (None, None))
+            place, live = next(((p, self.lives[session]) for p in self.around() if self.lives[session]["folder"] in [f for _, f in p.settings()]), (None, None))
             told = place.job(live) if place and live["job"] else None
             if told and told["done"]:
                 return {"at": told["at"], "text": told["text"]}
@@ -1230,7 +1585,8 @@ class Board:
 
     def runs(self, session):
         """Whether a program still holds a chat of an architect and may change something. One that rests in a window of the person changes nothing."""
-        live = next(filter(None, (place.live().get(session) for place in list(self.places.values()))), None)
+        name = next((self.where.get(p) for p, c in list(self.chats.items()) if c.session == session), None)         # another place may be silent
+        live = next(filter(None, (place.live().get(session) for place in list(self.places.values()) if name in (None, place.name))), None)
         return self.sender.answers(session) or bool(live and (live["job"] or live["status"] != "idle"))
 
     def permission(self, session):
@@ -1274,12 +1630,12 @@ class Board:
         own, path = self.helping.found.get(session, {}), next((p for p, c in list(self.chats.items()) if c.session == session and not c.helper), None)
         if not path:
             return 0
-        place, signs = self.places.get(self.where.get(path)), [self.chats[path].last]
+        place, signs = self.memory(self.where.get(path)), [self.chats[path].last]
         works = [own[h["id"]] for c in self.data.get("cards", []) if c.get("session") == session for h in c.get("helpers") or [] if h["state"] == "works" and h["id"] in own]
         for chat, since in [(self.chats[path], (self.lives.get(session) or {}).get("at") or 0), *((self.chats[p], 0) for p in works if p in self.chats)]:
             signs.append(chat.last)
             for c in helpers.commands(chat.run, since):
-                signs += [c["at"], printed(place, c["file"]) if c.get("file") else 0]
+                signs += [c["at"], place.printed(c["file"]) if place and c.get("file") else 0]
         return max(signs)
 
     def carry_on(self, session, hung):
@@ -1349,7 +1705,7 @@ class Board:
                         chats = {file: kind_of(file)(file, counters=True) for file in group}
                         for chat in chats.values():
                             if chat.agent_name == "antigravity":
-                                chat.know(self.told[place.name].get(chat.session))
+                                chat.know(self.told.get(place.name, {}).get(chat.session))
                             chat.update()
                             self.filling += 1
                         self.count(chats, place.name)
@@ -1381,7 +1737,7 @@ class Board:
     def size(self):
         """How much there is to read, roughly: a slow board can be repeated only with as many logs."""
         rough = lambda n: n if n < 10 else int(float(f"{n:.0e}"))
-        accounts = sum(1 for place in list(self.places.values()) for file, _ in place.settings() if file.is_file())
+        accounts = sum(place.signed() for place in self.around())
         return {"logs": rough(len(self.chats)), "cards": rough(len(self.data.get("cards", []))), "accounts": accounts, "linux": sum(1 for p in list(self.places.values()) if p.proc)}
 
     def programs(self):
@@ -1410,8 +1766,8 @@ class Board:
         try:
             self.cache.parent.mkdir(parents=True, exist_ok=True)
             new = self.cache.with_suffix(".tmp")
-            new.write_text(json.dumps({"format": FORMAT, "names": self.names, "chats": {p: [self.where[p], c.save()] for p, c in self.chats.items()}},
-                                      ensure_ascii=False), encoding="utf-8")
+            new.write_text(json.dumps({"format": FORMAT, "names": self.names, "chats": {p: [self.where[p], c.save()] for p, c in self.chats.items()},
+                                       "lives": {s.name: [s.at, s.lives] for s in self.sights.values() if s.linux and time.time() - s.at < observing.FORGET}}, ensure_ascii=False, default=str), encoding="utf-8")
             os.replace(new, self.cache)
         except OSError:
             pass
@@ -1435,40 +1791,45 @@ class Board:
 
     def build(self, now):
         cards, days, skills = [], {}, []
-        about, marks = {}, {}
+        about, marks, seen = {}, {}, {}
         for item in self.items.values():
             if item.get("session") and not item["id"].startswith("s:"):
                 marks.setdefault(item["session"], []).append(item)
         spent = self.ledger.of_chats({c.main for c in list(self.chats.values())})
         project = lru_cache(None)(self.project)
-        config = lru_cache(None)(lambda place, email: self.config(place, email, None))        # the disk is asked once, not for every chat
-        helping = self.helping.look(self.chats, self.where, self.lives)
+        memory = lru_cache(None)(self.memory)           # no disk of a source is asked here: the page waits for these cards
+        config = lru_cache(None)(lambda name, email: memory(name) and memory(name).config(memory(name).folder_of(email)))
+        helping = self.helping.look(self.chats, self.where, self.lives, None if self.as_before else {p: m for s in self.sights.values() for p, m in s.metas.items()})
         self.opening.meet([(c.session, c.agent_name, self.where[p], c.home, p, c.last) for p, c in list(self.chats.items()) if c.agent_name != "claude" and not c.helper and not getattr(c, "app", None)])
         terms = self.opening.keys()
         for path, chat in list(self.chats.items()):
             if chat.helper or chat.last < now - KEEP and not any(m["col"] != "ok" for m in marks.get(chat.session, [])):
                 continue
             key, codex, claude = chat.session, chat.agent_name == "codex", chat.agent_name == "claude"
-            place = self.places.get(self.where[path])
+            sight, place = self.sight(path), memory(self.where[path])
+            far = not sight or observing.quality(sight.at, now, self.clock.woke) != "fresh" and now - sight.at < observing.FORGET
+            then = sight.at if far and sight and sight.at else now         # a chat that is not seen is not silent
             if claude:
                 live, held = self.lives.get(key), None
+                if not live and not (sight and sight.turn) and not self.as_before and (chat.tool or chat.user > (chat.reply or {}).get("at", 0)) and now - chat.last < SILENT:
+                    live = {"status": "busy", "folder": None, "job": None, "at": 0}         # its Linux has not been read yet: nobody has said that it has ended
             else:
                 held = place and (place.codex_open(key) if codex else place.antigravity_open(key))
-                live = {"status": "open", "app": chat.app if codex else None} if held else None
+                live = {"status": "open", "app": chat.app if codex else None} if held or far and chat.turn and not self.as_before else None
             if (chat.entry or "").startswith("sdk") and not live or not chat.last:
                 continue        # started by a program, not by a person
             email = self.names.get(chat.owner)
             info = {"session": key, "agent": chat.agent_name, "project": project(self.links.whose(self.where[path], chat.home, chat.place())), "account": email and email.split("@")[0], "email": email,
                     "title": self.codex_names.get(key) or chat.title or (live or {}).get("name") or chat.first or texts.say("board.untitled"), "model": chat.model, "place": self.where[path], "cwd": chat.home,
                     "branch": chat.branch if chat.branch != "HEAD" else None, "skills": sorted(k for k in chat.skills if k), "live": bool(live), "user": chat.user, "spent": spent.get(key),
-                    "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": (self.config(self.where[path], email, live) if live else config(self.where[path], email)) if claude else None,
+                    "job": (live or {}).get("job"), "app": chat.app if codex else (live or {}).get("app"), "config": (place and place.config(live["folder"]) if live else config(self.where[path], email)) if claude else None,
                     "unseen": codex or not claude and held is None, "term": terms.get(key)}
-            if place:
+            if place and self.where[path] in self.places:
                 info["reply"] = self.sender.how(place, chat, live if claude else None, held)
             info["windowless"] = self.sender.answers(key)       # it holds the chat open, but there is no window to look for
             info.update(self.busy(chat, live, helping.get(key, [])))
             status = claude and live and (place.status(live) if place else live["status"])
-            info["watch"] = self.watch(chat, info, place, now) if codex and chat.turn and (held or place and place.proc) or status in ("busy", "shell") else False
+            info["watch"] = self.watch(chat, info, place, then) if codex and chat.turn and (held or place and place.proc) or status in ("busy", "shell") else False
             quiet = None if info["watch"] is False else bool(info["watch"]) and info["watch"]["level"] == "stuck"
             info["watch"] = info["watch"] or None
             about[key] = info
@@ -1480,9 +1841,14 @@ class Board:
             if codex and chat.turn and not info["windowless"] and self.sender.ended.get(key, 0) >= chat.last:
                 found = "stuck", {"note": texts.say("board.cut"), "at": chat.last}         # its log does not say that it was stopped
             else:
-                found = codex_state(chat, now, quiet) if codex else antigravity_state(chat, held, now) if not claude else state(chat, status, now, quiet)
+                found = codex_state(chat, then, quiet) if codex else antigravity_state(chat, held, then) if not claude else state(chat, status, then, quiet)
+            if found and found[0] == "ok" and now - chat.last >= DAY:
+                found = None
+            seen[key] = {"source": self.where[path], "session": key, "at": sight.at if sight else 0, "seen": observing.ENDS.get(found and found[0], "ended")}
             if not found or found[0] not in ("now", "stuck") or chat.error:
                 info["watch"] = None
+            if found and found[0] == "now" and not self.as_before and (self.unheard(sight, now) if sight else now - self.started > observing.LATE):
+                info["watch"] = {"level": "doubt", "why": "unseen", "at": sight and sight.at or self.started}
             # Its agent has not said a word yet. Codex names the model before that, but the tokens only after.
             info["begins"] = bool(found) and found[0] == "now" and not (chat.reply or chat.total if codex else chat.model)
             reply, text = (chat.reply or {}), (chat.reply or {}).get("text") or ""
@@ -1496,12 +1862,14 @@ class Board:
         for key, info, words, text in self.newborn(now, {k for k, own in marks.items() if any(m["col"] != "ok" for m in own)}):
             about[key] = info
             ids, column = [f"s:{key}:{words.pop('id', 'new')}"], words.pop("col")
+            seen[key] = {"source": info["place"], "session": key, "at": self.heard(info["place"]), "seen": observing.ENDS.get(column, "ended")}
             if column == "now":
                 info["begins"] = words["note"] == texts.say("board.begins")
                 info["watch"] = watching.unborn(info["begins"], info["user"], now, self.clock.woke)
             cards.append(self.card(info, (column, words) if column else None, ids, marks.pop(key, []), words["at"] if text else 0, text, now))
         for key, info, column, words in self.unborn(now):
             about[key] = info
+            seen[key] = {"source": info["place"], "session": key, "at": self.heard(info["place"]), "seen": observing.ENDS.get(column, "ended")}
             cards.append(self.card(info, (column, words) if column else None, [f"s:{key}:new"], marks.pop(key, []), 0, "", now))
         # What is left has no chat: it is deleted, or it was never seen from here.
         for item in self.items.values():
@@ -1516,7 +1884,7 @@ class Board:
             if not item.get("session") and not (item["col"] == "ok" and item["at"] < now - DAY):
                 cards.append({**item, "project": self.project_of(item), "notes": []})
         cards = [card for card in cards if card]
-        self.about = about
+        self.about, self.seen = about, seen
         for card in cards:
             if card["col"] in ("ask", "stuck") and card["id"].startswith("s:") and not any(n["col"] == "ask" for n in card["notes"]):
                 card["old"] = card["at"] < now - DAY
@@ -1543,13 +1911,13 @@ class Board:
             return (info["agent"], info["email"]) if info else self.ledger.owner(session)
         left, leads = leaving.listed(self.items, cards, self.project_of, now, whose), self.leads.shown(cards)
         self.leads.mark(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "builds": {"folded": self.builds.folded, "rows": builds}, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}}
+        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "builds": {"folded": self.builds.folded, "rows": builds}, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}, **self.wrong(now)}
 
     def watch(self, chat, info, place, now):
         """What is wrong with a chat that counts as busy, None when it works."""
         since, own = (self.lives.get(chat.session) or {}).get("at") or 0, self.helping.found.get(chat.session, {})
         works = [{"last": h["last"], "commands": helpers.commands(self.chats[own[h["id"]]].run)} for h in info["helpers"] if h["state"] == "works"]
-        return watching.judge({"last": chat.last, "asked": chat.run["asked"], "commands": helpers.commands(chat.run, since), "helpers": works}, now, self.clock.woke, lambda file: printed(place, file))
+        return watching.judge({"last": chat.last, "asked": chat.run["asked"], "commands": helpers.commands(chat.run, since), "helpers": works}, now, self.clock.woke, lambda file: place.printed(file) if place else 0)
 
     def left(self, card):
         """How many files a finished chat has changed and not put into git."""
@@ -1668,8 +2036,8 @@ class Board:
             live, begun = self.lives.get(key), self.begun.get(key)
             if key in written or not begun and (not live["job"] or live["at"] < now - KEEP):
                 continue
-            name = begun["place"] if begun else next((p.name for p in self.places.values() if live["folder"] in [f for _, f in p.settings()]), None)
-            place = self.places.get(name)
+            name = begun["place"] if begun else next((p.name for p in self.around() if live["folder"] in [f for _, f in p.settings()]), None)
+            place = self.memory(name)
             if not place or not begun and place.written(key, live["folder"]):
                 continue        # an old chat that was opened again
             folder = begun["account"] if begun else live["folder"]
@@ -1697,7 +2065,7 @@ class Board:
             busy = text or live and live["status"] in ("busy", "shell")
             yield key, info, {"col": "now", "note": texts.say("board.begins"), "at": at} if busy else {"col": "ask", "q": [texts.say("board.no_task")], "at": at}, ""
         over = {}
-        for place in self.places.values():
+        for place in self.around():
             for key, live in place.over(now - DAY, {k[:8] for k in held}).items():
                 if key in written or key in self.lives or key in self.begun or key in over or place.written(key, live["folder"]):
                     continue
@@ -2345,6 +2713,8 @@ class Board:
         if stale and f"board|{int(stale)}" not in self.told_of.ids:
             news.insert(0, {"id": f"board|{int(stale)}", "why": "board", "at": stale, "project": "", "title": ""})
         news += building.Builds.news(data["builds"]["rows"], self.told_of.ids or {}) if data["ready"] else []
+        news += [{"id": f"part|{x['part']}|{int(x['at'])}", "why": "part", "at": x["at"], "project": "", "title": ""} for x in data.get("failed", [])
+                 if now - x["at"] > observing.LATE and f"part|{x['part']}|{int(x['at'])}" not in (self.told_of.ids or {})]
         soon = self.night.told(now)
         if soon.get("left") is not None and f"night|{int(soon['since'])}|{soon['off_at']}" not in (self.told_of.ids or {}):
             news.insert(0, {"id": f"night|{int(soon['since'])}|{soon['off_at']}", "why": "night", "at": now, "project": "", "title": ""})
@@ -2369,7 +2739,7 @@ class Board:
             raise unseen("number" if not re.fullmatch(r"[0-9a-f-]{36}", session) else "place" if path else "begun" if session in self.begun else "log")
         chat = self.chats[path]
         if chat.agent_name == "codex":
-            chat.update()
+            chat = chat.read_on()       # the one of the board is read only by its reader
             return place, chat, {"job": None} if place.codex_open(session) or chat.turn and time.time() - chat.last < SILENT else None, None
         if chat.agent_name == "antigravity":
             held = place.antigravity_open(session)
@@ -2567,9 +2937,12 @@ class Board:
 
     def record(self, events):
         for event in events:
-            mark.write(self.sources.get(event["id"], self.marks), event)
+            store, name = self.sources.get(event["id"], self.marks), (self.items.get(event["id"]) or {}).get("place")
+            if store != self.marks and name not in self.places:         # writing there would start it
+                raise texts.Refusal("board.linux_unseen", name=name)
+            mark.write(store, event)
             with self.lock:
-                self.recent.append((time.time(), event))
+                self.recent.append((time.time(), event, store))
                 self.items = {**self.items, event["id"]: self.laid(self.items.get(event["id"], {}), event)}
         with self.lock:
             if self.data["ready"]:
@@ -2580,7 +2953,7 @@ class Board:
         ids = [i for i in given.get("marks") or [] if i in self.items and leaving.open_(self.items[i])]
         try:
             self.record([{"id": i, "planned": None, "wait": None, "given": {"session": session, "agent": given["agent"], "project": project, "at": time.time()}} for i in ids])
-        except OSError as error:        # the chat works all the same
+        except (OSError, texts.Refusal) as error:       # the chat works all the same
             journal.tell("marks", journal.kind(error))
 
     def move(self, key, column):
@@ -2835,7 +3208,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, observing.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):
@@ -3067,6 +3440,7 @@ def main():
         sys.exit(move(a))
     if a.json:
         board = Board(folder=a.data)
+        board.patience = 60         # it is asked once, so a Linux is waited for
         board.refresh()
         print(json.dumps(board.data, ensure_ascii=False, indent=1))
         return
@@ -3160,7 +3534,7 @@ def main():
                 print(f"Не удалось обновить доску: {error!r}", file=sys.stderr)
                 problem, where = journal.kind(error), journal.place(error)
             journal.tell("read", problem, round((time.time() - began) * 1000), often=True, at=where, **board.size())
-            time.sleep(min(30, max(5, 3 * (time.time() - began))))     # a single slow reading must not leave old cards for minutes
+            time.sleep(min(30, max(5, 3 * (time.time() - began - board.waited))))     # a single slow reading must not leave old cards for minutes
 
     threading.Thread(target=work, daemon=True).start()
     threading.Thread(target=care, daemon=True).start()
