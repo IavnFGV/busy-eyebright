@@ -213,6 +213,85 @@ class Sources(unittest.TestCase):
         self.board.refresh()
         self.assertEqual(self.column(WORKS), "stuck")           # not done: nobody has said so
 
+    def known(self, *keys):
+        return [tuple(self.board.fact(k)[x] for x in ("seen", "quality", "at")) for k in keys]
+
+    def test_a_sleep_makes_no_fact_newer(self):
+        """A Linux was silent for a minute and a half, the computer slept for an hour, and the old words looked fresh."""
+        self.one_works_there()
+        self.board.refresh()
+        at = self.board.fact(WORKS)["at"]
+        self.board.patience = .1
+        with self.hold.on():
+            self.hold.gate.clear()
+            self.board.refresh()
+            self.later(90)
+            old = [("works", "unknown", at), ("ended", "unknown", at)]
+            self.assertEqual(self.known(WORKS, DONE), old)
+            for _ in range(2):          # it sleeps, wakes up, and sleeps again
+                self.shift += 3600
+                self.assertEqual(self.known(WORKS, DONE), old)          # before the board has looked, too
+                self.board.refresh()
+                self.assertEqual(self.known(WORKS, DONE), old)
+                self.assertEqual((self.board.data["unseen"], self.card(WORKS)["watch"]["why"], self.column(WORKS)), ([{"place": "Ubuntu", "at": at}], "unseen", "now"))
+                self.assertEqual(self.quality(HERE), "fresh")
+            self.hold.gate.set()
+            self.board.readers["Ubuntu", str(self.there)].over.wait(30)
+            self.board.take()                       # the answer to what was asked before the sleep
+            self.board.join(time.time())
+            self.board.show_leads()
+            self.assertEqual([x[:2] for x in self.known(WORKS, DONE)], [("works", "unknown"), ("ended", "unknown")])
+            self.assertGreater(self.board.fact(WORKS)["at"], at)
+            self.assertLess(self.board.fact(WORKS)["at"], time.time() - 7200)
+            self.assertIn("unseen", self.board.data)
+            self.board.patience = 30
+            self.board.refresh()                    # and the one asked after it
+            self.assertEqual([x[:2] for x in self.known(WORKS, DONE)], [("works", "fresh"), ("ended", "fresh")])
+            self.assertNotIn("unseen", self.board.data)
+            self.assertIsNone(self.card(WORKS)["watch"])
+
+    def test_after_a_sleep_only_the_telling_waits(self):
+        """A Linux that was heard till the sleep needs a while to wake up: the person is not told of it at once, but its facts are unknown."""
+        self.one_works_there()
+        self.board.started -= 3600
+        self.board.refresh()
+        at, self.board.patience = self.board.fact(WORKS)["at"], .1
+        with self.hold.on():
+            self.hold.gate.clear()
+            self.shift += 3600
+            self.board.refresh()
+            self.assertEqual(self.known(WORKS, DONE), [("works", "unknown", at), ("ended", "unknown", at)])
+            self.assertEqual((self.column(WORKS), self.card(WORKS)["watch"]), ("now", None))
+            self.assertNotIn("unseen", self.board.data)
+            self.later(61)
+            self.assertEqual(self.known(WORKS, DONE), [("works", "unknown", at), ("ended", "unknown", at)])
+            self.assertEqual((self.board.data["unseen"], self.card(WORKS)["watch"]["why"]), ([{"place": "Ubuntu", "at": at}], "unseen"))
+
+    def test_an_answer_begun_before_a_sleep_is_old(self):
+        """The reading of a source that was heard till the sleep comes back after it."""
+        self.one_works_there()
+        self.board.refresh()
+        reading = self.board.observe(self.linux, set(), self.board.turn(), False)
+        self.shift += 3600
+        self.assertTrue(self.board.adopt(reading))
+        self.board.join(time.time())
+        self.board.show_leads()
+        self.assertEqual(self.known(WORKS, DONE), [("works", "unknown", reading.at), ("ended", "unknown", reading.at)])
+
+    def test_a_sleep_does_not_shorten_the_hour_of_the_night(self):
+        """By force a chat out of sight is waited for an hour, and the sleep is not that hour."""
+        self.inside(WORKS, (9, "user", "делай"), (1, "agent", "Собираю."), status="busy")
+        self.board.refresh()
+        self.assertTrue(self.board.night.start(self.board.data["cards"], False, True, force=True))
+        self.board.fixed = [self.windows]
+        self.later(5 * 60)
+        self.assertEqual(self.board.night.now["chats"][WORKS]["stage"], "doubt")
+        self.shift += 2 * 3600
+        self.later(59 * 60)
+        self.assertEqual((self.offs, "calm" in self.board.night.now), ([], False))
+        self.later(13 * 60)
+        self.assertEqual(self.offs, [True])
+
     def test_an_answer_that_is_late_changes_nothing_newer(self):
         self.one_works_there()
         self.board.refresh()
@@ -408,7 +487,7 @@ class Sources(unittest.TestCase):
     def test_quality(self):
         at = 1000
         self.assertEqual([observing.quality(at, at + age) for age in (0, 10, 11, 60, 61)], ["fresh", "fresh", "late", "late", "unknown"])
-        self.assertEqual((observing.quality(0, at), observing.quality(at, at - 60), observing.quality(at, at + 9000, woke=at + 8995)), ("unknown", "unknown", "fresh"))
+        self.assertEqual((observing.quality(0, at), observing.quality(at, at - 60), observing.quality(at, at + 9000)), ("unknown", "unknown", "unknown"))      # a sleep of the computer is no answer
 
     @unittest.skipUnless(shutil.which("node"), "no node")
     def test_the_page_keeps_the_newest_answer(self):

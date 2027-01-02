@@ -12,11 +12,11 @@ FORGET = 86400          # a chat of a source that is not seen counts as open for
 ENDS = {"now": "works", "ask": "asks", "stuck": "stuck"}        # a column by the chat itself; with any other, or none, its turn is over
 
 
-def quality(at, now, woke=0):
-    """woke: when the computer woke up, its sleep makes nothing older."""
+def quality(at, now):
+    """A sleep of the computer counts: what was seen before it says nothing of now, till the source answers again."""
     if not at or now < at - FRESH:      # never seen, or the clock was set back
         return "unknown"
-    age = now - max(at, woke)
+    age = now - at
     return "fresh" if age <= FRESH else "late" if age <= LATE else "unknown"
 
 

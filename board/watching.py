@@ -197,10 +197,10 @@ class Clock:
     """Tells a sleep of the computer from a silence: nobody has looked for a while, and that is nobody's fault."""
 
     def __init__(self, pause):
-        self.pause, self.seen, self.woke = pause, 0, 0
+        self.pause, self.seen, self.slept, self.woke = pause, 0, 0, 0       # slept, woke: the last look before the last sleep and the first one after it
 
     def tick(self, now):
         if self.seen and now - self.seen > self.pause:
-            self.woke = now
+            self.slept, self.woke = self.seen, now
         self.seen = now
         return self.woke
