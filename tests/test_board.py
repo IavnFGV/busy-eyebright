@@ -1779,7 +1779,7 @@ class Case(unittest.TestCase):
         items = mark.read(mark.store())
         self.assertEqual((items[old]["col"], items[old]["closed"], items[old]["by"], items[old]["note"], items[old]["title"]), ("ok", "replaced", new, "ссылка", "Обновить Ирис до 0.8.0"))
         self.assertEqual(items[new]["col"], "hand")
-        self.assertEqual(len(mark.store().read_text(encoding="utf-8").splitlines()), 3)          # nothing is taken out of the file
+        self.assertEqual(len([x for x in mark.store().read_text(encoding="utf-8").splitlines() if x]), 3)          # nothing is taken out of the file
         mark.write(mark.store(), {"id": old, "col": "hand", "at": self.now})                      # the person has returned it
         self.assertNotIn("closed", mark.read(mark.store())[old])
         for before, after in (("Проверить сборку 0006", "Проверить сборку 0010"), ("Проверить 1.7.0-build.0014", "Проверить 1.7.0 (build 15)"), ("Update Iris to 1.9.0", "Update Iris to 1.10.0")):
@@ -1836,6 +1836,13 @@ class Case(unittest.TestCase):
         mark.write(self.board.marks, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Да?"]})
         self.assertEqual(list(self.cards()), ["Макет"])
         self.assertEqual([w["id"] for w in self.board.state()["waits"]], ["m1"])
+
+    def test_a_torn_letter_does_not_take_the_cards_away(self):
+        mark.write(self.board.marks, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Да?"]})
+        with open(self.board.marks, "ab") as out:
+            out.write(b'{"id": "half", "col": "ask", "title": "\xd0')
+        mark.write(self.board.marks, {"id": "m2", "col": "ask", "at": self.now - 300, "project": "garden", "title": "Имя", "q": ["Да?"]})
+        self.assertEqual(set(self.cards()), {"Макет", "Имя"})
 
     def test_data_folder(self):
         folder = self.home / "other board"
@@ -3275,12 +3282,12 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         for start, ends in (("reply_", "busy wait closed limit later"), ("sent_", "sending came queued unknown waits goes rests read"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),
                             ("do_", "read edit write delete run find web helper skill other"), ("did_", "read edit write delete run find web helper skill other"),
                             ("now_", "read edit write delete run find web helper skill other"), ("helper_", "works done cut"),
-                            ("build_", "goes blind green out fix call off twice limit stopped lost refused no_gh login net replaced cancelled closed none gone long merge queue together hold waits"), ("watch_", "command request helper silent no_log begins waits git"), ("todo_", "command request helper silent no_log begins waits git")):
+                            ("build_", "goes blind green out fix call off twice limit stopped lost refused no_gh login net replaced cancelled closed none gone long merge queue together hold waits"), ("watch_", "command request helper silent unseen no_log begins waits git"), ("part_", "marks costs leads builds night awake"), ("todo_", "command request helper silent no_log begins waits git")):
             called |= {start + end for end in ends.split()}
         called |= {f"col_{k}_note" for k in "ask stuck now hand later ok".split()}
         code = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("bin/claude-board", "board/spending.py", "board/moving.py", "board/sending.py", "board/showing.py", "board/starting.py", "board/linking.py", "board/keeping.py", "board/building.py", "board/leading.py", "board/leaving.py", "board/planning.py", "board/projects.py") if (ROOT / f).is_file())
         server = set(re.findall(r"""(?:say|Refusal|attempt|no)\(["'](\w+\.\w+)["']""", code))
-        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_", "now_", "helper_", "watch_", "todo_", "build_"}, set())
+        self.assertEqual({k for k in called if k not in texts.WORDS["ru"]} - {"ask", "open", "stuck", "now", "top_", "chart_", "col_", "do_", "did_", "reply_", "sent_", "now_", "helper_", "watch_", "todo_", "part_", "build_"}, set())
         self.assertEqual(server - set(texts.WORDS["ru"]), set())
         self.assertEqual(set(texts.WORDS["ru"]) - called - server, set())
 
@@ -3441,6 +3448,34 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         self.assertEqual(self.adopt(self.Outside(), new)["moved"], ["board.jsonl"])
         self.assertEqual(mark.read(new / "board.jsonl")["m2"]["col"], "ok")
         self.assertEqual(self.adopt(self.Outside(), new)["moved"], [])
+
+    def test_adopt_of_damaged_marks(self):
+        old, new = self.old_install()
+        source, target, append = old / "board.jsonl", new / "board.jsonl", mark.append
+        title = "Дело\u2028с\u0085концами"
+        mark.write(source, {"id": "m3", "col": "later", "at": 3, "title": title})
+        torn = '{"id": "m4", "col": "later", "at": 4, "title": "Дело"}'.encode().replace("Д".encode(), b"\xd0")
+        with open(source, "ab") as out:
+            out.write(b'{"id": "half", "title": "\xd0\n\n' + torn + b'\r\n{"id": "m5", "col": "later", "at": 5, "title": "last"}')
+        new.mkdir(parents=True)
+        # What the new file knows about m2 and m3 is spoilt or not to be read: it must not keep the old lines away.
+        target.write_bytes(b'{"id": "m1", "col": "ok", "at": 9, "title": "One"}\n{"id": "m2", "col": "o\xd0", "at": 9}\n{"id": "m3", "col": "ok", "at": 9, "no\xd0')
+
+        def late(path, body):
+            with open(path, "ab") as out:
+                out.write(b'{"id":"interrupted')
+            return append(path, body)
+        with unittest.mock.patch.object(mark, "append", late):
+            self.assertIn("board.jsonl", self.adopt(self.Outside(), new)["moved"])
+        items = mark.read(target)
+        self.assertEqual({k: (x["col"], x["title"]) for k, x in items.items()},
+                         {"m1": ("ok", "One"), "m2": ("later", "Дело 2"), "m3": ("later", title), "m4": ("later", "\ufffdело"), "m5": ("later", "last")})
+        self.assertIn(torn, target.read_bytes().split(b"\n"))          # the line is moved as it was
+        self.assertEqual(self.adopt(self.Outside(), new)["moved"], [])
+        mark.write(source, {"id": "m5", "col": "ok", "at": 6})
+        with unittest.mock.patch.object(mark, "append", lambda path, body: append(path, body[:len(body) // 2])):
+            self.assertFalse(self.adopt(self.Outside(), new)["ok"])         # the disk is full in the middle
+        self.assertEqual((self.adopt(self.Outside(), new)["moved"], mark.read(target)["m5"]["col"]), (["board.jsonl"], "ok"))
 
     def test_adopt_fails_and_the_old_board_goes_on(self):
         old, new = self.old_install()

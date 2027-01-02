@@ -1789,6 +1789,24 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
         self.assertEqual(self.board.leads.all[0]["chat"]["session"], session)
         self.assertEqual((self.lead(), len(self.begun)), (session, 1))
 
+    def test_a_silent_linux_does_not_say_that_no_helper_has_begun(self):
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        with self.no_room(1):
+            self.ask("start_chat", job="1", helper="1", task="Полей")
+            self.restarted()
+        self.board.sender.running.clear()
+        self.board.refresh()
+        lead = self.board.leads.all[0]
+        job = lambda: self.board.leads.job(lead["jobs"][0], self.board.data["cards"])[0]
+        self.later(600)
+        with unittest.mock.patch.object(self.board.leads, "holder", side_effect=AssertionError("its logs are asked for")):
+            self.board.leads.find_begun()           # what was heard is ten minutes old
+        self.assertEqual(job(), "works")
+        self.refused("board.lead_busy", self.ask, "start_chat", job="1", helper="1", task="Полей")
+        self.board.refresh()            # it answers again, and there is no such chat
+        self.assertEqual(job(), "stuck")
+
     def test_an_architect_that_is_not_seen(self):
         """The person sees why, and may close the work or go on with another one."""
         with self.no_room(1):
@@ -1796,6 +1814,7 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
             self.restarted()
         self.board.refresh()
         self.later(3 * leading.FRESH)
+        self.board.refresh()
         told = self.shown()
         self.assertEqual((told["stage"], told["text"]), ("stopped", texts.say("board.lead_not_seen")))
         self.board.refresh()

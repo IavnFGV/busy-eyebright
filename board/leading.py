@@ -20,6 +20,7 @@ import keeping
 import leaving
 import lodging
 import mark
+import observing
 import sending
 import starting
 import storing
@@ -395,11 +396,16 @@ class Leads:
             job.update(back=0, said="", end=None, bug=None, yours=False)
             lead.update(used=lead.get("used", 0) + 1, reminded=False)
 
+    def hears(self, place):
+        """Whether the computer or the Linux of a chat answers now. One that is silent does not say that there is no such chat, and its logs are not asked for: that would hold the board. docs/observing.md"""
+        at = max([x.at for x in self.board.sights.values() if x.name == place], default=0 if place not in self.board.places else None)
+        return at is None or observing.quality(at, time.time()) != "unknown"
+
     def find_begun(self):
         """Chats that have begun when the board was closed before it could write that down, or that did not tell their number: their first words hold the key."""
         busy = {*self.begins, *self.starting.values()}
         for lead in list(self.all):
-            for chat in self.chats(lead):
+            for chat in self.chats(lead) if self.hears(lead["place"]) else ():
                 if chat.get("begins") and not chat.get("session") and chat.get("try") not in busy:
                     session = self.holder(chat, lead["place"])
                     if session:
@@ -437,7 +443,7 @@ class Leads:
         """How the last message to a chat goes: (works, asks, done, stuck or stopped; words)."""
         session, asked, now, card = chat.get("session"), chat.get("asked") or 0, time.time(), self.card(chat.get("session"), cards)
         if chat.get("begins") and not session:
-            return ("works", "") if not self.saw or now - max(chat["begins"], self.saw) < 2 * FRESH else ("stuck", texts.say("board.lead_not_seen"))
+            return ("works", "") if not self.saw or now - max(chat["begins"], self.saw) < 2 * FRESH or now - chat["begins"] < observing.FORGET and not self.hears(next((x["place"] for x in self.all if any(c is chat for c in self.chats(x))), None)) else ("stuck", texts.say("board.lead_not_seen"))
         if chat.get("halted") and not (card and (card.get("user") or 0) > chat["halted"] + 5):        # the person may have gone on with it in its terminal
             return "stopped", ""
         if self.board.sender.answers(session):

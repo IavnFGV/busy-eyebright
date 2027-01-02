@@ -471,6 +471,22 @@ class Releasing(Stand):
         self.assertEqual(len(self.sent), 1)
 
 
+    def test_damaged_lines_neither_release_nor_begin_anything(self):
+        file, line = self.folder / "builds.jsonl", lambda **x: json.dumps({"at": AT + 5, "repo": "a/b", **x}).encode()
+        ready = dict(pr=7, commit=SHA, merge=True, release="release.yml", title="x")
+        go = line(id="h2", hold=False)
+        file.write_bytes(b"\n".join([line(id="h1", at=AT, hold=True), go[:-1], go[:-4], go.replace(b"h2", b"h\xd0"), go.replace(b"a/b", b"a/b\xd0"), line(id="h3", hold=None, **ready), line(id="h4", hold="false", **ready),
+                                     line(id="b1", **{**ready, "title": "@"}).replace(b"@", b"\xd0"), line(id="b2", **ready)[:-1], go[:20] + line(id="b3", **ready)]) + b"\n")
+        self.said = building.told(file)
+        self.states[7] = "green"
+        self.go(600)
+        self.assertEqual(([x["id"] for x in self.said], self.builds.holds["a/b"][1], self.builds.all, self.merged, self.started), (["h1"], True, [], [], []))
+        mark.write(file, json.loads(go))            # the whole word is heard
+        self.said = building.told(file)
+        self.go()
+        self.assertFalse(self.builds.holds["a/b"][1])
+
+
 class InTheBoard(Made):
     def test_a_finished_chat_hears_of_its_build(self):
         key, sent = "0" * 8 + "-0000-0000-0000-" + "0" * 12, []
@@ -569,6 +585,21 @@ class Saying(unittest.TestCase):
         (self.home / "builds.jsonl").write_text("\n".join(rows), encoding="utf-8")
         self.assertEqual(building.told(self.home / "builds.jsonl"), [good])
         self.assertEqual(building.told(self.home / "none"), [])
+
+    def test_a_torn_line_between_whole_ones(self):
+        file, append = self.home / "builds.jsonl", mark.append
+        good = {"id": "x", "at": AT, "repo": "a/b", "run": 5, "title": "Печать\u2028и\u0085список"}
+        mark.write(file, good)
+        with open(file, "ab") as out:
+            out.write(json.dumps({**good, "id": "spoilt"}, ensure_ascii=False).encode().replace("П".encode(), b"\xd0") + b'\n\n{"id": "half')
+
+        def late(path, body):
+            with open(path, "ab") as out:
+                out.write(b'{"id":"interrupted')
+            return append(path, body)
+        with unittest.mock.patch.object(mark, "append", late):
+            mark.write(file, {**good, "id": "y"})
+        self.assertEqual(building.told(file), [good, {**good, "id": "y"}])
 
 
 if __name__ == "__main__":

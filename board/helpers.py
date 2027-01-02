@@ -256,8 +256,9 @@ class Helpers:
             self.metas[path] = [[offset, 0, live], meta]
         return meta
 
-    def look(self, chats, where, lives):
-        """{chat: its helpers, the working ones first}. chats: every log by its path; where: the place of each; lives: Claude chats that are open."""
+    def look(self, chats, where, lives, metas=None):
+        """{chat: its helpers, the working ones first}. chats: every log by its path; where: the place of each; lives: Claude chats that are open.
+        metas: what is known from the files of the helpers already; without it they are asked for here."""
         mains = self.mains = {c.session: c for c in chats.values() if not c.helper}
         starts = [(c.main, where[p], r) for p, c in chats.items() if c.agent_name == "claude" for r in c.run["runs"]]
         above = {c.session: c.main for c in chats.values() if c.agent_name != "claude" and c.main != c.session}
@@ -266,7 +267,7 @@ class Helpers:
             if not chat.helper or not chat.run["began"] and chat.agent_name == "claude":
                 continue
             if chat.agent_name == "claude":
-                main, item = chat.main, self.of_claude(path, chat, mains.get(chat.main), chat.main in lives)
+                main, item = chat.main, self.of_claude(path, chat, mains.get(chat.main), chat.main in lives, metas)
             else:
                 main, item = self.of_others(chat, where[path], starts, mains, above, lives)
             if main and item:
@@ -278,9 +279,9 @@ class Helpers:
         self.metas = {p: m for p, m in self.metas.items() if p in chats}
         return items
 
-    def of_claude(self, path, chat, main, live):
+    def of_claude(self, path, chat, main, live, metas=None):
         run, name = chat.run, Path(path).stem
-        meta, over = self.meta(path, chat.offset, live), main.run["over"].get(name[len("agent-"):]) if main else None
+        meta, over = self.meta(path, chat.offset, live) if metas is None else metas.get(path) or {}, main.run["over"].get(name[len("agent-"):]) if main else None
         if over and over[1] < run["last"] - 5:       # it was called again after that
             over = None
         if meta.get("finished") or over and over[0] == "completed":
