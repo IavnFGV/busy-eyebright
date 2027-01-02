@@ -48,6 +48,7 @@ import planning  # noqa: E402
 import projects  # noqa: E402
 import feed  # noqa: E402
 import helpers  # noqa: E402
+import joining  # noqa: E402
 import journal  # noqa: E402
 import keeping  # noqa: E402
 import leading  # noqa: E402
@@ -61,6 +62,7 @@ import sending  # noqa: E402
 import showing  # noqa: E402
 import spending  # noqa: E402
 import starting  # noqa: E402
+import storing  # noqa: E402
 import texts  # noqa: E402
 import updated  # noqa: E402
 import watching  # noqa: E402
@@ -1915,7 +1917,7 @@ class Board:
             return (info["agent"], info["email"]) if info else self.ledger.owner(session)
         left, leads = leaving.listed(self.items, cards, self.project_of, now, whose), self.leads.shown(cards)
         self.leads.mark(cards)
-        return {"ready": True, "now": now, "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "builds": {"folded": self.builds.folded, "rows": builds}, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}, **self.wrong(now)}
+        return {"ready": True, "now": now, "unsaved": self.unsaid(), "awake": WIN, "limits": self.limits(now), "night": self.night.told(now), "planned": self.planned(), "left": left, "leads": leads, "builds": {"folded": self.builds.folded, "rows": builds}, "unwanted": leaving.unwanted(self.items, self.project_of, now), "cards": cards, "skills": sorted(skills, key=lambda s: -s["at"]), "days": {k: v for k, v in days.items() if v}, **self.wrong(now)}
 
     def watch(self, chat, info, place, now):
         """What is wrong with a chat that counts as busy, None when it works."""
@@ -2423,9 +2425,12 @@ class Board:
         files = [f["id"] for f in planning.tidy(given.get("files"))]
         # Said in the chat itself: every agent understands it, and the person sees what was allowed.
         hold = "\n\n" + texts.say("board.hold", given.get("lang") or "ru") if given.get("hold") and (text.strip() or files) else ""
-        with self.starting:         # the second press waits here and gets the chat of the first one
+        with self.starting, self.leads.trying(key):         # the second press waits here and gets the chat of the first one
             if key in self.made:
                 return self.made[key]
+            had = leads and self.leads.had(key)
+            if had:
+                return had
             self.at_hand(given["place"])
             here = next((c for c in self.choices() if c["place"] == given["place"]), None)
             project = self.named(given["folder"], here["projects"]) if here else None
@@ -2704,6 +2709,14 @@ class Board:
             self.asker.refresh(place, due=True)
         elif not self.asker.round.locked() and (now - self.asker.told >= 60 or self.asker.published != self.asker.reason()):
             self.asker.tell()
+
+    def unsaid(self):
+        """Why something the person must not lose is not on the disk, None when all is well."""
+        trouble = next(filter(None, (part.trouble for part in (self.leads, self.night, self.builds))), None)
+        both = [] if trouble or not self.leads.store else self.leads.store.clashes()
+        if both:            # two versions have changed the same: it is said until the person has taken the files away
+            trouble = texts.Refusal("board.two_versions", files=", ".join(both), folder=self.leads.store.folder)
+        return trouble and {"code": trouble.key, "given": {k: str(v)[:300] for k, v in trouble.given.items()}, **({"clash": True} if both else {})}
 
     def state(self):
         with self.lock:
@@ -3212,7 +3225,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, observing.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, joining.__file__, leaving.__file__, linking.__file__, lodging.__file__, storing.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, observing.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):

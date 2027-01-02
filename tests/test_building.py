@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / "board"), str(ROOT / "skills" / "board")]
 import building
 import mark
 import night
+import texts
 from test_helpers import Made
 
 AT, SHA = 1_800_000_000, "a" * 40
@@ -447,6 +448,27 @@ class Releasing(Stand):
         self.go(300)
         self.assertIn("запуск выпуска", self.sent[0]["text"])
         self.assertEqual((self.last()["state"], self.last()["fails"]), ("red", 1))
+
+    def test_no_room_no_release_and_no_letter(self):
+        """What is not written down is not done, and the look of the board goes on to the next one."""
+        full = unittest.mock.patch.object(building.keeping, "write", side_effect=texts.Refusal("board.not_saved", error="full"))
+        self.allow("b1", 7)
+        self.states[7] = "green"
+        with full:
+            self.go(600)
+            self.assertEqual((self.started, self.builds.trouble.key, bool(self.last().get("dispatched"))), ([], "board.not_saved", False))
+        self.go(300)
+        self.assertEqual((self.started, self.builds.trouble), ([("a/b", "release.yml", "main")], None))
+        self.builds = self.made()
+        self.builds.github = self.hub()
+        self.go(300)
+        self.assertEqual(len(self.started), 1)
+        self.states["release"] = "red"
+        with full:
+            self.go(300)
+            self.assertEqual(self.sent, [])
+        self.go(300)
+        self.assertEqual(len(self.sent), 1)
 
 
     def test_damaged_lines_neither_release_nor_begin_anything(self):

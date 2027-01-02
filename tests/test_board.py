@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("board", str(ROOT / "bin" / "claude-board"))
 board = importlib.util.module_from_spec(importlib.util.spec_from_loader("board", loader))
 loader.exec_module(board)
+board.storing.SYNC = "OFF"         # nobody pulls the plug here; test_storing.py turns it on again
 mark, moving, opening, sending, showing, starting, texts = board.mark, board.moving, board.opening, board.sending, board.showing, board.starting, board.texts
 
 

@@ -8,7 +8,9 @@ With `force` a doubt is waited for only an hour after the last sign of life, the
 import threading
 import time
 
-import keeping
+import joining
+import storing
+import texts
 
 TRIES, LIMITS = 2, 6        # how often one chat is continued after a stop; and after a limit that has run out
 CALM = 300                  # everything has been done for so long: a chat may go on by itself after its last word
@@ -47,12 +49,13 @@ class Night:
 
     def __init__(self, file, act, words, idle, renews, sign, power=None, builds=lambda now: False):
         self.file, self.act, self.words, self.idle, self.renews, self.sign, self.power, self.builds = file, act, words, idle, renews, sign, power, builds
-        self.lock, self.acting, self.last = threading.RLock(), set(), 0
+        self.lock, self.acting, self.last, self.lost = threading.RLock(), set(), 0, None
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
         try:
-            self.now = keeping.read(file, dict)
-        except OSError:
-            self.now = {}
+            self.store = storing.Store(file.parent, {file.stem: dict}, whole=joining.night)
+            self.now = self.store.read(file.stem)
+        except OSError as error:
+            self.now, self.lost = {}, texts.Refusal("board.not_saved", error=error)
         if not isinstance(self.now.get("chats"), dict) or not self.now.get("since"):
             self.now = {}
         if self.on:                 # the program or the computer was turned off meanwhile: nothing goes on by itself, the person sees what is left
@@ -63,10 +66,17 @@ class Night:
         return bool(self.now) and not self.now.get("over")
 
     def keep(self):
+        """Whether it is on the disk. If not, the night goes on, and the next look tries again; only the computer is not turned off then."""
         try:
-            keeping.write(self.file, self.now)
-        except OSError:
-            pass                    # the night goes on without the file; the next change tries again
+            if not self.lost:
+                self.store.save({self.file.stem: self.now})
+            return not self.lost
+        except texts.Refusal:
+            return False
+
+    @property
+    def trouble(self):
+        return self.lost or self.store.trouble
 
     def start(self, cards, restart, off, force=False):
         """False when nobody works."""
@@ -74,8 +84,11 @@ class Night:
             busy = [c for c in cards if c.get("works") and c.get("session") and not c.get("opens")]
             if not busy:
                 return False
-            at = time.time()
+            at, before = time.time(), self.now
             self.now = {"since": at, "seen": at, "restart": bool(restart), "off": bool(off and self.power), "force": bool(force and off and self.power), "chats": {}}
+            if not self.keep():         # a consent that is not written down is none
+                self.now = before
+                raise self.trouble
             self.step(cards, at)
             return True
 
@@ -84,7 +97,7 @@ class Night:
             if self.on:
                 self.now.pop("count", None)
                 self.now.update(over=at or time.time(), why=why)
-                self.keep()
+                return self.keep()
 
     def stay(self):
         """The computer is not turned off; the watching goes on."""
@@ -116,7 +129,7 @@ class Night:
             for key, chat in chats.items():
                 self.look(key, chat, here.get(key), now)
             self.finish(now)
-            if before != repr([self.now.get("count"), self.now.get("calm"), chats]) or now - self.now["seen"] > 300:
+            if before != repr([self.now.get("count"), self.now.get("calm"), chats]) or now - self.now["seen"] > 300 or self.trouble:
                 self.now["seen"] = now
                 self.keep()
 
@@ -205,8 +218,10 @@ class Night:
             return self.close("done", now)
         count = self.now.setdefault("count", now)
         if now - count >= COUNT:
-            self.close("off", now)          # written first: after the start the person finds the whole story
-            self.power(bool(self.now.get("force")))
+            if self.close("off", now):          # written first: after the start the person finds the whole story
+                return self.power(bool(self.now.get("force")))
+            for key in ("over", "why", "calm"):         # not written, not turned off: the night goes on, and it is counted down anew
+                self.now.pop(key, None)
 
     def told(self, now):
         """For the page and the app."""

@@ -33,6 +33,7 @@
 | `board_linux_wake` | человек выбрал WSL, который не запущен | итог, `ms` |
 | `board_place` | источник не дал себя прочитать | вид ошибки, место, `linux` |
 | `board_part` | упала часть доски, остальные работают: [observing.md](observing.md) | `service`: `marks`, `costs`, `leads`, `builds`, `night`, `awake`; вид ошибки, место |
+| `board_store` | планы, убранные работы или ночь не записались | вид ошибки. Одинаковые подряд не повторяются. Человек видит это строкой над доской, [storing.md](storing.md) |
 | `board_limits` | вопрос об остатке | `service`, `account` – номер по порядку, `ms` |
 | `board_prices`, `board_wsl`, `board_spending` | цены, список Linux, расходы | итог, `ms` |
 | `board_chat_start`, `board_chat_reply`, `board_chat_open`, `board_chat_terminal`, `board_chat_stop`, `board_file_open` | человек нажал кнопку | `agent`, `linux`, сколько файлов, `state`, `ms`; отказ – ключ фразы из `board/texts.json` |

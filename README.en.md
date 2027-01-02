@@ -201,7 +201,7 @@ The board without a window, for WSL or Linux, is described there too, at the end
 
 Start with Windows, messages about chats that something is wrong with, light or dark look, colors, language, animation, looking for a new version. "Reset" brings back the settings of the first start and does not touch marks and spending.
 
-Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects are changed on the Projects tab and kept in `board-projects.json` there, in lines like `"folder": "Name"`.
+Settings and data are in `%LOCALAPPDATA%\busy-eyebright`. They stay when the program is updated or removed. Names of projects are changed on the Projects tab and kept in `board-projects.json` there, in lines like `"folder": "Name"`. Plans of architects and the night are in the database `board-state.db`; the earlier files stay beside it, so an earlier release goes on from the same place. When the disk is full, a line over the board says so, and the chats go on.
 
 ## Updates and feedback
 

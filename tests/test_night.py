@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -8,6 +9,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(ROOT / "board"), str(ROOT / "skills" / "board")]
 import night
+import storing
+import texts
+
+storing.SYNC = "OFF"         # nobody pulls the plug here
 
 
 class NightCase(unittest.TestCase):
@@ -275,7 +280,67 @@ class NightCase(unittest.TestCase):
         again = self.make()
         self.assertEqual((again.on, again.now["why"], again.told(self.at)["chats"][0]["broken"]), (False, "closed", True))
         self.file.write_text("{", encoding="utf-8")
+        self.assertEqual(self.make().now["why"], "closed")          # a damaged file is made anew
+        (self.file.parent / "board-state.db").unlink()
+        self.file.write_text("{", encoding="utf-8")
         self.assertEqual(self.make().told(self.at), {"able": True})
+
+    def test_no_room_no_night(self):
+        """A consent that is not written down is none, and without a written end the computer stays on."""
+        full = unittest.mock.patch.object(storing.Store, "commit", side_effect=OSError(28, "No space left on device"))
+        with full, self.assertRaises(texts.Refusal):
+            self.night.start([self.card()], True, True)
+        self.assertEqual((self.night.on, self.night.trouble.key, self.make().on), (False, "board.not_saved", False))
+        self.night.start([self.card()], True, True, True)
+        with full:
+            self.go(self.card(col="ok"), seconds=3 * 3600)
+            self.assertEqual((self.offs, self.night.on, self.night.trouble.key), ([], True, "board.not_saved"))
+            again = self.make()         # a start anew with a full disk
+            self.assertEqual((again.on, self.offs), (False, []))
+        self.go(self.card(col="ok"), seconds=night.CALM + night.COUNT + 90)
+        self.assertEqual((len(self.offs), self.night.on, self.night.trouble, self.make().now["why"]), (1, False, None, "off"))
+        self.go(self.card(col="ok"), seconds=3600)
+        self.assertEqual(len(self.offs), 1)
+
+    def test_an_earlier_version_goes_on_from_a_night_that_was_behind(self):
+        """The file still says to turn the computer off, the database does not. Whatever comes back from there, no night goes on and nothing is turned off."""
+        behind, name = unittest.mock.patch.object(storing.Store, "prepare", return_value=False), self.file
+        for what in ("stayed", "ended", "new night"):
+            for closed in (True, False):            # 1.31.2 closes such a night when it begins; it may be killed before that
+                with self.subTest((what, closed)):
+                    self.night.start([self.card()], True, True, True)
+                    with behind:
+                        if what == "stayed":
+                            self.night.stay()
+                        else:
+                            self.night.close("person")
+                        if what == "new night":
+                            self.at += 3600
+                            self.night.start([self.card("b")], True, False)
+                    since, there = self.night.now["since"], json.loads(name.read_text(encoding="utf-8"))
+                    self.assertTrue(there["off"] and not there.get("over"))
+                    there.update({"over": self.at, "why": "closed"} if closed else {"seen": self.at + 1})
+                    name.write_text(json.dumps(there, indent=1), encoding="utf-8")
+                    with unittest.mock.patch.object(night.Night, "close", lambda *_: None):         # not even before the night itself looks at it
+                        made = self.make()
+                        self.assertEqual((made.on, made.now["since"]), (False, since))
+                    made = self.night = self.make()
+                    self.assertEqual((made.now["off"], made.now.get("force"), list(made.now["chats"])), (what == "ended", what == "ended", ["b"] if what == "new night" else ["a"]))
+                    self.assertEqual(made.now["why"], "person" if what == "ended" else "closed")
+                    self.go(self.card(col="ok"), seconds=18 * 3600, step=300)
+                    self.assertEqual((self.offs, json.loads(name.read_text(encoding="utf-8"))), ([], made.now))
+                    self.at += 60
+
+    def test_a_consent_of_the_earlier_version_is_over(self):
+        self.night.start([self.card()], True, False)
+        with unittest.mock.patch.object(storing.Store, "prepare", return_value=False):
+            self.night.close("person")
+        self.at += 100
+        self.file.write_text(json.dumps({"since": self.at, "seen": self.at, "restart": True, "off": True, "force": True, "count": self.at, "chats": {"z": {"stage": "works", "at": self.at, "tries": 0, "limits": 0}}}), encoding="utf-8")
+        self.night = self.make()
+        self.assertEqual((self.night.on, self.night.now["why"], list(self.night.now["chats"])), (False, "closed", ["z"]))
+        self.go(self.card("z", col="ok"), seconds=18 * 3600, step=300)
+        self.assertEqual(self.offs, [])
 
     def test_nobody_works_and_no_power(self):
         self.assertFalse(self.night.start([self.card(col="ok")], True, True))
