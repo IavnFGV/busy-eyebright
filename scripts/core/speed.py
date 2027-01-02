@@ -356,7 +356,7 @@ const lay=()=>document.body.offsetHeight,time=f=>{const a=performance.now();f();
 let n=0;const o=new MutationObserver(l=>{for(const m of l)n+=[...m.addedNodes].reduce((s,x)=>s+1+(x.querySelectorAll?.('*').length||0),0)});for(const q of ['#leads','#board'])o.observe($(q),{childList:true,subtree:true});
 for(let i=0;i<15;i++){D.cards[D.cards.length-1].title='Чужая карточка '+i;n=0;ms.push(time(draw));await wait(0);nodes.push(n)}
 const lead=$('#leads').firstElementChild;D.cards[D.cards.length-1].title='Ещё раз';draw();
-const same=lead?lead===$('#leads').firstElementChild:null,only=[];if(lead)for(let i=0;i<15;i++)only.push(time(()=>renew($('#leads'),...(D.leads||[]).filter(led_seen).map(led_by))));
+const same=lead?lead===$('#leads').firstElementChild:null,only=[];if(lead)for(let i=0;i<15;i++)only.push(time(()=>PLANS.draw({project:fp,account:fa,agent:fg,open:beside.cur?.session})));
 const text=JSON.stringify(D),parse=[],compare=[];for(let i=0;i<7;i++){parse.push(time(()=>JSON.parse(text)));compare.push(time(()=>JSON.stringify([D.cards,D.skills,D.limits,D.planned,D.asking,D.left,D.leads,D.builds,D.unwanted,D.night])))}
 await fetch('/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cards:D.cards.length,leads:(D.leads||[]).length,nodes:document.querySelectorAll('*').length,draw_ms:mid(ms),draw_max_ms:Math.max(...ms),new_nodes:mid(nodes),plan_is_the_same_node:same,only_plans_ms:only.length?mid(only):null,parse_ms:mid(parse),compare_ms:mid(compare)})})})</script>"""
 

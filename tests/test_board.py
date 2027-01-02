@@ -2143,6 +2143,7 @@ class Case(unittest.TestCase):
         self.assertIn(b"function words(", ask("/markdown.js")[1])
         self.assertIn(b"const BIRTH=", ask("/birth.js")[1])
         self.assertIn(b"const TERMINALS=", ask("/terminal.js")[1])
+        self.assertIn(b"const ARCHITECTS=", ask("/architects.js")[1])
         self.assertIn(b"The xterm.js authors", ask("/xterm.js")[1])
         self.assertIn(b".xterm", ask("/xterm.css")[1])
         self.assertEqual(ask("/api/terminal", {"session": "a"}, Origin="https://evil.example", Content_Type="application/json")[0], 403)
@@ -3275,8 +3276,10 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         self.assertEqual(page.count('"%TEXTS%"'), 1)
         named = re.findall(r"^(?:async )?(?:function |const |let )(\w+)", page, re.M)
         self.assertEqual([n for n in set(named) if named.count(n) > 1], [])      # a second function of the same name would silently take the place of the first
+        plans = (ROOT / "board" / "architects.js").read_text(encoding="utf-8")
+        self.assertNotRegex(plans, r"[А-Яа-яЁё]|innerHTML|outerHTML|insertAdjacentHTML|document\.write|transition:|animation:|behavior:")
         called = set(re.findall(r"""data-[ta]="([\w.]+)\"""", page))
-        for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page + (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")):
+        for inside in re.findall(r"""(?:\btr|clock|note)\((?=([^()]*))""", page + plans + (ROOT / "board" / "terminal.js").read_text(encoding="utf-8")):
             called |= set(re.findall(r"""'([a-z]\w*)'""", inside))
         called |= {"lost", "lost_app", "project", "model", "input", "cache_write", "cache_read", "output"}                  # named beside the call
         for start, ends in (("reply_", "busy wait closed limit later"), ("sent_", "sending came queued unknown waits goes rests read"), ("top_", "hour day month"), ("chart_", "hour day month"), ("", "hour day month"), ("col_", "ask stuck now hand later ok"),

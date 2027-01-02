@@ -1349,9 +1349,9 @@ class LeadCase(Helped):
 
     @unittest.skipUnless(shutil.which("node"), "node runs the script of the page")
     def test_the_page_names_outcomes(self):
-        source = (test_board.ROOT / "board" / "page.html").read_text(encoding="utf-8")
-        script = f"const LANG='ru',LOC='ru',TEXTS={json.dumps(texts.WORDS)},D={{now:0}},long=()=>'',LEFT=()=>[{{id:'rnp4g'}}],el=(t,c,x)=>({{x,setAttribute(){{}}}});" + "\n".join(
-            next(x for x in source.splitlines() if x.startswith(part)) for part in ("const tr=", "const JOB=")) + "\n" + source[source.index("function lead_sum("):source.index("const goto=")] + """
+        folder = test_board.ROOT / "board"
+        script = f"const LANG='ru',TEXTS={json.dumps(texts.WORDS)};" + next(x for x in (folder / "page.html").read_text(encoding="utf-8").splitlines() if x.startswith("const tr=")) + "\n" + (folder / "architects.js").read_text(encoding="utf-8") + """
+const A=ARCHITECTS({},{tr,LOC:'ru',long:()=>'',aim:()=>null,el:(t,c,x)=>({x,setAttribute(){}})},{}),{JOB,job_says,lead_sum,named}=A.words;A.hear({left:[{id:'rnp4g'}],now:0});
 const J=(...s)=>s.map(state=>({state,said:'x'})),said=(t,own)=>{const out=[];named({append:(...a)=>out.push(...a.map(x=>x.x?'<'+x.x+'>':x))},t,{id:'l',jobs:[{id:'2'}],marks:{k7m2p:{title:'Стерео',job:'2'},rnp4g:{title:'Провод',job:null},z5fhx:{title:'Закрыто',job:null}}},own);return out.join('')};
 console.log(JSON.stringify([lead_sum(J('ok','works','wait')),lead_sum(J('ok','ok','ok','ok','hand','hand')),lead_sum(J('ok','hand','undone','left','works')),said('Дело [k7m2p], (k7m2p) и where, a/k7m2p.'),said('k7m2p','2'),said('rnp4g z5fhx'),said('rnp4g','2'),
 J('wait','works','back','done','asks','stuck','stopped','ok','hand','undone','left','bug').every(j=>JOB[j.state]&&job_says(j))]))"""

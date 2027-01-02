@@ -3086,7 +3086,7 @@ def handler(board, port):
                 self.send(200, page(), "text/html; charset=utf-8")
             elif path == "/Onest.ttf":
                 self.send(200, (KIT / "board" / "Onest.ttf").read_bytes(), "font/ttf")
-            elif path in ("/markdown.js", "/birth.js", "/terminal.js", "/xterm.js"):
+            elif path in ("/markdown.js", "/birth.js", "/architects.js", "/terminal.js", "/xterm.js"):
                 self.send(200, (KIT / "board" / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             elif path == "/xterm.css":
                 self.send(200, (KIT / "board" / "xterm.css").read_bytes(), "text/css; charset=utf-8")
