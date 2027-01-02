@@ -1,6 +1,9 @@
 """The MCP server of an architect, started by its own program: Claude Code or Codex. It knows nothing itself and passes every call to the board. docs/architect.md
 
 python -X utf8 architect.py <the paper the board has written>. Alone, without the rest of the board. Python 3.8+, no packages.
+
+With --ear it is no server but the ear of one chat of Claude, a hook at the end of every turn (asyncRewake): it waits for a letter beside the chat and wakes it by leaving with the code 2.
+Nothing is typed into the line of the chat, so its window and a draft there do not matter.
 """
 import http.client
 import json
@@ -86,6 +89,30 @@ def pass_on(paper, name, given, key):
             time.sleep(PAUSE)
 
 
+def ear(paper):
+    """Waits as long as it takes: the board may be closed for the night. The latest ear of a chat is the right one, the earlier ones are sent away."""
+    me, began = uuid.uuid4().hex, time.time()
+    while True:
+        try:
+            with open(paper, encoding="utf-8") as file:
+                known = json.load(file)
+            body = json.dumps({"token": known["token"], "ear": me, "began": began}).encode()
+            request = urllib.request.Request(f"http://127.0.0.1:{known['port']}/api/ear", body, {"Content-Type": "application/json"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=60) as answer:
+                told = json.load(answer)
+        except FileNotFoundError:           # the work is put away
+            return 0
+        except (OSError, ValueError, KeyError, http.client.HTTPException):
+            time.sleep(PAUSE)
+            continue
+        if told.get("over"):
+            return 0
+        if told.get("letter"):
+            sys.stderr.buffer.write(told["letter"].encode("utf-8"))
+            sys.stderr.buffer.flush()
+            return 2
+
+
 def main(paper):
     for line in sys.stdin.buffer:
         try:
@@ -114,4 +141,4 @@ def main(paper):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    sys.exit(ear(sys.argv[1]) if sys.argv[2:] == ["--ear"] else main(sys.argv[1]))

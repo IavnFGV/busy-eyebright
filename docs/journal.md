@@ -35,6 +35,7 @@
 | `board_limits` | вопрос об остатке | `service`, `account` – номер по порядку, `ms` |
 | `board_prices`, `board_wsl`, `board_spending` | цены, список Linux, расходы | итог, `ms` |
 | `board_chat_start`, `board_chat_reply`, `board_chat_open`, `board_chat_terminal`, `board_chat_stop`, `board_file_open` | человек нажал кнопку | `agent`, `linux`, сколько файлов, `state`, `ms`; отказ – ключ фразы из `board/texts.json` |
+| `board_chat_wake` | Очанка будит архитектора или передаёт ему письмо | `agent`, итог, `ms`; отказ – `refused` и код. Одинаковые подряд не повторяются |
 
 **Штатный отказ – не ошибка.** Чат открыт в терминале, папке не доверились, файл слишком большой: доска работает как надо и говорит человеку, что делать. Такая строка без ошибки, с полем `refused` – ключом фразы. Список – `ORDINARY` в `board/journal.py`, остальные отказы пишутся ошибкой. У `board.not_agreed` есть `why`: `closed` – окно Claude закрылось, `late` – за 10 минут не ответили.
 

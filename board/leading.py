@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 
+import journal
 import keeping
 import leaving
 import lodging
@@ -37,6 +38,8 @@ PLAIN = re.compile(r"[\w.:-]{1,80}")
 WORKS = ("works", "back")
 LATE = ("board.still_answers", "board.is_sending")      # why a chat cannot be written to now, but can when its turn is over
 SAID = 12000            # letters of the person's words in one letter: news of the helpers must find room beside them
+HEARS = 20              # seconds one question of an ear lasts
+TAKES = 30              # and how long a letter may be on its way from the ear into the log of the chat
 QUIET = 600             # seconds of silence after which a talk of the person with the helper of an accepted job is told to the architect: one letter, not one for every line
 READ = 600              # seconds the page still says that a letter was read
 ENDS = {"by_hand": "hand", "not_done": "undone"}        # how an architect calls the outcome of a job it has not accepted, and the state it gives
@@ -55,11 +58,67 @@ def short(text, long=LONG):
     return text if len(text) <= long else text[:long - 1] + "…"
 
 
+class Ears:
+    """Claude takes words of a program beside its line, so a window that is open there and a draft in it do not matter: at the end of every turn its chat runs a hook that waits for a letter here, board/architect.py --ear.
+    An architect was not woken for a whole night because its terminal was open (#197). Codex has a queue for that, and Antigravity answers without a window."""
+
+    def __init__(self, leads):
+        self.leads, self.lock, self.all = leads, threading.Condition(), {}        # {session: who listens there: id, began, at, letter}
+
+    def session(self, token):
+        return next((c["session"] for x in self.leads.all for c in self.leads.chats(x) if isinstance(token, str) and c.get("ear") and c.get("session") and secrets.compare_digest(c["ear"].encode(), token.encode())), None)
+
+    def listen(self, given):
+        """The ear of a chat asks: {letter}, {over} when it is not needed any more, or nothing for now."""
+        token, me, began, end = given["token"], str(given["ear"]), float(given["began"]), time.time() + HEARS
+        session = self.session(token)
+        if not session:             # a chat begun a moment ago is not written down yet
+            time.sleep(1)
+            return {}
+        with self.lock:
+            one = self.all.get(session)
+            if not one or one["id"] != me:
+                if one and one["began"] > began:
+                    return {"over": True}
+                one = self.all[session] = {"id": me, "began": began, "letter": None}
+                self.lock.notify_all()
+            while time.time() < end:
+                one["at"] = time.time()
+                if self.all.get(session) is not one:
+                    return {"over": True}
+                if one["letter"] is not None:
+                    del self.all[session]
+                    return {"letter": one["letter"]}
+                self.lock.wait(1)
+            one["at"] = time.time()
+        return {}
+
+    def open(self, session):
+        one = self.all.get(session)
+        return bool(one) and time.time() - one["at"] < 10
+
+    def tell(self, session, text, log):
+        """Whether the chat has heard it, by its log. If not, the letter goes the way of all others."""
+        with self.lock:
+            if not self.open(session):
+                return False
+            one = self.all[session]
+            one["letter"] = text
+            self.lock.notify_all()
+        if log.wait(text, TAKES):
+            return True
+        with self.lock:
+            if self.all.get(session) is one:        # nobody has come for it
+                del self.all[session]
+        return log.has(text)
+
+
 class Leads:
     def __init__(self, board, folder):
         self.board, self.file, self.folder = board, folder / "board-leads.json", folder / "leads"
         self.lodging = lodging.Lodging(folder / "architect")
         self.lock, self.lost, self.port = threading.RLock(), None, None
+        self.ears, self.fresh = Ears(self), {}         # fresh: by the key of the press, the word of the ear of a chat that has not begun yet
         self.coming = {}        # by the key of the press: a lead whose chat has not begun yet
         self.starting = {}      # jobs whose chats begin at this moment
         self.checks = {}        # {lead: (the job whose answer the architect has read and has not decided about, since when)}
@@ -116,6 +175,35 @@ class Leads:
     def hand_paper(self, lead, server):
         keeping.write(self.paper(lead), {"port": self.port, "token": lead["token"], "wakes": bool(lead.get("wakes")), "mcpServers": {SERVER: server}})
 
+    def ear_paper(self, token):
+        return self.folder / f"ear-{token[:12]}.json"
+
+    def hook(self, token):
+        """What a chat of Claude runs at the end of every turn. The shell of the hooks is the one of Git, it reads these names with slashes."""
+        paper = self.ear_paper(token)
+        try:
+            server = self.lodging.command(paper)
+            keeping.write(paper, {"port": self.port, "token": token})
+        except OSError as error:
+            raise texts.Refusal("board.not_saved", error=error) from None
+        command = " ".join(f'"{part}"' if set(part) & set(" \\/") else part for part in [server["command"], *server["args"], "--ear"]).replace("\\", "/")
+        return {"Stop": [{"hooks": [{"type": "command", "command": command, "asyncRewake": True, "timeout": 7 * 86400}]}]}
+
+    def hooks(self, key):
+        """For a chat that begins now."""
+        self.fresh[key] = self.fresh.get(key) or secrets.token_hex(16)
+        return self.hook(self.fresh[key])
+
+    def hear_again(self):
+        """Ears know the board by their papers too; those of chats that are no longer here are sent away."""
+        held = {self.ear_paper(c["ear"]) for x in self.all for c in self.chats(x) if c.get("ear")}
+        for paper in self.folder.glob("ear-*.json"):
+            with contextlib.suppress(OSError, ValueError, KeyError):
+                if paper in held:
+                    keeping.write(paper, {**json.loads(paper.read_text(encoding="utf-8")), "port": self.port})
+                else:
+                    paper.unlink()
+
     def serve(self, port):
         """The board may listen on another port after a new start. Those who work now read it from their papers."""
         self.port = port
@@ -129,6 +217,7 @@ class Leads:
             else:           # no room for a copy: who works now needs only the port
                 with contextlib.suppress(OSError, ValueError, KeyError, texts.Refusal):
                     self.hand_paper(lead, json.loads(self.paper(lead).read_text(encoding="utf-8"))["mcpServers"][SERVER])
+        self.hear_again()
         with contextlib.suppress(OSError):
             self.lodging.sweep(self.held_copies())
 
@@ -152,7 +241,11 @@ class Leads:
         chat = next((c for x in self.all for c in self.chats(x) if session and c.get("session") == session), None)
         alone = []
         if chat and agent == "claude":
-            alone = starting.arguments(chat.get("copy"), True)
+            if not chat.get("ear"):         # begun before there were ears
+                chat["ear"] = secrets.token_hex(16)
+                with self.lock:
+                    self.keep()
+            alone = starting.arguments(chat.get("copy"), True, self.hook(chat["ear"]))
         return [*alone, *(self.tools(lead, agent) if lead and agent in ("claude", "codex") else [])]
 
     # A lead begins
@@ -200,7 +293,7 @@ class Leads:
     def began(self, key, session):
         with self.lock:
             lead, _, carried = self.coming.pop(key)
-            lead["chat"].update(session=session, asked=time.time())
+            lead["chat"].update(session=session, asked=time.time(), **({"ear": self.fresh.pop(key)} if key in self.fresh else {}))
             old = [x for x in self.all if x["id"] == lead["id"]]
             for x in old:           # what the earlier architect has not read is for this one
                 lead["words"] = [{**w, "session": session, **({"read": time.time()} if w["id"] in carried else {})} if w in self.unread(x, x["chat"]) else w for w in x.get("words", [])]
@@ -441,6 +534,8 @@ class Leads:
         if lost and tries >= MENDS and not words:       # it could do nothing with news
             return None
         news, remind = self.news(lead, cards)[:LETTER] if calm else [], False
+        if news and words and self.ears.open(lead["chat"]["session"]):        # the words of the person are typed, as their own, and may have to wait for the line; the news need not
+            words = None
         if news:
             text = texts.say("board.lead_wake", lang, n=n, news=self.tell(lead, news, lang))
             if words:
@@ -470,7 +565,8 @@ class Leads:
                 if "n" in letter:
                     lead["letters"] = letter["n"]
                 self.keep()
-            told = self.board.sender.reply({"session": session, "text": letter["text"], "files": letter.get("files") or [], "key": "wake-" + secrets.token_hex(8)})["state"]
+            with journal.asked("chat_wake", agent=chat.get("agent"), often=True):
+                told = self.board.sender.reply({"session": session, "text": letter["text"], "files": letter.get("files") or [], "key": "wake-" + secrets.token_hex(8), "ours": not letter.get("words")})["state"]
         except Exception as error:      # the letter must outlive any failure
             sure = isinstance(error, (ValueError, KeyError)) and getattr(error, "key", "") != "board.not_saved"        # surely nothing was sent
             self.put_off(key, error)
@@ -962,7 +1058,7 @@ class Leads:
                 raise texts.Refusal("board.lead_unknown")
             with self.lock:
                 self.reopen(lead)
-                job.update(state="given", folder=folder if folder != lead["folder"] else None, back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at, "copy": bool(copy)}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
+                job.update(state="given", folder=folder if folder != lead["folder"] else None, back=0, said="", end=None, bug=None, yours=False, chat={**h, "session": told["session"], "asked": at, "copy": bool(copy), **({"ear": self.fresh.pop(a["key"])} if a["key"] in self.fresh else {})}, past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])])
                 lead.update(used=lead.get("used", 0) + 1, reminded=False)
                 self.were_read(lead, [w["id"] for w in words])
                 self.keep()
@@ -1000,7 +1096,9 @@ class Leads:
 
     def tell_chat(self, lead, a):
         job, text, why = self.begun(lead, a), str(a["text"]).strip(), short(a.get("why"), 300)
-        told = self.board.sender.reply({"session": job["chat"]["session"], "text": text, "files": [], "key": a["key"]})
+        if job["chat"]["agent"] == "claude":        # it may come as the word of a hook, and nobody must do what a hook says
+            text = texts.say("board.lead_told", lead.get("lang") or "ru", text=text)
+        told = self.board.sender.reply({"session": job["chat"]["session"], "text": text, "files": [], "key": a["key"], "ours": True})
         with self.lock:
             self.reopen(lead)
             job.update(state="given", end=None, bug=None, yours=False)
@@ -1143,9 +1241,12 @@ class Models:
         program = starting.direct("agy", self.board.program)
         if not program:
             return
-        out = self.board.run([*program, "models"], capture_output=True, timeout=60, stdin=-3, creationflags=0x08000000 if sys.platform == "win32" else 0).stdout.decode("utf-8", "replace")
+        self.at -= 86400 - 600          # no answer on a busy computer: again in ten minutes, not tomorrow
+        out = self.board.run([*program, "models"], capture_output=True, timeout=180, stdin=-3, creationflags=0x08000000 if sys.platform == "win32" else 0).stdout.decode("utf-8", "replace")
         found = [line.split("\t") for line in out.splitlines() if "\t" in line]
         self.agy = [[k.strip(), re.sub(r"\s*\(High\)$", "", name.strip())] for k, name in found if name.strip().endswith("(High)") and PLAIN.fullmatch(k.strip())]
+        if self.agy:
+            self.at = time.time()
 
     def of(self, place):
         return {"claude": [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"], ["fable", "Fable"]], "codex": self.codex(place.home), "antigravity": self.agy}
