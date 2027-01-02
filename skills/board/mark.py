@@ -13,6 +13,7 @@ mark.py close ID [--note N]             answered or finished, in any chat
 mark.py list  [--project P] [--all]
 """
 import argparse
+import errno
 import json
 import os
 import random
@@ -59,33 +60,72 @@ def store(home=None):
     return (Path(home) / ".claude" / "support-kit" if home else data()) / "board.jsonl"
 
 
+def events(path):
+    """What the file tells: (the line as it is, its event). A line that is not a whole event is passed over, a torn letter spoils only itself."""
+    for line in Path(path).read_bytes().split(b"\n"):          # not splitlines(): a title may hold other ends of lines
+        try:
+            event = json.loads(line.decode("utf-8", "replace"))
+            hash(event["id"])
+            # A spoilt column, time or title must not take away what the lines before have told.
+            if event.get("col", "ok") in NAMES and isinstance(event.get("at", 0), (int, float)) and isinstance(event.get("title", ""), str):
+                yield line, event
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+
+
 def read(path):
     """Items by id, every event laid over the previous one."""
     items = {}
     try:
-        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        found = list(events(path))
     except OSError:
         return items
-    for line in lines:
+    for _, event in found:
+        item = items.setdefault(event["id"], {})
+        if "col" in event:
+            item.pop("closed", None)        # it was about the last move
+            if event["col"] in ("hand", "later") and "at" in event:
+                item.setdefault("born", event["at"])        # when it has come to what is left to do; later moves do not change it
+        item.update(event)
+    # A half of an item must not stop the whole board.
+    return {i: x for i, x in items.items() if "col" in x and "at" in x and "title" in x}
+
+
+def append(path, body):
+    """Add the bytes to the end of the file as one action of the system: programs that write at once neither overwrite nor tear each other.
+    There is no lock, so nobody waits for a program that has stopped. How many bytes were written."""
+    if os.name == "nt":
+        import _winapi
+        # open(path, "a") goes to the end and then writes, and another program gets in between. With the right to append only, Windows finds the end itself.
+        append_only, synchronize, share_read_write, open_always, normal = 0x4, 0x100000, 0x3, 4, 0x80
         try:
-            event = json.loads(line)
-            item = items.setdefault(event["id"], {})
-            if "col" in event:
-                item.pop("closed", None)        # it was about the last move
-                if event["col"] in ("hand", "later") and "at" in event:
-                    item.setdefault("born", event["at"])        # when it has come to what is left to do; later moves do not change it
-            item.update(event)
-        except (ValueError, KeyError, TypeError):
-            continue
-    # One line of another program or a half of an item must not stop the whole board.
-    return {i: x for i, x in items.items() if x.get("col") in NAMES and isinstance(x.get("at"), (int, float)) and isinstance(x.get("title"), str)}
+            handle = _winapi.CreateFile(str(path), append_only | synchronize, share_read_write, 0, open_always, normal, 0)
+        except OSError as error:
+            error.filename = str(path)
+            raise
+        try:
+            return _winapi.WriteFile(handle, body)[0]
+        finally:
+            _winapi.CloseHandle(handle)
+    file = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        return os.write(file, body)
+    finally:
+        os.close(file)
+
+
+def add(path, lines):
+    """Add whole lines. They begin with an end of line of their own, always: another program may leave half of a line there at any moment, even after a look at the end.
+    So there are empty lines in the file, and all who read it pass them over."""
+    body = b"\n" + lines
+    if append(path, body) != len(body):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
 
 
 def write(path, event):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as out:
-        out.write(json.dumps(event, ensure_ascii=False) + "\n")
+    add(path, (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
 
 
 def subject(title):

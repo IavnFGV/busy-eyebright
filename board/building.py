@@ -52,14 +52,15 @@ def moment(text):
 
 
 def told(path):
-    """What the chats have said, in the order they said it."""
+    """What the chats have said, in the order they said it. A line with a torn letter is passed over whole: what it asks for is not surely what was said."""
     found = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines() if Path(path).is_file() else ():
+    for line in Path(path).read_bytes().split(b"\n") if Path(path).is_file() else ():
         try:
-            one = json.loads(line)
+            one = json.loads(line.decode("utf-8"))
             right = isinstance(one["id"], str) and isinstance(one["at"], (int, float)) and REPO.fullmatch(one["repo"])
-            if right and isinstance(one.get("hold"), bool):
-                found.append(one)
+            if "hold" in one:
+                if right and isinstance(one["hold"], bool):         # anything else would be taken for "go"
+                    found.append(one)
                 continue
             right = right and isinstance(one.get("title"), str) and (not one.get("merge") or "pr" in one and isinstance(one.get("commit"), str)) and (not one.get("release") or one.get("merge") and FLOW.fullmatch(one["release"]))
             aim = [k for k in ("pr", "run") if isinstance(one.get(k), int)] + (["workflow"] if FLOW.fullmatch(one.get("workflow") or "") else [])
