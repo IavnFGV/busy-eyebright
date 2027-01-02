@@ -137,7 +137,10 @@ class LeadCase(Helped):
         self.assertTrue(self.ask("start_chat", job="1", helper="2", task="Полей")["own_copy"])
         args = self.calls[0][0]
         self.assertEqual(args[-2:], ["--model", "sonnet"])
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"worktree": {"bgIsolation": "worktree"}, "permissions": {"denyInsteadOfPrompting": True}})
+        settings = json.loads(args[args.index("--settings") + 1])
+        hook = settings.pop("hooks")["Stop"][0]["hooks"][0]
+        self.assertTrue(hook["asyncRewake"] and hook["command"].endswith("--ear") and "\\" not in hook["command"])
+        self.assertEqual(settings, {"worktree": {"bgIsolation": "worktree"}, "permissions": {"denyInsteadOfPrompting": True}})
         self.assertTrue({"--permission-mode=auto", "--disallowedTools=AskUserQuestion"} < set(args))
         self.assertTrue(self.calls[0][1]["input"].decode().endswith(starting.access("claude", self.home, "ru")))
         self.assertFalse([a for a in args if "bypass" in a.lower() or "dangerously" in a])
@@ -158,7 +161,7 @@ class LeadCase(Helped):
             job.mkdir(parents=True, exist_ok=True)
             (job / "state.json").write_text(json.dumps({"sessionId": self.full}))
         self.board.leads.all[0]["jobs"][0]["chat"].pop("copy")          # begun before this was kept: nothing is said about its copy
-        self.assertEqual(json.loads(self.board.leads.arguments(self.full, "claude")[1]), {"permissions": {"denyInsteadOfPrompting": True}})
+        self.assertEqual({k: x for k, x in json.loads(self.board.leads.arguments(self.full, "claude")[1]).items() if k != "hooks"}, {"permissions": {"denyInsteadOfPrompting": True}})
         self.answer = (1, "", "Workspace not trusted")
         self.ask("plan", jobs=["Полить", "Ещё"])
         self.refused("board.not_trusted", self.ask, "start_chat", job="2", helper="2", task="Полей")
@@ -351,6 +354,87 @@ class LeadCase(Helped):
         """The architect ends its turn. After a letter that is a later one."""
         self.board.leads.all[0]["chat"].update(asked=time.time(), was=0)
         self.answered(n, text)
+
+    def ear(self):
+        """The architect is a chat of Claude in the background; its window is open and somebody has left a letter in its line."""
+        self.board.wait = lambda *a: self.full
+        self.board.start({**self.given, "model": "opus", "text": "Полей", "lead": {"may": [{"agent": "codex", "account": None, "model": "gpt-6-luna"}]}})
+        args = self.calls[0][0]
+        command = json.loads(args[args.index("--settings") + 1])["hooks"]["Stop"][0]["hooks"][0]["command"]
+        self.log = self.home / "chat.jsonl"
+        self.log.write_text("", encoding="utf-8")
+        return next(p for p in self.board.leads.folder.glob("ear-*.json") if p.name in command)
+
+    def says(self, text):
+        """As Claude 2.1.358 writes down what a hook has said."""
+        words = f'<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "Stop": {text}\n</system-reminder>'
+        with self.log.open("a", encoding="utf-8") as file:
+            file.write(json.dumps({"type": "user", "message": {"content": words}}) + "\n")
+
+    def test_a_letter_comes_beside_the_line(self):
+        paper, ears, got = self.ear(), self.board.leads.ears, []
+        token = json.loads(paper.read_text(encoding="utf-8"))["token"]
+        text = "Письмо 1 от Очанки.\n\n«Полита»: <b> & \"всё\""
+
+        def listen(me, began):
+            told = ears.listen({"token": token, "ear": me, "began": began})
+            got.append((me, told))
+            if told.get("letter"):
+                self.says(told["letter"])
+        log = sending.Log(lambda: self.log, "claude")
+        with unittest.mock.patch.object(leading, "HEARS", 4), unittest.mock.patch.object(leading, "TAKES", 3):
+            self.assertFalse(ears.tell(self.full, text, log))           # nobody listens: the letter goes the old way
+            old = threading.Thread(target=listen, args=("old", 1))
+            old.start()
+            time.sleep(.3)
+            new = threading.Thread(target=listen, args=("new", 2))      # the chat has had another turn
+            new.start()
+            time.sleep(.3)
+            listen("older", 0)          # it must not take the place of the right one
+            self.assertTrue(ears.tell(self.full, text, log))
+            old.join()
+            new.join()
+            self.assertEqual(dict(got), {"old": {"over": True}, "older": {"over": True}, "new": {"letter": text}})
+            self.assertFalse(ears.open(self.full))
+            # Whoever has taken a letter and died with it has not delivered it.
+            deaf = threading.Thread(target=lambda: ears.listen({"token": token, "ear": "deaf", "began": 3}))
+            deaf.start()
+            time.sleep(.3)
+            self.assertFalse(ears.tell(self.full, "другое", log))
+            deaf.join()
+        self.assertEqual(ears.session("чужое"), None)
+
+    def test_the_ear_outlives_the_board(self):
+        """The program that the hook runs: a board that is away is waited for, and a letter wakes the chat with the code 2."""
+        paper, said = self.ear(), [b"{}", json.dumps({"letter": "Полита."}).encode()]
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                body = said.pop(0)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        run = lambda: subprocess.Popen([sys.executable, "-X", "utf8", str(test_board.ROOT / "board" / "architect.py"), str(paper), "--ear"], stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        ear = run()
+        time.sleep(1)
+        self.assertIsNone(ear.poll())
+        self.board.leads.port = server.server_address[1]
+        self.board.leads.hear_again()           # the board is back on another port
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.assertEqual((ear.communicate(timeout=20)[1].decode("utf-8"), ear.returncode), ("Полита.", 2))
+        self.board.leads.all = []
+        self.board.leads.hear_again()
+        self.assertFalse(paper.exists())
+        ear = run()
+        self.assertEqual((ear.communicate(timeout=20)[1], ear.returncode), (b"", 0))
 
     def test_an_architect_is_woken_once(self):
         self.led()

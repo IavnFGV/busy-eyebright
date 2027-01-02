@@ -417,8 +417,11 @@ class Server:
             self.process.kill()
 
 
+HEARD = re.compile(r"Stop hook blocking error from command \"[^\"]*\": (.*?)\s*</system-reminder>", re.S)
+
+
 def told(row, agent):
-    """What the person says in a line of a log, every wording of it."""
+    """What the person says in a line of a log, every wording of it. A letter that came by the ear of a chat stands there as the word of its hook."""
     if agent == "codex":
         p = row.get("payload") or {}
         item = p if p.get("type") == "message" and p.get("role") == "user" else p.get("item") if (p.get("item") or {}).get("type") == "UserMessage" else {}
@@ -436,7 +439,8 @@ def told(row, agent):
     else:
         return []
     if isinstance(content, str):
-        return [content]
+        heard = HEARD.search(content)
+        return [content, heard[1]] if heard else [content]
     parts = [x.get("text") or "" for x in content or [] if isinstance(x, dict)]
     return ["\n".join(parts), *parts]
 
@@ -680,7 +684,7 @@ class Sender:
         return session, text, files, key
 
     def write(self, given):
-        """{session, text, files, key} -> {state}: came, queued or unknown; session, when the chat goes on under another number. A refusal means that nothing was sent."""
+        """{session, text, files, key, ours: these are not the words of the person} -> {state}: came, queued or unknown; session, when the chat goes on under another number. A refusal means that nothing was sent."""
         session, text, files, key = self.right(given)
         with self.lock:
             letter = self.letters.get(key)
@@ -688,7 +692,7 @@ class Sender:
             if mine:
                 if session in self.busy:
                     raise texts.Refusal("board.is_sending")
-                letter = self.letters[key] = {"over": threading.Event(), "state": "unknown", "gone": False}
+                letter = self.letters[key] = {"over": threading.Event(), "state": "unknown", "gone": False, "ours": bool(given.get("ours"))}
                 self.busy.add(session)
                 for old in [k for k, x in self.letters.items() if x["over"].is_set()][:-200]:
                     del self.letters[old]
@@ -735,7 +739,9 @@ class Sender:
         if not place.proc and not live and chat.home and not os.path.isdir(chat.home):
             raise texts.Refusal("board.no_folder", folder=chat.home)
         log = Log(lambda: self.log(place, chat), chat.agent_name)
-        if chat.agent_name == "claude":
+        if chat.agent_name == "claude" and live and letter.get("ours") and not files and self.board.leads.ears.tell(session, text, log):
+            letter["gone"], state = True, "came"
+        elif chat.agent_name == "claude":
             state = self.type(letter, place, chat, live, config, text, log) if live else self.wake(letter, place, chat, config, text, log)
         elif chat.agent_name == "codex":
             state = self.codex(letter, place, chat, held, text, [seen[f] for f in files if kinds[f] == "picture"], log)

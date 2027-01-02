@@ -165,13 +165,13 @@ def linux_script(agent, model=None):
 UNASKED = ["--permission-mode=auto", "--disallowedTools=AskUserQuestion"]
 
 
-def arguments(copy, alone=False):
-    """alone: nobody answers this chat. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
-    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **({"permissions": {"denyInsteadOfPrompting": True}} if alone else {})}
+def arguments(copy, alone=False, hooks=None):
+    """alone: nobody answers this chat. hooks: what Claude is to run by itself. copy: None when it is not known how the chat was started. Claude takes the settings only once, so all of them stand together."""
+    settings = {**({} if copy is None else {"worktree": {"bgIsolation": "worktree" if copy else "none"}}), **({"permissions": {"denyInsteadOfPrompting": True}} if alone else {}), **({"hooks": hooks} if hooks else {})}
     return ["--settings", json.dumps(settings), *(UNASKED if alone else [])]
 
 
-def launch(run, claude, text, copy, find=None, more=(), alone=False):
+def launch(run, claude, text, copy, find=None, more=(), alone=False, hooks=None):
     """Start a chat and return its short number and, when it is known, the full one. claude(args) gives what to run and how,
     find(job) looks for the full number where asking Claude again is slow."""
     def ask(args, given=b""):
@@ -183,7 +183,7 @@ def launch(run, claude, text, copy, find=None, more=(), alone=False):
         return done.returncode, *(COLORS.sub("", (part or b"").decode("utf-8", "replace")) for part in (done.stdout, done.stderr))
 
     # The task goes through the input: on a command line quotes, & and a dash at the beginning would mean something.
-    code, out, err = ask(["--bg", *arguments(copy, alone), *more], text.encode("utf-8", "replace"))
+    code, out, err = ask(["--bg", *arguments(copy, alone, hooks), *more], text.encode("utf-8", "replace"))
     job = STARTED.search(out)
     if code or not job:
         if code == 127:
