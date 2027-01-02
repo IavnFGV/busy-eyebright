@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(ROOT / "board"), str(ROOT / "skills" / "board")]
 import night
+import storing
+import texts
 
 
 class NightCase(unittest.TestCase):
@@ -275,7 +277,27 @@ class NightCase(unittest.TestCase):
         again = self.make()
         self.assertEqual((again.on, again.now["why"], again.told(self.at)["chats"][0]["broken"]), (False, "closed", True))
         self.file.write_text("{", encoding="utf-8")
+        self.assertEqual(self.make().now["why"], "closed")          # a damaged file is made anew
+        (self.file.parent / "board-state.db").unlink()
+        self.file.write_text("{", encoding="utf-8")
         self.assertEqual(self.make().told(self.at), {"able": True})
+
+    def test_no_room_no_night(self):
+        """A consent that is not written down is none, and without a written end the computer stays on."""
+        full = unittest.mock.patch.object(storing.Store, "commit", side_effect=OSError(28, "No space left on device"))
+        with full, self.assertRaises(texts.Refusal):
+            self.night.start([self.card()], True, True)
+        self.assertEqual((self.night.on, self.night.trouble.key, self.make().on), (False, "board.not_saved", False))
+        self.night.start([self.card()], True, True, True)
+        with full:
+            self.go(self.card(col="ok"), seconds=3 * 3600)
+            self.assertEqual((self.offs, self.night.on, self.night.trouble.key), ([], True, "board.not_saved"))
+            again = self.make()         # a start anew with a full disk
+            self.assertEqual((again.on, self.offs), (False, []))
+        self.go(self.card(col="ok"), seconds=night.CALM + night.COUNT + 90)
+        self.assertEqual((len(self.offs), self.night.on, self.night.trouble, self.make().now["why"]), (1, False, None, "off"))
+        self.go(self.card(col="ok"), seconds=3600)
+        self.assertEqual(len(self.offs), 1)
 
     def test_nobody_works_and_no_power(self):
         self.assertFalse(self.night.start([self.card(col="ok")], True, True))

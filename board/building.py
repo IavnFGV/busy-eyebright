@@ -5,6 +5,7 @@ A chat may also allow in advance that a good pull request is merged and released
 A chat says what runs with `mark.py build` and ends its turn. Here plain code asks gh, rarely and only while there is something to wait for. What fails is written
 to the chat that has made it; what the person has to know is left in `call`. Nothing is asked from a model. Python 3.8+, no packages.
 """
+import contextlib
 import json
 import os
 import re
@@ -235,7 +236,7 @@ class Builds:
         self.board, self.file, self.github = board, folder / "board-builds.json", github or GitHub()
         self.lock, self.working, self.next = threading.RLock(), False, {}        # next: {build: when to look again}
         self.view, self.folded, self.holds = folder / "board-builds-view.json", False, {}         # folded: the person has folded the list over the board; holds: {repository: [when the person has said about its releases, whether to wait]}
-        self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
+        self.begin, self.trouble = lambda job: threading.Thread(target=job, daemon=True).start(), None          # trouble: why the last change is not on the disk
         try:
             self.all = [b for b in keeping.read(self.file, list) if isinstance(b, dict) and b.get("id") and b.get("state")]
             if not self.file.exists():
@@ -246,7 +247,12 @@ class Builds:
             self.all = []
 
     def keep(self):
-        keeping.write(self.file, self.all)
+        try:
+            keeping.write(self.file, self.all)
+            self.trouble = None
+        except texts.Refusal as error:
+            self.trouble = error
+            raise
 
     def hear(self, said, now):
         """New words of the chats. The same aim said again takes the place of the earlier one: the chat has corrected it."""
@@ -320,7 +326,10 @@ class Builds:
     def step(self, said, cards, now):
         """One look of the board. gh and the letters go beside it."""
         with self.lock:
-            self.hear(said, now)
+            with contextlib.suppress(texts.Refusal):        # the words of the chats stay in their own file: after a new start they are heard again
+                self.hear(said, now)
+                if self.trouble:
+                    self.keep()
             if self.working:
                 return
             look = [b for b in self.all if self.waits(b) and now >= max(self.next.get(b["id"], 0), b["at"] + FIRST)]
@@ -336,14 +345,29 @@ class Builds:
                 self.gather(now)
                 for build, card in write:
                     self.write(build, card, now)
+            except texts.Refusal:
+                pass                # not written down, not done: the next look begins with it
             finally:
                 self.working = False
         self.begin(work)
 
     def change(self, build, **what):
-        with self.lock:
+        with self.noting(build):
             build.update(what)
-            self.keep()
+
+    @contextlib.contextmanager
+    def noting(self, *builds):
+        """What could not be written down has not happened: nobody acts on it, and it is found out anew."""
+        with self.lock:
+            before = [(b, dict(b)) for b in builds]
+            try:
+                yield
+                self.keep()
+            except texts.Refusal:
+                for b, was in before:
+                    b.clear()
+                    b.update(was)
+                raise
 
     def look(self, build, now):
         try:
@@ -409,11 +433,10 @@ class Builds:
                     if goes and not begun:
                         why = "queue"
                     else:
-                        with self.lock:         # written first: after a fall it is looked for, not begun twice
+                        with self.noting(*ready):           # written first: after a fall it is looked for, not begun twice
                             for b in ready:
                                 b.update(dispatched=begun or now, ref=branch, why=None, follows=None, blind=None, **({"with": ready[-1]["id"]} if b is not ready[-1] else {}))
                                 self.next[b["id"]] = now + FIRST
-                            self.keep()
                         if not begun:
                             self.github.start(repo, flow, branch)
                         continue

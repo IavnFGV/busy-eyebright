@@ -1589,6 +1589,204 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
         self.assertEqual((list(said), said[3]["result"]["content"][0]["text"], said[4]["error"]["code"]), ([1, 2, 3, 4], "state", -32601))
         self.assertEqual({t["name"] for t in said[2]["result"]["tools"]}, {"plan", "helpers", "start_chat", "read_chat", "tell_chat", "stop_chat", "accept", "leave", "state", "finish"})
 
+    # A chat is written down before it begins, board/storing.py
+
+    def no_room(self, after=0):
+        """The disk takes so many more changes, and then none."""
+        real, left = board.storing.Store.commit, [after]
+
+        def commit(store, *a):
+            left[0] -= 1
+            if left[0] < 0:
+                raise OSError(28, "No space left on device")
+            return real(store, *a)
+        return unittest.mock.patch.object(board.storing.Store, "commit", commit)
+
+    def restarted(self):
+        """The board is started again: it knows only what is on the disk."""
+        token, leads = self.board.leads.all[-1]["token"] if self.board.leads.all else None, leading.Leads(self.board, self.home)
+        leads.port, leads.begin = 8770, lambda job: job()
+        self.board.leads = leads
+        self.board.made.clear()
+        return token
+
+    def later(self, seconds):
+        clock, real = unittest.mock.patch("time.time", lambda: real() + seconds), time.time
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def in_log(self, n, text=None):
+        """The log of a chat that was begun: its first words are those it was given."""
+        self.codex_id, self.now = lambda _: CODEX.format(n), time.time()
+        self.codex(n, (0.01, "user", text or self.begun[n][1]), entry="codex_exec", source="exec", cwd=self.given["folder"])
+        self.board.refresh()
+
+    def test_no_room_no_helper(self):
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        with self.no_room():
+            self.refused("board.not_saved", self.ask, "start_chat", job="1", helper="1", task="Полей")
+            self.assertEqual((len(self.begun), self.shown()["jobs"][0]["state"]), (1, "wait"))
+            self.assertEqual(self.board.data["unsaved"]["code"], "board.not_saved")
+            self.board.refresh()            # nothing else stops
+            self.restarted()
+            self.assertEqual(self.shown()["jobs"][0]["state"], "wait")
+        self.assertEqual(self.ask("start_chat", job="1", helper="1", task="Полей")["state"], "works")
+        self.shown()
+        self.assertEqual((len(self.begun), self.board.data["unsaved"]), (2, None))
+
+    def test_the_disk_is_full_when_a_helper_has_begun(self):
+        """It has begun: nobody is told to begin it again, neither now nor after a new start, and its chat is found by the key."""
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        with self.no_room(1):
+            self.assertEqual(self.ask("start_chat", job="1", helper="1", task="Полей")["state"], "works")
+            self.shown()
+            self.assertEqual(self.board.data["unsaved"]["code"], "board.not_saved")
+            self.restarted()
+        self.assertIsNone(self.board.leads.all[0]["jobs"][0]["chat"]["session"])
+        self.refused("board.lead_busy", self.ask, "start_chat", job="1", helper="1", task="Полей")
+        self.refused("board.lead_not_begun", self.ask, "tell_chat", job="1", text="Полей и перец")
+        self.in_log(1)
+        for _ in range(2):
+            chat = self.board.leads.all[0]["jobs"][0]["chat"]
+            self.assertEqual((chat["session"], "begins" in chat, self.board.leads.all[0]["used"]), (CODEX.format(1), False, 1))
+            self.restarted()
+        self.answered(1, "Полил.")
+        self.assertEqual((self.ask("read_chat", job="1")["words"], len(self.begun)), ("Полил.", 2))
+
+    def test_a_helper_that_is_not_seen_is_asked_about(self):
+        """The board was closed between the word about a chat and the chat: the architect decides, the board begins nothing by itself."""
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        with self.no_room(1):
+            self.ask("start_chat", job="1", helper="1", task="Полей")
+            self.restarted()
+        self.answered(0, "Раздал.")
+        self.in_log(7, "Полей")              # the same words of the person without the key
+        self.assertEqual((self.woken(), self.shown()["jobs"][0]["state"]), ([], "works"))
+        self.later(3 * leading.FRESH)
+        self.board.refresh()
+        self.board.refresh()
+        self.assertEqual(len(self.woken()), 1)
+        self.assertIn(texts.say("board.lead_not_seen"), self.woken()[0])
+        self.assertEqual((len(self.begun), self.shown()["jobs"][0]["state"]), (2, "stuck"))
+        self.assertEqual(self.ask("start_chat", job="1", helper="1", task="Полей")["state"], "works")       # it has looked and wants another one
+        self.assertEqual((len(self.begun), len(self.board.leads.all[0]["jobs"][0]["past"])), (3, 1))
+
+    def test_a_start_of_unknown_end(self):
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        run = self.board.run
+
+        def slow(args, **o):
+            if "--bg" in args:
+                self.calls.append((args, o))
+                raise subprocess.TimeoutExpired(args, 120)
+            return run(args, **o)
+        self.board.run = slow
+        self.calls.clear()
+        told = self.ask("start_chat", job="1", helper="2", task="Полей")
+        self.assertIn("Do not begin another one", told["next"])
+        self.refused("board.lead_busy", self.ask, "start_chat", job="1", helper="2", task="Полей")
+        key, ear = (self.board.leads.all[0]["jobs"][0]["chat"][k] for k in ("try", "ear"))
+        words = self.calls[0][1]["input"].decode()
+        self.assertIn(key, words)
+        self.assertIn(self.board.leads.ear_paper(ear).name, " ".join(self.calls[0][0]))
+        self.chat(self.full, (0.01, "user", words), (0, "agent", "Полил."), cwd=self.given["folder"])
+        self.board.refresh()
+        chat = self.board.leads.all[0]["jobs"][0]["chat"]
+        self.assertEqual((chat["session"], self.board.leads.ears.session(ear)), (self.full, self.full))
+
+    def test_a_refused_start_leaves_all_as_it_was(self):
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        self.ask("start_chat", job="1", helper="1", task="Полей")
+        self.answered(1, "Полил.")
+        before = json.dumps(self.board.leads.all[0]["jobs"])
+        self.answer = (1, "", "Workspace not trusted")
+        self.refused("board.not_trusted", self.ask, "start_chat", job="1", helper="2", task="Ещё")
+        self.assertEqual(json.dumps(self.board.leads.all[0]["jobs"]), before)
+        self.restarted()
+        self.assertEqual(json.dumps(self.board.leads.all[0]["jobs"]), before)
+        with unittest.mock.patch.object(self.board.leads, "replace", side_effect=subprocess.TimeoutExpired("claude stop", 40)), self.assertRaises(subprocess.TimeoutExpired):
+            self.ask("start_chat", job="1", helper="2", task="Ещё")         # the earlier chat could not be stopped: no other one was begun
+        self.assertEqual(json.dumps(self.board.leads.all[0]["jobs"]), before)
+
+    def test_an_architect_is_written_down_first(self):
+        with self.no_room():
+            self.refused("board.not_saved", self.lead)
+        self.assertEqual((self.begun, self.board.leads.all), ([], []))
+        with self.no_room(1):
+            session = self.lead()
+            self.restarted()
+        self.assertEqual((len(self.begun), self.board.leads.all[0]["chat"]["session"]), (1, None))
+        self.refused("board.is_starting", self.lead)         # the same press after a new start
+        self.assertEqual(self.shown()["stage"], "works")
+        self.in_log(0)
+        self.assertEqual(self.board.leads.all[0]["chat"]["session"], session)
+        self.assertEqual((self.lead(), len(self.begun)), (session, 1))
+
+    def test_an_architect_that_is_not_seen(self):
+        """The person sees why, and may close the work or go on with another one."""
+        with self.no_room(1):
+            self.lead()
+            self.restarted()
+        self.board.refresh()
+        self.later(3 * leading.FRESH)
+        told = self.shown()
+        self.assertEqual((told["stage"], told["text"]), ("stopped", texts.say("board.lead_not_seen")))
+        self.board.refresh()
+        self.board.leads.press({"id": told["id"], "what": "stop"})
+        self.lead(key="press-0002", lead={"again": told["id"]})
+        self.assertEqual((len(self.begun), len(self.board.leads.all), len(self.board.leads.all[0]["past"])), (2, 1, 1))
+
+    def test_another_architect_that_is_refused(self):
+        """The earlier one stays, with the words it has not read."""
+        self.led(1)
+        self.board.sender.kill = lambda process: setattr(process, "over", 1)
+        self.assertEqual(self.board.leads.reply({"session": CODEX.format(0), "text": "И розы", "files": [], "key": "press-word-1"})["state"], "waits")
+        self.board.leads.press({"id": self.shown()["id"], "what": "stop"})
+        before, begin = json.dumps(self.board.leads.all), self.board.sender.begin
+        self.board.sender.begin = unittest.mock.Mock(side_effect=texts.Refusal("board.not_started", error="x"))
+        again = lambda: self.lead(key="press-0002", lead={"again": self.board.leads.all[0]["id"]})
+        self.refused("board.not_started", again)
+        self.assertEqual(json.dumps(self.board.leads.all), before)
+        self.board.sender.begin = begin
+        session = again()
+        words = self.board.leads.all[0]["words"]
+        self.assertEqual([(w["session"], bool(w.get("read"))) for w in words], [(session, True)])
+        self.assertIn("И розы", self.begun[-1][1])
+
+    def test_a_decision_that_is_not_written_is_none(self):
+        self.led(1)
+        self.answered(0, "Раздал.")
+        self.answered(1, "Полил.")
+        with self.no_room():
+            self.refused("board.not_saved", self.ask, "accept", job="1", checked="мокро")
+            self.refused("board.not_saved", self.ask, "finish", summary="Всё", outcomes=[{"job": "1", "outcome": "by_hand", "text": "Посмотреть"}])
+            self.assertEqual((self.shown()["jobs"][0]["state"], self.shown()["stage"] == "done"), ("done", False))
+        self.ask("finish", summary="Всё", outcomes=[{"job": "1", "outcome": "by_hand", "text": "Посмотреть"}])
+        self.board.leads.all[0]["over"]["at"] += 10          # the made-up logs are a second ahead
+        lead = self.shown()["id"]
+        with self.no_room():
+            self.refused("board.not_saved", self.board.leads.press, {"id": lead, "what": "works", "job": "1"})
+            self.refused("board.not_saved", self.board.leads.press, {"id": lead, "what": "close", "sure": True})
+        self.assertEqual((len(self.board.leads.all), self.board.leads.away), (1, {}))
+        self.board.leads.press({"id": lead, "what": "works", "job": "1"})
+        self.board.leads.press({"id": lead, "what": "close"})
+        self.restarted()
+        self.assertEqual((self.board.leads.all, set(self.board.leads.away)), ([], {CODEX.format(0), CODEX.format(1)}))
+
+    def test_a_word_that_has_gone_is_not_sent_twice(self):
+        self.led(1)
+        self.answered(1, "Полил.")
+        with self.no_room():
+            self.assertEqual(self.ask("tell_chat", job="1", text="И перец", why="сухой")["sent"], "came")
+        self.board.refresh()            # there is room: written by itself
+        self.restarted()
+        self.assertEqual((self.board.leads.all[0]["jobs"][0]["returns"], len(self.replies)), (1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
