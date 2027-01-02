@@ -10,66 +10,66 @@
   {
    "plans": 1,
    "json_ms": {
-    "p50": 2.1,
-    "p95": 2.5,
+    "p50": 1.8,
+    "p95": 2.2,
     "max": 2.8
    },
    "database_and_files_ms": {
-    "p50": 10.9,
-    "p95": 14.3,
-    "max": 21.6
+    "p50": 10.1,
+    "p95": 12.9,
+    "max": 213.9
    },
-   "json_open_ms": 0.6,
-   "database_open_ms": 3.6,
+   "json_open_ms": 0.4,
+   "database_open_ms": 1.5,
    "json_kb": 18,
-   "database_kb": 52
+   "database_kb": 88
   },
   {
    "plans": 10,
    "json_ms": {
-    "p50": 7.0,
-    "p95": 7.9,
-    "max": 77.5
+    "p50": 5.3,
+    "p95": 6.9,
+    "max": 8.5
    },
    "database_and_files_ms": {
-    "p50": 13.7,
-    "p95": 16.3,
-    "max": 1027.0
+    "p50": 12.3,
+    "p95": 14.0,
+    "max": 17.4
    },
-   "json_open_ms": 2.4,
-   "database_open_ms": 6.3,
+   "json_open_ms": 1.6,
+   "database_open_ms": 4.2,
    "json_kb": 180,
-   "database_kb": 204
+   "database_kb": 240
   },
   {
    "plans": 50,
    "json_ms": {
-    "p50": 28.7,
-    "p95": 35.6,
-    "max": 107.9
+    "p50": 20.3,
+    "p95": 27.3,
+    "max": 29.1
    },
    "database_and_files_ms": {
-    "p50": 35.2,
-    "p95": 69.8,
-    "max": 946.4
+    "p50": 23.9,
+    "p95": 93.8,
+    "max": 521.1
    },
-   "json_open_ms": 13.5,
-   "database_open_ms": 23.8,
+   "json_open_ms": 6.6,
+   "database_open_ms": 14.1,
    "json_kb": 904,
-   "database_kb": 864
+   "database_kb": 900
   }
  ],
  "killed_json": {
   "killed": 40,
-  "changes": 372,
+  "changes": 835,
   "cannot_be_read": 0,
-  "two_parts_do_not_agree": 11,
+  "two_parts_do_not_agree": 18,
   "went_back": 0,
   "taken_for_another_version": 0
  },
  "killed_database": {
   "killed": 40,
-  "changes": 171,
+  "changes": 136,
   "cannot_be_read": 0,
   "two_parts_do_not_agree": 0,
   "went_back": 0,
@@ -123,6 +123,58 @@
   {
    "version": "this one",
    "all_is_there": true
+  }
+ ],
+ "behind": [
+  {
+   "version": "v1.31.2-build.0056",
+   "how": "no room",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.31.2-build.0056",
+   "how": "stopped",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.31.1-build.0055",
+   "how": "no room",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.31.1-build.0055",
+   "how": "stopped",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.30.0-build.0053",
+   "how": "no room",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.30.0-build.0053",
+   "how": "stopped",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.28.0-build.0049",
+   "how": "no room",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.28.0-build.0049",
+   "how": "stopped",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.26.0-build.0045",
+   "how": "no room",
+   "both_changes_are_there": true
+  },
+  {
+   "version": "v1.26.0-build.0045",
+   "how": "stopped",
+   "both_changes_are_there": true
   }
  ]
 }

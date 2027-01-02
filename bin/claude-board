@@ -47,6 +47,7 @@ import planning  # noqa: E402
 import projects  # noqa: E402
 import feed  # noqa: E402
 import helpers  # noqa: E402
+import joining  # noqa: E402
 import journal  # noqa: E402
 import keeping  # noqa: E402
 import leading  # noqa: E402
@@ -2340,7 +2341,10 @@ class Board:
     def unsaid(self):
         """Why something the person must not lose is not on the disk, None when all is well."""
         trouble = next(filter(None, (part.trouble for part in (self.leads, self.night, self.builds))), None)
-        return trouble and {"code": trouble.key, "given": {k: str(v)[:300] for k, v in trouble.given.items()}}
+        both = [] if trouble or not self.leads.store else self.leads.store.clashes()
+        if both:            # two versions have changed the same: it is said until the person has taken the files away
+            trouble = texts.Refusal("board.two_versions", files=", ".join(both), folder=self.leads.store.folder)
+        return trouble and {"code": trouble.key, "given": {k: str(v)[:300] for k, v in trouble.given.items()}, **({"clash": True} if both else {})}
 
     def state(self):
         with self.lock:
@@ -2844,7 +2848,7 @@ class Server(ThreadingHTTPServer):
 
 
 def stamp():
-    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, leaving.__file__, linking.__file__, lodging.__file__, storing.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
+    return [os.path.getmtime(f) for f in (__file__, asking.__file__, keeping.__file__, leading.__file__, joining.__file__, leaving.__file__, linking.__file__, lodging.__file__, storing.__file__, night.__file__, planning.__file__, mark.__file__, moving.__file__, spending.__file__, feed.__file__, sending.__file__, journal.__file__, helpers.__file__, watching.__file__, showing.__file__, starting.__file__, texts.__file__, texts.FILE, updated.__file__)]
 
 
 def data_args(folder):

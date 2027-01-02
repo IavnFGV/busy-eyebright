@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(ROOT / "board"), str(ROOT / "skills" / "board")]
+import joining  # noqa: E402
 import keeping  # noqa: E402
 import storing  # noqa: E402
 import texts  # noqa: E402
@@ -226,6 +227,129 @@ class StoreCase(unittest.TestCase):
         (self.home / "board-leads.json").write_bytes(before)
         self.assertEqual(self.both()[0], [self.lead("a")])
 
+    # The file is behind the database, and an earlier version goes on from it
+
+    WAYS = "no room", "no room twice", "stopped", "not replaced", "not replaced twice, then stopped before the database"
+
+    def lag(self, how, first, last):
+        """first is in both, last only in the database. The program is gone after that."""
+        store = self.store()
+        store.save(first)
+        between = {name: {**rows} for name, rows in last.items()}
+        between["board-led"]["between"] = [1, "x"]
+        no = unittest.mock.patch.object(os, "replace", side_effect=PermissionError("held by another program"))
+        if how.startswith("no room"):
+            with self.no_room(files=True):
+                if "twice" in how:
+                    store.save(between)
+                store.save(last)
+        elif how == "stopped":
+            with unittest.mock.patch.object(storing.Store, "deliver", side_effect=Stop), self.assertRaises(Stop):
+                store.save(last)
+        else:
+            with no:
+                if "twice" in how:
+                    store.save(between)
+                store.save(last)
+                if "stopped" in how:
+                    with unittest.mock.patch.object(storing.Store, "commit", side_effect=Stop), self.assertRaises(Stop):
+                        store.save(between)
+        self.assertEqual(self.old("board-leads"), list(first["board-leads"].values()), how)
+
+    def ways(self):
+        for how in self.WAYS:
+            with tempfile.TemporaryDirectory() as folder, self.subTest(how):
+                self.home = Path(folder)
+                yield how
+
+    def tried(self, key="two", **more):
+        return self.lead(key, chat={"session": "s-" + key}, jobs=[{"id": "1", "title": "Полить", "state": "given", "chat": {"agent": "codex", "session": None, "try": "call-7", "begins": 5}}], **more)
+
+    def test_an_earlier_version_goes_on_from_a_file_that_was_behind(self):
+        for how in self.ways():
+            self.lag(how, self.rows(self.lead("one"), self.lead("three"), s=[1, "x"]), self.rows(self.lead("one"), self.tried(), s=[1, "x"], three=[2, "Сад three"]))       # one more begun, one closed
+            plans = self.old("board-leads")
+            plans[0]["title"] = "Из прежней версии"
+            self.old("board-leads", [*plans, self.lead("four")])
+            self.old("board-led", {**self.old("board-led"), "five": [3, "Сад five"]})
+            for _ in range(2):              # and it stays so
+                store = self.store()
+                leads, away = self.both(store)
+                self.assertEqual(leads, [self.lead("one", title="Из прежней версии"), self.tried(), self.lead("four")])
+                self.assertEqual(away, {"s": [1, "x"], "three": [2, "Сад three"], "five": [3, "Сад five"]})
+                self.assertEqual((store.trouble, store.clashes()), (None, []))
+                self.assertEqual((self.old("board-leads"), self.old("board-led")), (leads, away))
+            plans = self.old("board-leads")[:1]         # now it has seen all of it: what it takes away is meant so
+            self.old("board-leads", plans)
+            self.assertEqual(self.both()[0], plans)
+
+    def test_an_earlier_version_only_writes_the_same_anew(self):
+        for how in self.ways():
+            self.lag(how, self.rows(self.lead("one")), self.rows(self.lead("one", title="Новое"), self.tried()))
+            self.old("board-leads", self.old("board-leads"))
+            store = self.store()
+            self.assertEqual((self.both(store)[0], store.clashes()), ([self.lead("one", title="Новое"), self.tried()], []))
+
+    def test_what_both_have_changed_is_kept_aside(self):
+        for how in self.ways():
+            self.lag(how, self.rows(self.lead("one")), self.rows(self.lead("one", title="Здесь")))
+            self.old("board-leads", [self.lead("one", title="Там")])
+            with self.no_room(True, True):
+                store = self.store()
+                self.assertEqual((self.both(store)[0][0]["title"], bool(store.trouble), store.clashes()), ("Здесь", True, []))       # neither side counts before both are on the disk
+            self.assertEqual(self.old("board-leads")[0]["title"], "Там")
+            store = self.store()
+            self.assertEqual((self.both(store)[0][0]["title"], store.trouble, len(store.clashes())), ("Здесь", None, 1))
+            kept = self.old(store.clashes()[0][:-5])["one"]
+            self.assertEqual([kept[k]["title"] for k in ("before", "here", "earlier_version")], ["Сад one", "Здесь", "Там"])
+            self.assertEqual(len(self.store().clashes()), 1)
+            (self.home / store.clashes()[0]).unlink()           # the person has looked
+            self.assertEqual(self.store().clashes(), [])
+
+    def test_a_stop_while_two_versions_become_one(self):
+        """The merge itself is broken off before and after everything that touches the disk, and goes on at the next start."""
+        real = {"write_bytes": Path.write_bytes, "replace": os.replace, "unlink": Path.unlink, "commit": storing.Store.commit, "admit": storing.Store.admit}
+        for how in self.WAYS:
+            for n in range(60):
+                with tempfile.TemporaryDirectory() as folder:
+                    self.home, left, over = Path(folder), [n], False
+                    self.lag(how, self.rows(self.lead("one"), self.lead("three")), self.rows(self.lead("one"), self.lead("three", title="Здесь"), self.tried()))
+                    self.old("board-leads", [self.lead("one", title="Там"), self.lead("three", title="Там")])
+
+                    def stops(name):
+                        def does(*a, **k):
+                            for act in (None, lambda: real[name](*a, **k)):
+                                told = act and act()
+                                left[0] -= 1
+                                if left[0] == -1:
+                                    raise Stop
+                            return told
+                        return does
+                    with unittest.mock.patch.object(Path, "write_bytes", stops("write_bytes")), unittest.mock.patch.object(os, "replace", stops("replace")), unittest.mock.patch.object(Path, "unlink", stops("unlink")), \
+                            unittest.mock.patch.object(storing.Store, "commit", stops("commit")), unittest.mock.patch.object(storing.Store, "admit", stops("admit")):
+                        try:
+                            self.store()
+                        except Stop:
+                            over = True
+                    store = self.store()
+                    self.assertEqual(([x["title"] for x in self.both(store)[0]], len(store.clashes()), store.trouble), (["Там", "Здесь", "Сад two"], 1, None), (how, n))
+                    self.assertEqual(self.old("board-leads"), self.both(store)[0])
+                    if not over:
+                        break
+            self.assertGreater(n, 8)
+            self.assertFalse(over)
+
+    def test_a_database_of_the_first_format(self):
+        """It does not know what the file that was behind had: nothing is taken for taken out."""
+        self.lag("no room", self.rows(self.lead("one")), self.rows(self.lead("one"), self.tried()))
+        with closing(sqlite3.connect(self.home / "board-state.db")) as db:
+            db.executescript("CREATE TABLE f(name TEXT PRIMARY KEY,now TEXT,was TEXT,behind INTEGER);INSERT INTO f SELECT name,now,was,behind FROM files;DROP TABLE files;ALTER TABLE f RENAME TO files;PRAGMA user_version=1")
+        self.old("board-leads", [self.lead("one"), self.lead("four")])
+        self.assertEqual([x["id"] for x in self.both()[0]], ["one", "two", "four"])
+        self.assertEqual(self.both()[0][1], self.tried())
+        with closing(sqlite3.connect(self.home / "board-state.db")) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], storing.VERSION)
+
     def test_only_the_latest_copies_stay(self):
         for n in range(6):
             self.old("board-leads", [self.lead(str(n))])
@@ -281,6 +405,98 @@ class StoreCase(unittest.TestCase):
     def test_half_of_a_letter(self):
         self.store().save(self.rows(self.lead("a", title="\ud83c")))
         self.assertEqual((self.both()[0][0]["title"], self.old("board-leads")[0]["title"]), ("\ud83c",) * 2)
+
+
+class JoinCase(unittest.TestCase):
+    """One work that both versions have changed. board/joining.py"""
+
+    def setUp(self):
+        self.base = {"id": "a", "title": "Сад", "token": "t0", "chat": self.chat("arch"), "heard": {"1": "x"}, "jobs": [self.job("1", "Полить", "s1"), self.job("2", "Посадить")], "words": []}
+
+    def chat(self, session, **more):
+        return {"agent": "codex", "session": session, "asked": 10, **more}
+
+    def job(self, key, title, session=None, **more):
+        return {"id": key, "title": title, "state": "given" if session else "wait", **({"chat": self.chat(session)} if session else {}), **more}
+
+    def copy(self, **more):
+        return {**json.loads(json.dumps(self.base)), **more}
+
+    def join(self, ours, theirs, clash):
+        made, told = joining.lead(self.base, ours, theirs)
+        self.assertEqual(told, clash)
+        return made
+
+    def begun(self, lead, n, **chat):
+        job = lead["jobs"][n]
+        job.update(state="given", past=[*job.get("past", []), *([job["chat"]] if job.get("chat") else [])], chat=self.chat(None, **chat))
+        return lead
+
+    def test_different_jobs(self):
+        ours, theirs = self.begun(self.copy(), 1, **{"try": "call-7", "begins": 5}), self.copy(title="Большой сад", heard={"1": "y"})
+        theirs["jobs"][0].update(state="ok", said="Полито")
+        made = self.join(ours, theirs, False)
+        self.assertEqual((made["title"], made["heard"], made["jobs"]), ("Большой сад", {"1": "y"}, [theirs["jobs"][0], ours["jobs"][1]]))
+
+    def test_notes_of_the_board_are_no_quarrel(self):
+        ours, theirs = self.copy(letters=3, heard={"1": "y"}), self.copy(letters=5, heard={"1": "z"})
+        ours["chat"]["asked"], theirs["chat"]["asked"] = 20, 30
+        made = self.join(ours, theirs, False)
+        self.assertEqual((made["letters"], made["chat"]["asked"]), (5, 30))
+
+    def test_two_chats_for_one_job(self):
+        """The earlier version did not see that a chat was begun here, and has begun its own."""
+        ours, theirs = self.begun(self.copy(), 1, **{"try": "call-7", "begins": 5}), self.copy()
+        theirs["jobs"][1] = self.job("2", "Посадить", "s9")
+        job = self.join(ours, theirs, True)["jobs"][1]
+        self.assertEqual((job["chat"]["try"], [c["session"] for c in job["past"]], job["state"], job["clash"]), ("call-7", ["s9"], "given", True))
+
+    def test_accepted_there_and_begun_anew_here(self):
+        ours, theirs = self.begun(self.copy(), 0, **{"try": "call-7", "begins": 5}), self.copy()
+        theirs["jobs"][0].update(state="ok", said="Полито")
+        job = self.join(ours, theirs, True)["jobs"][0]
+        self.assertEqual((job["state"], job["chat"]["try"], [c["session"] for c in job["past"]], job["clash"]), ("given", "call-7", ["s1"], True))
+        job = self.join(theirs, ours, True)["jobs"][0]          # the other way round the chat that goes on counts too
+        self.assertEqual((job["state"], job["chat"]["try"], job["clash"]), ("given", "call-7", True))
+
+    def test_taken_out_there_and_begun_here(self):
+        ours, theirs = self.begun(self.copy(), 1, **{"try": "call-7", "begins": 5}), self.copy()
+        del theirs["jobs"][1]
+        self.assertEqual(self.join(ours, theirs, True)["jobs"][1]["chat"]["try"], "call-7")
+        self.assertEqual(len(self.join(self.copy(), theirs, False)["jobs"]), 1)
+
+    def test_one_number_for_two_new_jobs(self):
+        ours, theirs = self.copy(), self.copy(heard={"1": "x", "3": "s9|"})
+        ours["jobs"].append(self.job("3", "Сажать розы", "s8"))
+        theirs["jobs"].append(self.job("3", "Сажать астры", "s9"))
+        made = self.join(ours, theirs, True)
+        self.assertEqual([(j["id"], j["title"], bool(j.get("clash"))) for j in made["jobs"][2:]], [("3", "Сажать розы", False), ("4", "Сажать астры", True)])
+        self.assertEqual(made["heard"], {"1": "x", "4": "s9|"})
+
+    def test_closed_by_one(self):
+        quiet, loud = self.copy(letters=4), self.begun(self.copy(), 1, **{"try": "call-7"})
+        self.assertEqual(joining.lead(self.base, quiet, None), (None, False))
+        self.assertEqual(joining.lead(self.base, None, quiet), (None, False))
+        self.assertEqual(joining.lead(self.base, loud, None), (loud, True))         # a chat may go on there
+        self.assertEqual(joining.lead(self.base, None, loud), (None, True))
+
+    def test_words_find_the_chat_that_goes_on(self):
+        word = lambda key, session, **more: {"id": key, "session": session, "text": key, "files": [], "at": 1, **more}
+        self.base["words"] = [word("back", "s1"), word("read", "s1")]
+        ours, theirs = self.copy(words=[word("read", "s1")]), self.copy(words=[word("back", "s1"), word("read", "s1", read=9), word("new", "s1")])
+        self.begun(ours, 0, **{"try": "call-7", "after": "s1"})
+        made = self.join(ours, theirs, False)
+        self.assertEqual([(w["id"], w["session"], w.get("read")) for w in made["words"]], [("read", "s1", 9), ("new", "s1", None)])        # a new chat gets all that is for the one before it
+        ours["jobs"][0]["chat"] = self.chat("s5")
+        self.assertEqual([w["session"] for w in self.join(ours, theirs, False)["words"]], ["s1", "s5"])
+
+    def test_two_architects(self):
+        ours, theirs = self.copy(token="t1", chat=self.chat("new"), past=[self.chat("arch")]), self.copy(token="t2", chat=self.chat("other"), past=[self.chat("arch")])
+        made = self.join(ours, theirs, True)
+        self.assertEqual((made["token"], made["chat"]["session"], [c["session"] for c in made["past"]]), ("t1", "new", ["arch", "other"]))
+
+    def test_not_built_as_we_know_it(self):
+        self.assertEqual(joining.lead({"id": "a"}, {"id": "a", "x": 1}, {"id": "a", "x": 2}), ({"id": "a", "x": 1}, True))
 
 
 if __name__ == "__main__":

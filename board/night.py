@@ -8,6 +8,7 @@ With `force` a doubt is waited for only an hour after the last sign of life, the
 import threading
 import time
 
+import joining
 import storing
 import texts
 
@@ -51,7 +52,7 @@ class Night:
         self.lock, self.acting, self.last, self.lost = threading.RLock(), set(), 0, None
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
         try:
-            self.store = storing.Store(file.parent, {file.stem: dict})
+            self.store = storing.Store(file.parent, {file.stem: dict}, whole=joining.night)
             self.now = self.store.read(file.stem)
         except OSError as error:
             self.now, self.lost = {}, texts.Refusal("board.not_saved", error=error)

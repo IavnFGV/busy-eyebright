@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 
+import joining
 import journal
 import keeping
 import leaving
@@ -129,9 +130,11 @@ class Leads:
         self.begin = lambda job: threading.Thread(target=job, daemon=True).start()
         # away: {chat: [when its work was put away, its name]}: they must not come out into the columns. The architect itself stays there, it has 0 for the time and then its jobs
         try:
-            self.store = storing.Store(folder, {"board-leads": list, "board-led": dict})
+            self.store = storing.Store(folder, {"board-leads": list, "board-led": dict}, {"board-leads": joining.lead, "board-led": joining.put_away})
             self.all = list(self.store.read("board-leads", lambda x: isinstance(x, dict) and x.get("id") and isinstance(x.get("jobs"), list) and isinstance(x.get("chat"), dict)).values())
             self.away = self.store.read("board-led", lambda x: isinstance(x, list) and len(x) in (2, 3))
+            live = {c.get("session") for x in self.all for c in self.chats(x)}
+            self.away = {k: x for k, x in self.away.items() if k not in live}           # an earlier version has closed a work that went on here: it is not hidden
         except OSError as error:
             self.all, self.away, self.lost = [], {}, error
         self.known()
@@ -1072,7 +1075,8 @@ class Leads:
             ended = state in ("hand", "undone", "bug")
             name = {"ok": "accepted by the person" if j.get("yours") else "accepted", "wait": "not started", "hand": "waits for the person to check", "undone": "not done", "left": "not accepted", "bug": "returned by the person"}
             rows.append({"job": j["id"], "title": j["title"], "state": name.get(state, state), "about": (words if ended else j.get("said")) or "", **({"last_words": short(words, 600)} if words and state != "ok" and not ended else {}),
-                         **({"helper": self.name(j["chat"])} if j.get("chat") else {}), **({"folder": j["folder"]} if j.get("folder") else {})})
+                         **({"helper": self.name(j["chat"])} if j.get("chat") else {}), **({"folder": j["folder"]} if j.get("folder") else {}),
+                         **({"two_versions": [c.get("session") or c.get("try") for c in self.past({"jobs": [j]})]} if j.get("clash") else {})})
         put = [self.board.items[m]["title"] for m in lead.get("put") or [] if m in self.board.items]
         return {"goal": lead["title"], "jobs": rows, **({"left_for_later": put} if put else {})}
 
@@ -1167,6 +1171,10 @@ class Leads:
         with self.lock:
             if self.job(job, cards)[0] in WORKS or place in self.starting:
                 raise texts.Refusal("board.lead_busy")
+            if job.get("clash") in (True, key):          # the same call may come twice; only another one says that it was understood
+                with self.deciding(job):
+                    job["clash"] = key
+                raise texts.Refusal("board.lead_clash", chats=", ".join(c["session"] or c.get("try") or "?" for c in [*job.get("past", []), *([job["chat"]] if job.get("chat") else [])]) or "–")
             if sum(self.job(j, cards)[0] in WORKS or (lead["id"], j["id"]) in self.starting for j in lead["jobs"]) >= AT_ONCE:
                 raise texts.Refusal("board.lead_many", n=AT_ONCE)
             if lead.get("used", 0) >= MOST:
@@ -1180,6 +1188,7 @@ class Leads:
             earlier = job.get("chat")
             chat = {**h, "copy": copy, **self.intent(key, h["agent"]), **({"after": self.behind(earlier)} if earlier else {}), **({"brings": [w["id"] for w in words]} if words else {})}
             with self.deciding(job):        # not written down – not begun
+                job.pop("clash", None)
                 job.update(state="given", folder=folder if folder != lead["folder"] else None, chat=chat, past=[*job.get("past", []), *([earlier] if earlier else [])])
             session, tried = None, False
             try:
@@ -1269,6 +1278,7 @@ class Leads:
                 read = lead.get("heard", {}).get(job["id"], "").startswith(f"{chat.get('session')}|{chat.get('asked')}|")
                 card = self.card(chat.get("session"), self.board.data.get("cards") or []) or {}
                 job["taken"] = read and self.told_at(lead, job) or max(time.time(), card.get("user") or 0, self.board.answer(chat.get("session"))["at"])
+            job.pop("clash", None)
             job.update(state="ok", said=checked, end=None, bug=None, yours=False, marks=self.marks(a))
         self.close_marks(lead, job["marks"], checked)
         self.board.show_leads()

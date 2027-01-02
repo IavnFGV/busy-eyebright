@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(ROOT / "board"), str(ROOT / "skills" / "board")]
+import joining  # noqa: E402
 import keeping  # noqa: E402
 import storing  # noqa: E402
 import texts  # noqa: E402
@@ -107,10 +108,11 @@ def killed(folder, how):
                 store = storing.Store(folder, KINDS)
                 leads, away = list(store.read("board-leads").values()), store.read("board-led")
             else:
-                leads, away = (json.loads((folder / f"{name}.json").read_text(encoding="utf-8")) for name in KINDS)
-            apart += {x["n"] for x in leads} != {away["n"]}
-            back += away["n"] < last
-            last = away["n"]
+                leads, away = (json.loads(file.read_text(encoding="utf-8")) if file.exists() else kind() for file, kind in ((folder / f"{name}.json", kind) for name, kind in KINDS.items()))
+            now = away.get("n", 0)          # killed before the very first change: there is nothing yet
+            apart += ({x["n"] for x in leads} or {0}) != {now}
+            back += now < last
+            last = now
         except (OSError, ValueError, KeyError, sqlite3.Error):
             damaged += 1
     return {"killed": KILLS, "changes": last, "cannot_be_read": damaged, "two_parts_do_not_agree": apart, "went_back": back, "taken_for_another_version": len(list(folder.glob("*.before-*")))}
@@ -187,6 +189,34 @@ def versions(work):
         right = told == {"works": 2, "titles": [title, every[1]["title"]], "jobs": 10, "chats": 11, "words": ["И розы тоже"], "unknown_fields": True, "put_away": 1, "begun_before_the_stop": "works", "its_key": "call-0001", "night": "closed", "begun_here": 0}
         found.append({"version": name, "all_is_there": right, **({} if right else {"told": told})})
         title = f"Сад после {n}"
+    return {"versions": found, "behind": behind(work, [t for t in earlier if t], env, home)}
+
+
+def behind(work, tags, env, home):
+    """The file is one change behind the database: a helper and a second work were begun here, and the night was ended. Then an earlier version goes on from the file."""
+    kinds, settle, found = {**KINDS, "board-night": dict}, {"board-leads": joining.lead, "board-led": joining.put_away}, []
+    for tag in tags:
+        for how in ("no room", "stopped"):
+            folder = work / f"behind-{tag}-{how[:2]}"
+            folder.mkdir()
+            one, two = plans(2, 5)
+            one["jobs"][1].update(state="given")
+            one["words"] = []
+            on = {"since": 10, "seen": 20, "restart": True, "off": True, "force": True, "chats": {}}
+            rows = lambda *leads, night: {"board-leads": {x["id"]: x for x in leads}, "board-led": {"s": [1, "Сад"]}, "board-night": night}
+            store = storing.Store(folder, kinds)
+            store.save(rows(one, night=on))
+            helper = {"agent": "codex", "account": None, "model": "x", "copy": False, "session": None, "asked": time.time(), "begins": time.time(), "try": "call-0001"}
+            one = {**one, "jobs": [*one["jobs"], {"id": "6", "title": "Новая грядка", "state": "given", "chat": helper}]}
+            with unittest.mock.patch.object(storing.Store, *(("prepare", lambda *_: False) if how == "no room" else ("deliver", lambda *_: None))):
+                store.save(rows(one, two, night={**on, "over": 30, "why": "person"}))
+            done = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", READS, str(work / tag), str(folder), str(home), tag], capture_output=True, text=True, encoding="utf-8", env=env, timeout=120)
+            begun = json.loads(done.stdout.splitlines()[-1])["begun_here"] if not done.returncode else done.stderr.strip().splitlines()[-1]
+            leads = storing.Store(folder, KINDS, settle)
+            night = storing.Store(folder, {"board-night": dict}, whole=joining.night).read("board-night")
+            kept = list(leads.read("board-leads").values())
+            right = [x["title"] for x in kept] == ["Сад после " + tag, two["title"]] and kept[0]["jobs"][-1].get("chat", {}).get("try") == "call-0001" and bool(night.get("over")) and begun == 0 and not leads.trouble and not leads.clashes()
+            found.append({"version": tag, "how": how, "both_changes_are_there": right, **({} if right else {"begun_here": begun, "titles": [x["title"] for x in kept], "night": night, "clashes": leads.clashes()})})
     return found
 
 
@@ -202,12 +232,13 @@ def main():
         with ThreadPoolExecutor() as pool:
             rest = {"killed_json": pool.submit(killed, work / "killed-json", "json"), "killed_database": pool.submit(killed, work / "killed-database", "database"), "full_disk": pool.submit(full, work / "full"), "versions": pool.submit(versions, work / "versions")}
         found.update({name: job.result() for name, job in rest.items()})
+        found.update(found.pop("versions"))
     text = json.dumps(found, ensure_ascii=False, indent=1)
     print(text, f"\n{time.time() - began:.0f} s", flush=True)
     if a.out:
         a.out.write_text(text + "\n", encoding="utf-8", newline="\n")
     good = not any(found["killed_database"][k] for k in ("cannot_be_read", "two_parts_do_not_agree", "went_back", "taken_for_another_version")) and found["full_disk"]["the_person_is_told"] and found["full_disk"]["both_parts_are_as_before"]
-    return 0 if good and all(v.get("all_is_there") for v in found["versions"]) else 1
+    return 0 if good and all(v.get("all_is_there") for v in found["versions"]) and all(v["both_changes_are_there"] for v in found["behind"]) else 1
 
 
 if __name__ == "__main__":

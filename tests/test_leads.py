@@ -1621,6 +1621,68 @@ console.log(JSON.stringify([mail.a.map(m=>[m.key,m.state,m.files.length]),drawn,
         self.codex(n, (0.01, "user", text or self.begun[n][1]), entry="codex_exec", source="exec", cwd=self.given["folder"])
         self.board.refresh()
 
+    def earlier(self, change, name="board-leads"):
+        """An earlier version has gone on from its file."""
+        file = self.home / f"{name}.json"
+        what = json.loads(file.read_text(encoding="utf-8"))
+        file.write_text(json.dumps(change(what) or what, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def not_seen(self, own):
+        """A helper is begun when the file for an earlier version is behind by this, and then that version changes the work."""
+        self.lead()
+        self.ask("plan", jobs=["Полить", "Посадить"])
+        with unittest.mock.patch.object(board.storing.Store, "prepare", return_value=False):
+            self.ask("start_chat", job="1", helper="1", task="Полей")
+        key, begun = self.board.leads.all[-1]["jobs"][0]["chat"]["try"], len(self.begun)
+
+        def change(leads):
+            leads[-1]["title"] = "Из прежней версии"
+            if own:
+                leads[-1]["jobs"][0].update(state="given", chat={"agent": "codex", "account": None, "model": "gpt-6-luna", "session": CODEX.format(77), "asked": time.time()})
+        self.earlier(change)
+        self.restarted()
+        self.board.refresh()
+        lead = self.board.leads.all[-1]
+        self.assertEqual((lead["title"], lead["jobs"][0]["chat"]["try"], len(self.begun)), ("Из прежней версии", key, begun))
+        self.refused("board.lead_busy", self.ask, "start_chat", job="1", helper="1", task="Полей")
+        self.assertEqual((self.board.unsaid() or {}).get("code"), "board.two_versions" if own else None)
+        return lead, begun
+
+    def test_an_earlier_version_did_not_see_the_helper(self):
+        self.not_seen(False)
+
+    def test_an_earlier_version_began_a_second_helper(self):
+        """Nobody begins a third one here without having heard of both."""
+        lead, begun = self.not_seen(True)
+        self.assertEqual(self.ask("state")["jobs"][0]["two_versions"], [CODEX.format(77)])
+        self.later(600)             # the chat is not seen: now another one could be begun
+        self.board.sender.running.clear()
+        call = {"token": lead["token"], "tool": "start_chat", "given": {"job": "1", "helper": "1", "task": "Полей"}, "key": "call-again"}
+        for _ in range(2):          # an answer may be lost, and the same call comes again
+            self.board.leads.saw = 1        # the logs were read long ago
+            self.refused("board.lead_clash", self.board.leads.call, call)
+            self.restarted()
+        self.board.leads.saw = 1
+        self.assertEqual(len(self.begun), begun)
+        self.board.leads.call({**call, "key": "call-sure"})
+        self.assertEqual((len(self.begun), self.board.leads.all[-1]["jobs"][0].get("clash")), (begun + 1, None))
+
+    def test_closed_by_an_earlier_version_while_a_helper_begins(self):
+        """It did not see the chat, and put the work away: the work stays, and its chats are not hidden."""
+        self.lead()
+        self.ask("plan", jobs=["Полить"])
+        architect = self.board.leads.all[0]["chat"]["session"]
+        with unittest.mock.patch.object(board.storing.Store, "prepare", return_value=False):
+            self.ask("start_chat", job="1", helper="1", task="Полей")
+        self.earlier(lambda leads: leads.clear())
+        board.keeping.write(self.home / "board-led.json", {architect: [0, "Сад", {"id": "x", "jobs": [], "marks": {}}], "other": [1, "Другая"]})
+        for _ in range(2):
+            self.restarted()
+            self.assertEqual(([j["state"] for j in self.board.leads.all[0]["jobs"]], list(self.board.leads.away)), (["given"], ["other"]))
+            self.assertEqual(self.board.unsaid()["code"], "board.two_versions")
+            self.board.leads.keep()
+        self.assertEqual(json.loads((self.home / "board-led.json").read_text(encoding="utf-8")), {"other": [1, "Другая"]})
+
     def test_no_room_no_helper(self):
         self.lead()
         self.ask("plan", jobs=["Полить"])
