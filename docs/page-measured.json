@@ -1,0 +1,328 @@
+{
+ "before": "d0eaf78",
+ "after": "ce8fab7",
+ "day": "2027-01-02",
+ "processors": 8,
+ "look": {
+  "today": {
+   "plans": 3,
+   "looks": 47,
+   "same": 47,
+   "differ": []
+  },
+  "1.31.2": {
+   "plans": 3,
+   "looks": 47,
+   "same": 47,
+   "differ": []
+  },
+  "1.26.0": {
+   "plans": 3,
+   "looks": 47,
+   "same": 47,
+   "differ": []
+  }
+ },
+ "cost": [
+  {
+   "chats": 200,
+   "plans": 10,
+   "cards": 41,
+   "before": [
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 52.5,
+      "draw_p95_ms": 73.8,
+      "plans_ms": 38.9,
+      "changes": 4,
+      "new_nodes": 1721
+     },
+     "plan_is_the_same_node": false,
+     "own_job": {
+      "draw_ms": 48.3,
+      "draw_p95_ms": 56.7,
+      "plans_ms": 37.2,
+      "changes": 4,
+      "new_nodes": 1721
+     }
+    },
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 47.8,
+      "draw_p95_ms": 62.8,
+      "plans_ms": 34.5,
+      "changes": 4,
+      "new_nodes": 1721
+     },
+     "plan_is_the_same_node": false,
+     "own_job": {
+      "draw_ms": 45.1,
+      "draw_p95_ms": 53.7,
+      "plans_ms": 34.1,
+      "changes": 4,
+      "new_nodes": 1721
+     }
+    }
+   ],
+   "after": [
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 16.2,
+      "draw_p95_ms": 19.7,
+      "plans_ms": 2.1,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": true,
+     "own_job": {
+      "draw_ms": 14.5,
+      "draw_p95_ms": 16.9,
+      "plans_ms": 1.8,
+      "changes": 8,
+      "new_nodes": 3
+     }
+    },
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 14.3,
+      "draw_p95_ms": 17.4,
+      "plans_ms": 1.8,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": true,
+     "own_job": {
+      "draw_ms": 13.4,
+      "draw_p95_ms": 15.4,
+      "plans_ms": 1.7,
+      "changes": 8,
+      "new_nodes": 3
+     }
+    }
+   ]
+  },
+  {
+   "chats": 800,
+   "plans": 0,
+   "cards": 160,
+   "before": [
+    {
+     "jobs": 0,
+     "another_card": {
+      "draw_ms": 22,
+      "draw_p95_ms": 27.4,
+      "plans_ms": 0,
+      "changes": 3,
+      "new_nodes": 1
+     },
+     "plan_is_the_same_node": null,
+     "own_job": null
+    },
+    {
+     "jobs": 0,
+     "another_card": {
+      "draw_ms": 21.7,
+      "draw_p95_ms": 27.8,
+      "plans_ms": 0,
+      "changes": 3,
+      "new_nodes": 1
+     },
+     "plan_is_the_same_node": null,
+     "own_job": null
+    }
+   ],
+   "after": [
+    {
+     "jobs": 0,
+     "another_card": {
+      "draw_ms": 21.8,
+      "draw_p95_ms": 28.8,
+      "plans_ms": 0,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": null,
+     "own_job": null
+    },
+    {
+     "jobs": 0,
+     "another_card": {
+      "draw_ms": 23.6,
+      "draw_p95_ms": 32.4,
+      "plans_ms": 0,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": null,
+     "own_job": null
+    }
+   ]
+  },
+  {
+   "chats": 800,
+   "plans": 10,
+   "cards": 160,
+   "before": [
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 63.3,
+      "draw_p95_ms": 74.9,
+      "plans_ms": 38.2,
+      "changes": 4,
+      "new_nodes": 1790
+     },
+     "plan_is_the_same_node": false,
+     "own_job": {
+      "draw_ms": 71.8,
+      "draw_p95_ms": 110.1,
+      "plans_ms": 41,
+      "changes": 4,
+      "new_nodes": 1790
+     }
+    },
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 65.7,
+      "draw_p95_ms": 126.5,
+      "plans_ms": 39.1,
+      "changes": 4,
+      "new_nodes": 1790
+     },
+     "plan_is_the_same_node": false,
+     "own_job": {
+      "draw_ms": 69.1,
+      "draw_p95_ms": 108,
+      "plans_ms": 41.5,
+      "changes": 4,
+      "new_nodes": 1790
+     }
+    }
+   ],
+   "after": [
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 31.3,
+      "draw_p95_ms": 52.3,
+      "plans_ms": 2,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": true,
+     "own_job": {
+      "draw_ms": 29.4,
+      "draw_p95_ms": 36.2,
+      "plans_ms": 2.1,
+      "changes": 8,
+      "new_nodes": 3
+     }
+    },
+    {
+     "jobs": 100,
+     "another_card": {
+      "draw_ms": 27.1,
+      "draw_p95_ms": 102.5,
+      "plans_ms": 2.1,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": true,
+     "own_job": {
+      "draw_ms": 30.4,
+      "draw_p95_ms": 58.3,
+      "plans_ms": 2,
+      "changes": 8,
+      "new_nodes": 3
+     }
+    }
+   ]
+  },
+  {
+   "chats": 800,
+   "plans": 40,
+   "cards": 161,
+   "before": [
+    {
+     "jobs": 400,
+     "another_card": {
+      "draw_ms": 172.9,
+      "draw_p95_ms": 214.6,
+      "plans_ms": 143.8,
+      "changes": 4,
+      "new_nodes": 6880
+     },
+     "plan_is_the_same_node": false,
+     "own_job": {
+      "draw_ms": 173.6,
+      "draw_p95_ms": 236.3,
+      "plans_ms": 144.1,
+      "changes": 4,
+      "new_nodes": 6880
+     }
+    },
+    {
+     "jobs": 400,
+     "another_card": {
+      "draw_ms": 193.2,
+      "draw_p95_ms": 230.2,
+      "plans_ms": 146.1,
+      "changes": 4,
+      "new_nodes": 6880
+     },
+     "plan_is_the_same_node": false,
+     "own_job": {
+      "draw_ms": 180.2,
+      "draw_p95_ms": 222,
+      "plans_ms": 148,
+      "changes": 4,
+      "new_nodes": 6880
+     }
+    }
+   ],
+   "after": [
+    {
+     "jobs": 400,
+     "another_card": {
+      "draw_ms": 44.1,
+      "draw_p95_ms": 49.8,
+      "plans_ms": 10.6,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": true,
+     "own_job": {
+      "draw_ms": 45.7,
+      "draw_p95_ms": 58.6,
+      "plans_ms": 10.7,
+      "changes": 8,
+      "new_nodes": 3
+     }
+    },
+    {
+     "jobs": 400,
+     "another_card": {
+      "draw_ms": 48.8,
+      "draw_p95_ms": 75.2,
+      "plans_ms": 10.6,
+      "changes": 0,
+      "new_nodes": 0
+     },
+     "plan_is_the_same_node": true,
+     "own_job": {
+      "draw_ms": 46.9,
+      "draw_p95_ms": 52.6,
+      "plans_ms": 10.2,
+      "changes": 8,
+      "new_nodes": 3
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -244,6 +244,7 @@ public sealed class Tests
         Assert.Contains("const TEXTS={\"ru\"", page);
         Assert.DoesNotContain("%TEXTS%", page);
         Assert.Contains("function words(", await client.GetStringAsync(new Uri((await demo.Address)!, "/markdown.js")));
+        Assert.Contains("const ARCHITECTS=", await client.GetStringAsync(new Uri((await demo.Address)!, "/architects.js")));
     }
 
     [Fact]

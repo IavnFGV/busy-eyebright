@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -121,6 +122,27 @@ def quiet(board, folder, places):
     made.leads.port = 1
     OPEN.append(made)
     return made
+
+
+def answer(folder, chats, leads, jobs, lang="ru", live=4):
+    """What the service says to the page about a made-up home and its works of architects. A home that is there already is taken as it is."""
+    board, folder = load(), Path(folder)
+    data, cache = folder / f"stand-{leads}-{jobs}", folder / "cache.json"
+    if not (folder / ".claude").exists():
+        home(folder, chats, 4, live)
+    data.mkdir()
+    if cache.exists():
+        shutil.copy(cache, data / "board-cache.json")
+    (data / "board-leads.json").write_text(json.dumps(plans(leads, jobs, chats), ensure_ascii=False), encoding="utf-8")
+    made = quiet(board, data, [board.Place("Windows" if WIN else "Linux", folder)])
+    try:
+        made.refresh()
+        if (data / "board-cache.json").exists():
+            shutil.copy(data / "board-cache.json", cache)
+        return json.loads(json.dumps(board.texts.translate(made.data, lang)))
+    finally:
+        OPEN.remove(made)
+        made.ledger.close()
 
 
 class Slow:
