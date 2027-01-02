@@ -12,6 +12,8 @@ import night
 import storing
 import texts
 
+storing.SYNC = "OFF"         # nobody pulls the plug here
+
 
 class NightCase(unittest.TestCase):
     def setUp(self):

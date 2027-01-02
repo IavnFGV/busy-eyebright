@@ -130,12 +130,24 @@ def full(name):
         if self.name.startswith(name):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real(self, *a, **k)
-    with unittest.mock.patch.object(Path, "write_text", write):
+    import storing          # plans and the night are in a database since #209, and the files beside it are written in bytes
+    commit, bytes_ = storing.Store.commit, Path.write_bytes
+
+    def change(self, changed, *a):
+        if any(x.startswith(name) for x in changed):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return commit(self, changed, *a)
+
+    def write_bytes(self, *a):
+        if self.name.startswith(name):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return bytes_(self, *a)
+    with unittest.mock.patch.object(Path, "write_text", write), unittest.mock.patch.object(Path, "write_bytes", write_bytes), unittest.mock.patch.object(storing.Store, "commit", change):
         yield
 
 
 def full_disk_at_night(board, folder):
-    """Night.keep waits for OSError, and keeping.write gives texts.Refusal."""
+    """Night.keep waited for OSError, and keeping.write gave texts.Refusal."""
     made, _, _ = pair(board, folder)
     made.night.power = lambda force: None
     made.refresh()
@@ -194,10 +206,16 @@ def architect():
 
 
 def begun_twice(board, folder):
-    """An architect begins a helper, the disk takes nothing after that, and the board is started anew."""
+    """An architect begins a helper, the disk takes nothing after the chat has begun, and the board is started anew."""
     with architect() as (tests, case):
         before, refused = len(case.begun), None
-        with unittest.mock.patch.object(tests.leading.keeping, "write", side_effect=tests.texts.Refusal("board.not_saved", error="full")):
+        real = tests.leading.storing.Store.commit
+
+        def commit(store, *a):
+            if len(case.begun) > before:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(store, *a)
+        with unittest.mock.patch.object(tests.leading.storing.Store, "commit", commit):
             try:
                 case.ask("start_chat", job="1", helper="1", task="Полей")
             except tests.texts.Refusal as error:
@@ -205,8 +223,12 @@ def begun_twice(board, folder):
         first, leads = len(case.begun) - before, tests.leading.Leads(case.board, case.home)       # what a new start reads
         kept = leads.all[-1]["jobs"][0]["state"]
         leads.port, case.board.leads = 8770, leads
-        case.ask("start_chat", job="1", helper="1", task="Полей")
-        return {"broken": len(case.begun) - before == 2, "seen": {"the architect is told": refused, "chats begun by then": first, "the job after a new start": kept, "chats of one job in the end": len(case.begun) - before}}
+        again = None
+        try:
+            case.ask("start_chat", job="1", helper="1", task="Полей")
+        except tests.texts.Refusal as error:
+            again = error.key
+        return {"broken": len(case.begun) - before == 2, "seen": {"the architect is told": refused, "chats begun by then": first, "the job after a new start": kept, "the second time": again, "chats of one job in the end": len(case.begun) - before}}
 
 
 def letters(hours, answer):

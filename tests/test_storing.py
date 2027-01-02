@@ -33,6 +33,9 @@ class StoreCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
+        real = unittest.mock.patch.object(storing, "SYNC", "FULL")          # the tests of the board turn it off for themselves
+        real.start()
+        self.addCleanup(real.stop)
 
     def store(self):
         return storing.Store(self.home, KINDS)

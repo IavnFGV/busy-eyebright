@@ -20,6 +20,7 @@ import texts
 VERSION = 2             # a database of a later version is never written to: then we work from the files, as an earlier version does
 COPIES = 3              # of every file as it was before it was taken in
 WAITS = 5               # seconds for another program that writes
+SYNC = "FULL"           # a change outlives a loss of power too; the tests of the board do without
 ABSENT = ""
 
 
@@ -77,7 +78,7 @@ class Store:
     def connect(self):
         db = sqlite3.connect(str(self.path), timeout=WAITS, isolation_level=None)
         try:
-            db.execute("PRAGMA synchronous=FULL")
+            db.execute(f"PRAGMA synchronous={SYNC}")
         except BaseException:
             db.close()          # Windows does not put aside a file that is open
             raise

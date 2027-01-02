@@ -107,6 +107,7 @@
 ```
 python -X utf8 scripts/storing.py --out docs/storing-measured.json     # около минуты, нужны теги git
 python -X utf8 scripts/tests.py test_storing
+python -X utf8 scripts/core/run.py faults versions                      # дефекты из architecture.md: полный диск и второй чат больше не повторяются
 python -X utf8 scripts/tests.py JoinCase                               # правила сведения
 python -X utf8 scripts/tests.py LeadCase --jobs 8
 ```
