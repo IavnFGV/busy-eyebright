@@ -13,6 +13,7 @@ mark.py close ID [--note N]             answered or finished, in any chat
 mark.py list  [--project P] [--all]
 """
 import argparse
+import errno
 import json
 import os
 import random
@@ -60,15 +61,15 @@ def store(home=None):
 
 
 def read(path):
-    """Items by id, every event laid over the previous one."""
+    """Items by id, every event laid over the previous one. A torn letter spoils only itself, a torn line only its own event."""
     items = {}
     try:
-        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        lines = Path(path).read_bytes().split(b"\n")          # not splitlines(): a title may hold other ends of lines
     except OSError:
         return items
     for line in lines:
         try:
-            event = json.loads(line)
+            event = json.loads(line.decode("utf-8", "replace"))
             item = items.setdefault(event["id"], {})
             if "col" in event:
                 item.pop("closed", None)        # it was about the last move
@@ -81,11 +82,57 @@ def read(path):
     return {i: x for i, x in items.items() if x.get("col") in NAMES and isinstance(x.get("at"), (int, float)) and isinstance(x.get("title"), str)}
 
 
+def append(path, body):
+    """Add the bytes to the end of the file as one action of the system: programs that write at once neither overwrite nor tear each other.
+    There is no lock, so nobody waits for a program that has stopped. How many bytes were written."""
+    if os.name == "nt":
+        import _winapi
+        # open(path, "a") goes to the end and then writes, and another program gets in between. With the right to append only, Windows finds the end itself.
+        append_only, synchronize, share_read_write, open_always, normal = 0x4, 0x100000, 0x3, 4, 0x80
+        try:
+            handle = _winapi.CreateFile(str(path), append_only | synchronize, share_read_write, 0, open_always, normal, 0)
+        except OSError as error:
+            error.filename = str(path)
+            raise
+        try:
+            return _winapi.WriteFile(handle, body)[0]
+        finally:
+            _winapi.CloseHandle(handle)
+    file = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        return os.write(file, body)
+    finally:
+        os.close(file)
+
+
+WHOLE = {}          # {file: its size after a write of ours that nobody came between}: its end is known to be whole
+
+
+def size(path):
+    try:
+        return os.stat(path).st_size
+    except FileNotFoundError:
+        return 0
+
+
+def torn(path):
+    """Whether the last line of a file that is not empty has no end: its writer was stopped, the disk was full, or in Linux it is being written at this moment."""
+    with open(path, "rb") as file:
+        file.seek(-1, os.SEEK_END)
+        return file.read(1) != b"\n"
+
+
 def write(path, event):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as out:
-        out.write(json.dumps(event, ensure_ascii=False) + "\n")
+    body = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8", "replace")
+    # A look at the end costs 20-40 ms in Windows: the antivirus reads a changed file when it is opened for reading. The board writes many marks in a row.
+    before = size(path)
+    if before and before != WHOLE.get(str(path)) and torn(path):
+        body = b"\n" + body         # the torn line stays alone; if it was whole after all, this leaves an empty line, and it is skipped
+    if append(path, body) != len(body):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
+    WHOLE[str(path)] = before + len(body) if size(path) == before + len(body) else None
 
 
 def subject(title):

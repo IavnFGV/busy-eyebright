@@ -249,6 +249,6 @@ installer/           установщик (Inno Setup) и его проверк�
 docs/                имя и рисунок, движение, журнал программы, её расход, журналы Codex и Antigravity
 ```
 
-Как устроен терминал и что в нём взято из VS Code: [docs/terminal.md](docs/terminal.md). По каким признакам видно состояние чатов: [Codex](docs/codex.md), [Antigravity](docs/antigravity.md), [помощники](docs/helpers.md). GitHub проверяет каждый PR, а выпуск – ещё раз целиком. На снимках и в тестах только выдуманные данные.
+Как устроен терминал и что в нём взято из VS Code: [docs/terminal.md](docs/terminal.md). По каким признакам видно состояние чатов: [Codex](docs/codex.md), [Antigravity](docs/antigravity.md), [помощники](docs/helpers.md). Как чаты пишут отметки, не мешая друг другу: [docs/marks.md](docs/marks.md). GitHub проверяет каждый PR, а выпуск – ещё раз целиком. На снимках и в тестах только выдуманные данные.
 
 Лицензия [AGPL-3.0](LICENSE). Как начинать чаты в фоне, подсказали [Mizar](https://github.com/Przemotar/mizar) и [CodeShellManager](https://github.com/umage-ai/CodeShellManager). Подход к работе с терминалом взят из [VS Code](https://github.com/microsoft/vscode), рисует его [xterm.js](https://github.com/xtermjs/xterm.js). Чужие библиотеки перечислены в [THIRD-PARTY.md](THIRD-PARTY.md).

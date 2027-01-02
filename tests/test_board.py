@@ -1836,6 +1836,13 @@ class Case(unittest.TestCase):
         self.assertEqual(list(self.cards()), ["Макет"])
         self.assertEqual([w["id"] for w in self.board.state()["waits"]], ["m1"])
 
+    def test_a_torn_letter_does_not_take_the_cards_away(self):
+        mark.write(self.board.marks, {"id": "m1", "col": "ask", "at": self.now - 400, "project": "garden", "title": "Макет", "q": ["Да?"]})
+        with open(self.board.marks, "ab") as out:
+            out.write(b'{"id": "half", "col": "ask", "title": "\xd0')
+        mark.write(self.board.marks, {"id": "m2", "col": "ask", "at": self.now - 300, "project": "garden", "title": "Имя", "q": ["Да?"]})
+        self.assertEqual(set(self.cards()), {"Макет", "Имя"})
+
     def test_data_folder(self):
         folder = self.home / "other board"
         remote = self.home / "remote"
