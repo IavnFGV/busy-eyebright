@@ -1,0 +1,1281 @@
+{
+ "about": {
+  "version": "1.31.2",
+  "core": "9284b3757ce16d5adfcd024c9816ab9c2a163310",
+  "core_changed_here": false,
+  "day": "2027-01-02",
+  "python": "3.12.10",
+  "system": "Windows-11-10.0.26300-SP0",
+  "processors": 8
+ },
+ "faults": {
+  "a slow reading looks like the end of work": {
+   "broken": true,
+   "seen": {
+    "before": "now",
+    "meanwhile": "ok",
+    "the eye calls the person": false,
+    "the architect is told": "done",
+    "after": "now"
+   }
+  },
+  "a press waits for a Linux and holds the page": {
+   "broken": true,
+   "seen": {
+    "the answer from the memory waited, ms": 2016
+   }
+  },
+  "a Linux out of the list turns the computer off": {
+   "broken": true,
+   "seen": {
+    "turned off after, minutes": 11,
+    "stage of the chat": "done",
+    "the chat is alive": true
+   }
+  },
+  "a Linux whose folders are gone turns the computer off": {
+   "broken": true,
+   "seen": {
+    "turned off after, minutes": 11,
+    "stage of the chat": "done",
+    "the chat is alive": true
+   }
+  },
+  "turned off in the middle of work, #206": {
+   "broken": true,
+   "seen": {
+    "turned off after, hours": 16.1,
+    "closes programs by force": true,
+    "the chat": "works"
+   }
+  },
+  "a full disk stops the reading and the start": {
+   "broken": true,
+   "seen": {
+    "a reading ends with": "Refusal",
+    "a start anew ends with": "Refusal"
+   }
+  },
+  "a full disk of builds stops the night": {
+   "broken": true,
+   "seen": {
+    "the reading ends with": "Refusal",
+    "the night was looked after": false
+   }
+  },
+  "one torn letter in the marks stops the board": {
+   "broken": true,
+   "seen": {
+    "every reading ends with": "UnicodeDecodeError",
+    "cards are shown": false
+   }
+  },
+  "one job begun twice after a full disk": {
+   "broken": true,
+   "seen": {
+    "the architect is told": "board.not_saved",
+    "chats begun by then": 1,
+    "the job after a new start": "wait",
+    "chats of one job in the end": 2
+   }
+  },
+  "a shut way is tried all the night": {
+   "broken": true,
+   "seen": {
+    "tries": 168,
+    "the work is shown as": "waits",
+    "why is shown": true
+   }
+  },
+  "a letter of unknown end is sent again": {
+   "broken": true,
+   "seen": {
+    "letters about one event in six minutes": 6,
+    "different words": 6
+   }
+  },
+  "a question fails while the logs are read": {
+   "broken": false,
+   "seen": {
+    "questions": 5094,
+    "failed": {}
+   }
+  },
+  "one log read by two at once": {
+   "broken": true,
+   "seen": {
+    "tries": 40,
+    "the place of reading is wrong": 40,
+    "right after one more reading": true
+   }
+  }
+ },
+ "storage": {
+  "write": [
+   {
+    "leads": 1,
+    "kb": 17,
+    "json_now_ms": {
+     "n": 60,
+     "p50": 1.54,
+     "p95": 2.64,
+     "max": 2.73
+    },
+    "json_on_disk_for_sure_ms": {
+     "n": 60,
+     "p50": 3.31,
+     "p95": 5.69,
+     "max": 7.88
+    },
+    "database_one_lead_ms": {
+     "n": 60,
+     "p50": 1.32,
+     "p95": 2.1,
+     "max": 2.27
+    },
+    "database_read_all_ms": 0.05
+   },
+   {
+    "leads": 10,
+    "kb": 177,
+    "json_now_ms": {
+     "n": 60,
+     "p50": 5.29,
+     "p95": 6.63,
+     "max": 11.25
+    },
+    "json_on_disk_for_sure_ms": {
+     "n": 60,
+     "p50": 6.69,
+     "p95": 9.08,
+     "max": 9.41
+    },
+    "database_one_lead_ms": {
+     "n": 60,
+     "p50": 1.2,
+     "p95": 1.74,
+     "max": 2.32
+    },
+    "database_read_all_ms": 1.08
+   },
+   {
+    "leads": 50,
+    "kb": 889,
+    "json_now_ms": {
+     "n": 60,
+     "p50": 21.23,
+     "p95": 31.42,
+     "max": 32.57
+    },
+    "json_on_disk_for_sure_ms": {
+     "n": 60,
+     "p50": 29.3,
+     "p95": 41.53,
+     "max": 317.48
+    },
+    "database_one_lead_ms": {
+     "n": 60,
+     "p50": 1.46,
+     "p95": 3.32,
+     "max": 11.1
+    },
+    "database_read_all_ms": 6.12
+   }
+  ],
+  "killed": {
+   "json": {
+    "killed": 40,
+    "cannot be read": 0,
+    "two parts do not agree": 19
+   },
+   "database": {
+    "killed": 40,
+    "cannot be read": 0,
+    "two parts do not agree": 0
+   }
+  },
+  "full_disk": {
+   "json": {
+    "says": "board.not_saved",
+    "the old one is whole": true
+   },
+   "database": {
+    "says": "database or disk is full",
+    "the old one is whole": true
+   }
+  },
+  "json_at_once": {
+   "two writers": {
+    "written": 1110,
+    "failed": {
+     "PermissionError": 787,
+     "FileNotFoundError": 28
+    }
+   },
+   "a writer and a reader": {
+    "written": 223,
+    "failed": {
+     "PermissionError": 1148
+    }
+   }
+  },
+  "marks_of_many_programs": {
+   "500 each without a pause": {
+    "written": 4000,
+    "whole": 2062,
+    "can be read": true
+   },
+   "2 at the same moment, one each": {
+    "times": 20,
+    "times something was lost": 2,
+    "times the file could not be read": 0
+   },
+   "8 at the same moment, one each": {
+    "times": 20,
+    "times something was lost": 20,
+    "times the file could not be read": 0
+   }
+  }
+ },
+ "versions": [
+  {
+   "version": "this one",
+   "leads": 2,
+   "jobs": 10,
+   "chats": 12,
+   "words": 2,
+   "ears": 2,
+   "unknown_kept": true,
+   "cards": 5,
+   "requests": 60
+  },
+  {
+   "version": "v1.31.1-build.0055",
+   "leads": 2,
+   "jobs": 10,
+   "chats": 12,
+   "words": 2,
+   "ears": 2,
+   "unknown_kept": true,
+   "cards": 5,
+   "requests": 60
+  },
+  {
+   "version": "v1.30.0-build.0053",
+   "leads": 2,
+   "jobs": 10,
+   "chats": 12,
+   "words": 2,
+   "ears": 2,
+   "unknown_kept": true,
+   "cards": 5,
+   "requests": 60
+  },
+  {
+   "version": "v1.28.0-build.0049",
+   "leads": 2,
+   "jobs": 10,
+   "chats": 12,
+   "words": 2,
+   "ears": 2,
+   "unknown_kept": true,
+   "cards": 5,
+   "requests": 60
+  },
+  {
+   "version": "v1.26.0-build.0045",
+   "leads": 2,
+   "jobs": 10,
+   "chats": 12,
+   "words": 2,
+   "ears": 2,
+   "unknown_kept": true,
+   "cards": 5,
+   "requests": 60
+  },
+  {
+   "version": "this one again",
+   "leads": 2,
+   "jobs": 10,
+   "chats": 12,
+   "words": 2,
+   "ears": 2,
+   "unknown_kept": true,
+   "cards": 5,
+   "requests": 60
+  }
+ ],
+ "prototype": {
+  "sources": {
+   "age of Windows while the Linux is silent, ms": {
+    "n": 29,
+    "p50": 4.01,
+    "p95": 7.62,
+    "max": 13.33
+   },
+   "meanwhile": {
+    "chat in the Linux": "now",
+    "quality at once, in 30 s, in 2 min": [
+     "fresh",
+     "late",
+     "unknown"
+    ],
+    "its time has moved": false
+   },
+   "a late answer was taken": false
+  },
+  "moving": {
+   "moved whole": true,
+   "an earlier version sees the last change": true,
+   "a stop before the files loses nothing": true,
+   "a full disk for the files loses nothing": true,
+   "what an earlier version did is taken in": true,
+   "data of a later version are refused": true
+  },
+  "once": {
+   "chats begun": 1,
+   "the second try is told": "begins"
+  },
+  "cost": [
+   {
+    "leads": 1,
+    "database_ms": 1.13,
+    "database_and_files_ms": 8.04
+   },
+   {
+    "leads": 10,
+    "database_ms": 1.23,
+    "database_and_files_ms": 12.28
+   },
+   {
+    "leads": 50,
+    "database_ms": 1.44,
+    "database_and_files_ms": 40.67
+   }
+  ]
+ },
+ "growth": [
+  {
+   "chats": 50,
+   "leads": 0,
+   "cards": 10,
+   "cold_ms": 806,
+   "again_ms": {
+    "n": 7,
+    "p50": 13.27,
+    "p95": 16.83,
+    "max": 16.83
+   },
+   "parts_ms": {
+    "settings": 0.19,
+    "sessions": 1.64,
+    "list": 4.16,
+    "count": 0.37,
+    "build": 5.2,
+    "watch_over": 0.01
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 5.62,
+    "p95": 6.03,
+    "max": 6.03
+   },
+   "answer_kb": 11,
+   "answer_ms": 0.18,
+   "cache_kb": 46,
+   "memory_mb": 50.9
+  },
+  {
+   "chats": 200,
+   "leads": 0,
+   "cards": 40,
+   "cold_ms": 3442,
+   "again_ms": {
+    "n": 7,
+    "p50": 33.16,
+    "p95": 38.13,
+    "max": 38.13
+   },
+   "parts_ms": {
+    "settings": 0.23,
+    "sessions": 1.78,
+    "list": 7.33,
+    "count": 1.24,
+    "build": 17.26,
+    "watch_over": 0.01
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 14.98,
+    "p95": 18.74,
+    "max": 18.74
+   },
+   "answer_kb": 43,
+   "answer_ms": 0.59,
+   "cache_kb": 183,
+   "memory_mb": 52.4
+  },
+  {
+   "chats": 200,
+   "leads": 10,
+   "cards": 40,
+   "cold_ms": 3140,
+   "again_ms": {
+    "n": 7,
+    "p50": 45.97,
+    "p95": 47.96,
+    "max": 47.96
+   },
+   "parts_ms": {
+    "settings": 0.41,
+    "sessions": 1.8,
+    "list": 7.26,
+    "count": 1.09,
+    "build": 29.33,
+    "watch_over": 0.02
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 30.4,
+    "p95": 36.53,
+    "max": 36.53
+   },
+   "answer_kb": 145,
+   "answer_ms": 1.64,
+   "cache_kb": 184,
+   "memory_mb": 54.2
+  },
+  {
+   "chats": 800,
+   "leads": 0,
+   "cards": 160,
+   "cold_ms": 10887,
+   "again_ms": {
+    "n": 7,
+    "p50": 94.49,
+    "p95": 111.01,
+    "max": 111.01
+   },
+   "parts_ms": {
+    "settings": 0.36,
+    "sessions": 1.84,
+    "list": 21.97,
+    "count": 4.16,
+    "build": 45.23,
+    "watch_over": 0.02
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 54.56,
+    "p95": 60.72,
+    "max": 60.72
+   },
+   "answer_kb": 170,
+   "answer_ms": 3.23,
+   "cache_kb": 733,
+   "memory_mb": 63.0
+  },
+  {
+   "chats": 800,
+   "leads": 10,
+   "cards": 160,
+   "cold_ms": 13780,
+   "again_ms": {
+    "n": 7,
+    "p50": 158.56,
+    "p95": 273.09,
+    "max": 273.09
+   },
+   "parts_ms": {
+    "settings": 0.45,
+    "sessions": 2.07,
+    "list": 20.14,
+    "count": 5.12,
+    "build": 93.04,
+    "watch_over": 0.02
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 81.81,
+    "p95": 129.23,
+    "max": 129.23
+   },
+   "answer_kb": 267,
+   "answer_ms": 4.47,
+   "cache_kb": 734,
+   "memory_mb": 69.5
+  },
+  {
+   "chats": 2000,
+   "leads": 0,
+   "cards": 400,
+   "cold_ms": 33577,
+   "again_ms": {
+    "n": 7,
+    "p50": 278.18,
+    "p95": 329.94,
+    "max": 329.94
+   },
+   "parts_ms": {
+    "settings": 0.37,
+    "sessions": 1.73,
+    "list": 53.07,
+    "count": 13.04,
+    "build": 154.42,
+    "watch_over": 0.02
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 158.93,
+    "p95": 198.75,
+    "max": 198.75
+   },
+   "answer_kb": 421,
+   "answer_ms": 11.88,
+   "cache_kb": 1818,
+   "memory_mb": 86.9
+  },
+  {
+   "chats": 2000,
+   "leads": 40,
+   "cards": 400,
+   "cold_ms": 43022,
+   "again_ms": {
+    "n": 7,
+    "p50": 935.76,
+    "p95": 1651.15,
+    "max": 1651.15
+   },
+   "parts_ms": {
+    "settings": 0.44,
+    "sessions": 2.05,
+    "list": 59.35,
+    "count": 15.18,
+    "build": 788.69,
+    "watch_over": 0.03
+   },
+   "press_ms": {
+    "n": 7,
+    "p50": 782.12,
+    "p95": 1317.77,
+    "max": 1317.77
+   },
+   "answer_kb": 823,
+   "answer_ms": 26.94,
+   "cache_kb": 1838,
+   "memory_mb": 102.0
+  }
+ ],
+ "history": {
+  "one_chat": [
+   {
+    "mb": 1,
+    "cold_ms": 148,
+    "one_line_more_ms": 17.5,
+    "again_ms": 2.87,
+    "last_page_ms": 42.28,
+    "letter_in_whole_log_ms": 69.24,
+    "letter_from_its_place_ms": 8.22
+   },
+   {
+    "mb": 10,
+    "cold_ms": 1719,
+    "one_line_more_ms": 18.3,
+    "again_ms": 3.03,
+    "last_page_ms": 32.81,
+    "letter_in_whole_log_ms": 134.5,
+    "letter_from_its_place_ms": 0.82
+   },
+   {
+    "mb": 50,
+    "cold_ms": 11543,
+    "one_line_more_ms": 17.4,
+    "again_ms": 9.31,
+    "last_page_ms": 25.41,
+    "letter_in_whole_log_ms": 1232.44,
+    "letter_from_its_place_ms": 1.37
+   },
+   {
+    "mb": 200,
+    "cold_ms": 17627,
+    "one_line_more_ms": 18.3,
+    "again_ms": 3.88,
+    "last_page_ms": 8.82,
+    "letter_in_whole_log_ms": 4472.6,
+    "letter_from_its_place_ms": 1.57
+   }
+  ],
+  "marks": [
+   {
+    "events": 1000,
+    "kb": 425,
+    "read_whole_ms": 11.46,
+    "again_ms": 9.33,
+    "press_ms": 3.24
+   },
+   {
+    "events": 10000,
+    "kb": 4270,
+    "read_whole_ms": 139.8,
+    "again_ms": 35.97,
+    "press_ms": 14.42
+   },
+   {
+    "events": 100000,
+    "kb": 42900,
+    "read_whole_ms": 1508.84,
+    "again_ms": 153.39,
+    "press_ms": 58.23
+   }
+  ],
+  "plans": [
+   {
+    "leads": 1,
+    "jobs": 20,
+    "kb": 17,
+    "write_ms": {
+     "n": 30,
+     "p50": 4.12,
+     "p95": 7.84,
+     "max": 15.27
+    }
+   },
+   {
+    "leads": 10,
+    "jobs": 200,
+    "kb": 177,
+    "write_ms": {
+     "n": 30,
+     "p50": 14.17,
+     "p95": 37.18,
+     "max": 38.25
+    }
+   },
+   {
+    "leads": 50,
+    "jobs": 1000,
+    "kb": 889,
+    "write_ms": {
+     "n": 30,
+     "p50": 36.35,
+     "p95": 46.16,
+     "max": 50.65
+    }
+   }
+  ]
+ },
+ "linux": {
+  "made_up_delay": [
+   {
+    "delay_ms": 0,
+    "one_question_ms": 0.01,
+    "chats_each": 100,
+    "questions": 241,
+    "reading_ms": 81.33,
+    "press_questions": 3,
+    "press_ms": 15.36,
+    "windows_is_old_s": 5.1,
+    "apart_windows_ms": {
+     "n": 5,
+     "p50": 59.88,
+     "p95": 107.36,
+     "max": 107.36
+    }
+   },
+   {
+    "delay_ms": 1.0,
+    "one_question_ms": 1.72,
+    "chats_each": 100,
+    "questions": 241,
+    "reading_ms": 650.41,
+    "press_questions": 3,
+    "press_ms": 70.16,
+    "windows_is_old_s": 5.7,
+    "apart_windows_ms": {
+     "n": 5,
+     "p50": 59.78,
+     "p95": 71.32,
+     "max": 71.32
+    }
+   },
+   {
+    "delay_ms": 5.0,
+    "one_question_ms": 5.61,
+    "chats_each": 100,
+    "questions": 241,
+    "reading_ms": 1576.92,
+    "press_questions": 3,
+    "press_ms": 30.55,
+    "windows_is_old_s": 6.6,
+    "apart_windows_ms": {
+     "n": 5,
+     "p50": 19.73,
+     "p95": 25.03,
+     "max": 25.03
+    }
+   },
+   {
+    "delay_ms": 20.0,
+    "one_question_ms": 30.3,
+    "chats_each": 100,
+    "questions": 241,
+    "reading_ms": 6032.68,
+    "press_questions": 3,
+    "press_ms": 183.04,
+    "windows_is_old_s": 24.1,
+    "apart_windows_ms": {
+     "n": 5,
+     "p50": 82.04,
+     "p95": 89.25,
+     "max": 89.25
+    }
+   }
+  ],
+  "silent_for_3_s_reading_ms": 3029
+ },
+ "ninep": {
+  "chats_each": 100,
+  "cold_ms": 9534,
+  "windows_alone_ms": {
+   "n": 10,
+   "p50": 43.45,
+   "p95": 68.33,
+   "max": 68.33
+  },
+  "both_ms": {
+   "n": 10,
+   "p50": 948.59,
+   "p95": 7563.59,
+   "max": 7563.59
+  },
+  "both_while_linux_is_busy_ms": {
+   "n": 10,
+   "p50": 1037.01,
+   "p95": 5645.41,
+   "max": 5645.41
+  },
+  "questions": 241,
+  "one_question_ms": 3.76
+ },
+ "questions": [
+  {
+   "chats": 200,
+   "board": "still",
+   "ask": 1,
+   "what": "/api/board",
+   "n": 281,
+   "p50": 3.57,
+   "p95": 24.12,
+   "max": 27.71,
+   "per_second": 140,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "still",
+   "ask": 8,
+   "what": "/api/board",
+   "n": 584,
+   "p50": 15.52,
+   "p95": 46.65,
+   "max": 587.5,
+   "per_second": 292,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "still",
+   "ask": 32,
+   "what": "/api/board",
+   "n": 577,
+   "p50": 18.22,
+   "p95": 1031.98,
+   "max": 2063.63,
+   "per_second": 288,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "still",
+   "ask": 1,
+   "what": "/api/state",
+   "n": 243,
+   "p50": 5.45,
+   "p95": 20.44,
+   "max": 28.4,
+   "per_second": 122,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "still",
+   "ask": 8,
+   "what": "/api/board and presses",
+   "n": 700,
+   "p50": 15.45,
+   "p95": 33.45,
+   "max": 543.94,
+   "per_second": 350,
+   "failed": 0,
+   "press_ms": {
+    "n": 11,
+    "p50": 32.84,
+    "p95": 540.63,
+    "max": 540.63
+   },
+   "memory_mb": 42.2,
+   "processor_share": 0.57
+  },
+  {
+   "chats": 200,
+   "board": "reads",
+   "ask": 1,
+   "what": "/api/board",
+   "n": 131,
+   "p50": 14.74,
+   "p95": 34.65,
+   "max": 51.36,
+   "per_second": 66,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "reads",
+   "ask": 8,
+   "what": "/api/board",
+   "n": 552,
+   "p50": 17.87,
+   "p95": 54.71,
+   "max": 1033.34,
+   "per_second": 276,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "reads",
+   "ask": 32,
+   "what": "/api/board",
+   "n": 646,
+   "p50": 17.75,
+   "p95": 1029.11,
+   "max": 2106.11,
+   "per_second": 323,
+   "failed": 1
+  },
+  {
+   "chats": 200,
+   "board": "reads",
+   "ask": 1,
+   "what": "/api/state",
+   "n": 168,
+   "p50": 8.36,
+   "p95": 30.75,
+   "max": 42.09,
+   "per_second": 84,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "reads",
+   "ask": 8,
+   "what": "/api/board and presses",
+   "n": 711,
+   "p50": 17.12,
+   "p95": 38.13,
+   "max": 530.84,
+   "per_second": 356,
+   "failed": 0,
+   "press_ms": {
+    "n": 7,
+    "p50": 46.13,
+    "p95": 569.84,
+    "max": 569.84
+   },
+   "memory_mb": 42.1,
+   "processor_share": 0.96
+  },
+  {
+   "chats": 200,
+   "board": "still, a line of 128",
+   "ask": 8,
+   "what": "/api/board",
+   "n": 1051,
+   "p50": 14.47,
+   "p95": 28.7,
+   "max": 39.24,
+   "per_second": 526,
+   "failed": 0
+  },
+  {
+   "chats": 200,
+   "board": "still, a line of 128",
+   "ask": 32,
+   "what": "/api/board",
+   "n": 977,
+   "p50": 62.7,
+   "p95": 110.22,
+   "max": 173.86,
+   "per_second": 488,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "still",
+   "ask": 1,
+   "what": "/api/board",
+   "n": 152,
+   "p50": 14.44,
+   "p95": 25.36,
+   "max": 28.09,
+   "per_second": 76,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "still",
+   "ask": 8,
+   "what": "/api/board",
+   "n": 316,
+   "p50": 33.46,
+   "p95": 71.4,
+   "max": 2060.29,
+   "per_second": 158,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "still",
+   "ask": 32,
+   "what": "/api/board",
+   "n": 340,
+   "p50": 38.33,
+   "p95": 1060.48,
+   "max": 2083.86,
+   "per_second": 170,
+   "failed": 4
+  },
+  {
+   "chats": 800,
+   "board": "still",
+   "ask": 1,
+   "what": "/api/state",
+   "n": 166,
+   "p50": 14.98,
+   "p95": 25.26,
+   "max": 35.25,
+   "per_second": 83,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "still",
+   "ask": 8,
+   "what": "/api/board and presses",
+   "n": 465,
+   "p50": 22.48,
+   "p95": 76.79,
+   "max": 604.07,
+   "per_second": 232,
+   "failed": 0,
+   "press_ms": {
+    "n": 9,
+    "p50": 77.14,
+    "p95": 566.73,
+    "max": 566.73
+   },
+   "memory_mb": 51.5,
+   "processor_share": 0.6
+  },
+  {
+   "chats": 800,
+   "board": "reads",
+   "ask": 1,
+   "what": "/api/board",
+   "n": 74,
+   "p50": 19.9,
+   "p95": 78.23,
+   "max": 87.43,
+   "per_second": 37,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "reads",
+   "ask": 8,
+   "what": "/api/board",
+   "n": 436,
+   "p50": 24.16,
+   "p95": 77.08,
+   "max": 537.25,
+   "per_second": 218,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "reads",
+   "ask": 32,
+   "what": "/api/board",
+   "n": 437,
+   "p50": 25.18,
+   "p95": 606.2,
+   "max": 2127.88,
+   "per_second": 218,
+   "failed": 9
+  },
+  {
+   "chats": 800,
+   "board": "reads",
+   "ask": 1,
+   "what": "/api/state",
+   "n": 84,
+   "p50": 15.55,
+   "p95": 85.03,
+   "max": 122.67,
+   "per_second": 42,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "reads",
+   "ask": 8,
+   "what": "/api/board and presses",
+   "n": 264,
+   "p50": 30.66,
+   "p95": 158.98,
+   "max": 1042.77,
+   "per_second": 132,
+   "failed": 0,
+   "press_ms": {
+    "n": 5,
+    "p50": 348.63,
+    "p95": 619.16,
+    "max": 619.16
+   },
+   "memory_mb": 49.1,
+   "processor_share": 0.96
+  },
+  {
+   "chats": 800,
+   "board": "still, a line of 128",
+   "ask": 8,
+   "what": "/api/board",
+   "n": 558,
+   "p50": 29.22,
+   "p95": 38.03,
+   "max": 58.43,
+   "per_second": 279,
+   "failed": 0
+  },
+  {
+   "chats": 800,
+   "board": "still, a line of 128",
+   "ask": 32,
+   "what": "/api/board",
+   "n": 502,
+   "p50": 132.46,
+   "p95": 164.56,
+   "max": 180.64,
+   "per_second": 251,
+   "failed": 0
+  }
+ ],
+ "tools": {
+  "still": {
+   "start_ms": 1909,
+   "tools": 10,
+   "refused": false,
+   "state_ms": {
+    "n": 60,
+    "p50": 113.12,
+    "p95": 490.23,
+    "max": 970.43
+   },
+   "memory_mb": 33.0
+  },
+  "reads": {
+   "start_ms": 660,
+   "tools": 10,
+   "refused": false,
+   "state_ms": {
+    "n": 60,
+    "p50": 56.57,
+    "p95": 77.95,
+    "max": 90.09
+   },
+   "memory_mb": 33.2
+  },
+  "ears": [
+   {
+    "ears": 0,
+    "processor_share": 0.08,
+    "state_ms": {
+     "p50": 15.01,
+     "p95": 23.79
+    },
+    "memory_mb": 40.7
+   },
+   {
+    "ears": 10,
+    "processor_share": 0.17,
+    "state_ms": {
+     "p50": 14.43,
+     "p95": 21.89
+    },
+    "memory_mb": 41.2
+   },
+   {
+    "ears": 60,
+    "processor_share": 0.18,
+    "state_ms": {
+     "p50": 7.88,
+     "p95": 26.37
+    },
+    "memory_mb": 43.2
+   }
+  ]
+ },
+ "readers": {
+  "program_start_ms": 1295.03,
+  "thread_start_ms": 0.91,
+  "facts_of_200_chats_kb": 179,
+  "over_the_wire_ms": 8.97
+ },
+ "service": [
+  {
+   "chats": 200,
+   "log_mb": 12,
+   "first": {
+    "hears_ms": 3116,
+    "cards_ms": 10606,
+    "ends_ms": 18,
+    "memory_mb": 51.8
+   },
+   "after_kill": {
+    "hears_ms": 1541,
+    "cards_ms": 1640,
+    "ends_ms": 130,
+    "memory_mb": 45.5
+   },
+   "after_close": {
+    "hears_ms": 866,
+    "cards_ms": 941,
+    "ends_ms": 127,
+    "memory_mb": 46.0
+   },
+   "without_cache": {
+    "hears_ms": 805,
+    "cards_ms": 1481,
+    "ends_ms": 144,
+    "memory_mb": 48.6
+   }
+  },
+  {
+   "chats": 800,
+   "log_mb": 47,
+   "first": {
+    "hears_ms": 635,
+    "cards_ms": 16486,
+    "ends_ms": 20,
+    "memory_mb": 64.7
+   },
+   "after_kill": {
+    "hears_ms": 802,
+    "cards_ms": 1468,
+    "ends_ms": 125,
+    "memory_mb": 51.0
+   },
+   "after_close": {
+    "hears_ms": 661,
+    "cards_ms": 874,
+    "ends_ms": 135,
+    "memory_mb": 51.4
+   },
+   "without_cache": {
+    "hears_ms": 622,
+    "cards_ms": 3496,
+    "ends_ms": 69,
+    "memory_mb": 60.8
+   }
+  }
+ ],
+ "language": {
+  "files": 400,
+  "mb": 82.7,
+  "python_stat_ms": 9.82,
+  "python_json_ms": 1693.15,
+  "python_board_ms": 1866.75,
+  "dotnet": {
+   "files": 400,
+   "stat_ms": 8.6,
+   "json_ms": 718.4,
+   "json_all_cores_ms": 271.7
+  }
+ },
+ "page": [
+  {
+   "chats": 50,
+   "cards": 10,
+   "leads": 0,
+   "nodes": 615,
+   "draw_ms": 7.8,
+   "draw_max_ms": 11.9,
+   "new_nodes": 201,
+   "plan_is_the_same_node": null,
+   "only_plans_ms": null,
+   "parse_ms": 0,
+   "compare_ms": 0.1
+  },
+  {
+   "chats": 200,
+   "cards": 40,
+   "leads": 0,
+   "nodes": 1464,
+   "draw_ms": 13,
+   "draw_max_ms": 15.8,
+   "new_nodes": 741,
+   "plan_is_the_same_node": null,
+   "only_plans_ms": null,
+   "parse_ms": 0.1,
+   "compare_ms": 0.1
+  },
+  {
+   "chats": 200,
+   "cards": 40,
+   "leads": 10,
+   "nodes": 3260,
+   "draw_ms": 57.9,
+   "draw_max_ms": 101.9,
+   "new_nodes": 2537,
+   "plan_is_the_same_node": false,
+   "only_plans_ms": 36.7,
+   "parse_ms": 0.2,
+   "compare_ms": 0.3
+  },
+  {
+   "chats": 800,
+   "cards": 160,
+   "leads": 10,
+   "nodes": 6698,
+   "draw_ms": 72.4,
+   "draw_max_ms": 112.7,
+   "new_nodes": 4900,
+   "plan_is_the_same_node": false,
+   "only_plans_ms": 36.6,
+   "parse_ms": 0.5,
+   "compare_ms": 0.7
+  },
+  {
+   "chats": 800,
+   "cards": 160,
+   "leads": 40,
+   "nodes": 11883,
+   "draw_ms": 150,
+   "draw_max_ms": 192,
+   "new_nodes": 10085,
+   "plan_is_the_same_node": false,
+   "only_plans_ms": 126.5,
+   "parse_ms": 0.5,
+   "compare_ms": 0.8
+  }
+ ]
+}
