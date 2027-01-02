@@ -60,26 +60,35 @@ def store(home=None):
     return (Path(home) / ".claude" / "support-kit" if home else data()) / "board.jsonl"
 
 
-def read(path):
-    """Items by id, every event laid over the previous one. A torn letter spoils only itself, a torn line only its own event."""
-    items = {}
-    try:
-        lines = Path(path).read_bytes().split(b"\n")          # not splitlines(): a title may hold other ends of lines
-    except OSError:
-        return items
-    for line in lines:
+def events(path):
+    """What the file tells: (the line as it is, its event). A line that is not a whole event is passed over, a torn letter spoils only itself."""
+    for line in Path(path).read_bytes().split(b"\n"):          # not splitlines(): a title may hold other ends of lines
         try:
             event = json.loads(line.decode("utf-8", "replace"))
-            item = items.setdefault(event["id"], {})
-            if "col" in event:
-                item.pop("closed", None)        # it was about the last move
-                if event["col"] in ("hand", "later") and "at" in event:
-                    item.setdefault("born", event["at"])        # when it has come to what is left to do; later moves do not change it
-            item.update(event)
-        except (ValueError, KeyError, TypeError):
+            hash(event["id"])
+            # A spoilt column, time or title must not take away what the lines before have told.
+            if event.get("col", "ok") in NAMES and isinstance(event.get("at", 0), (int, float)) and isinstance(event.get("title", ""), str):
+                yield line, event
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
-    # One line of another program or a half of an item must not stop the whole board.
-    return {i: x for i, x in items.items() if x.get("col") in NAMES and isinstance(x.get("at"), (int, float)) and isinstance(x.get("title"), str)}
+
+
+def read(path):
+    """Items by id, every event laid over the previous one."""
+    items = {}
+    try:
+        found = list(events(path))
+    except OSError:
+        return items
+    for _, event in found:
+        item = items.setdefault(event["id"], {})
+        if "col" in event:
+            item.pop("closed", None)        # it was about the last move
+            if event["col"] in ("hand", "later") and "at" in event:
+                item.setdefault("born", event["at"])        # when it has come to what is left to do; later moves do not change it
+        item.update(event)
+    # A half of an item must not stop the whole board.
+    return {i: x for i, x in items.items() if "col" in x and "at" in x and "title" in x}
 
 
 def append(path, body):
@@ -105,34 +114,18 @@ def append(path, body):
         os.close(file)
 
 
-WHOLE = {}          # {file: its size after a write of ours that nobody came between}: its end is known to be whole
-
-
-def size(path):
-    try:
-        return os.stat(path).st_size
-    except FileNotFoundError:
-        return 0
-
-
-def torn(path):
-    """Whether the last line of a file that is not empty has no end: its writer was stopped, the disk was full, or in Linux it is being written at this moment."""
-    with open(path, "rb") as file:
-        file.seek(-1, os.SEEK_END)
-        return file.read(1) != b"\n"
+def add(path, lines):
+    """Add whole lines. They begin with an end of line of their own, always: another program may leave half of a line there at any moment, even after a look at the end.
+    So there are empty lines in the file, and all who read it pass them over."""
+    body = b"\n" + lines
+    if append(path, body) != len(body):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
 
 
 def write(path, event):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8", "replace")
-    # A look at the end costs 20-40 ms in Windows: the antivirus reads a changed file when it is opened for reading. The board writes many marks in a row.
-    before = size(path)
-    if before and before != WHOLE.get(str(path)) and torn(path):
-        body = b"\n" + body         # the torn line stays alone; if it was whole after all, this leaves an empty line, and it is skipped
-    if append(path, body) != len(body):
-        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
-    WHOLE[str(path)] = before + len(body) if size(path) == before + len(body) else None
+    add(path, (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
 
 
 def subject(title):

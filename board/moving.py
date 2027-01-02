@@ -11,6 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+import mark
 from texts import Refusal, say
 
 WIN = os.name == "nt"
@@ -176,26 +177,15 @@ def with_prices(old, new):
 
 
 def new_marks(old, new):
-    """Lines of the old file for the end of the new one. What the new one knows later about an item is right."""
-    def events(path):
-        for line in path.read_text(encoding="utf-8").split("\n"):
-            try:
-                event = json.loads(line)
-                yield line.rstrip("\r"), event["id"], event.get("at") or 0
-            except (ValueError, KeyError, TypeError, AttributeError):
-                continue
+    """Lines of the old file for the end of the new one, as they are. What the new one knows later about an item is right."""
     last = {}
-    for _, key, at in events(new):
-        last[key] = max(at, last.get(key, at))
-    return [line for line, key, at in events(old) if key not in last or at > last[key]]
+    for _, event in mark.events(new):
+        last[event["id"]] = max(event.get("at", 0), last.get(event["id"], 0))
+    return [line.rstrip(b"\r") for line, event in mark.events(old) if event["id"] not in last or event.get("at", 0) > last[event["id"]]]
 
 
 def add_marks(path, lines):
-    with open(path, "a+b") as out:
-        size = out.seek(0, 2)
-        out.seek(max(0, size - 1))
-        whole = out.read(1) in (b"", b"\n")
-        out.write((("" if whole else "\n") + "".join(line + "\n" for line in lines)).encode())
+    mark.add(path, b"".join(line + b"\n" for line in lines))
 
 
 def move_data(old, new, done):

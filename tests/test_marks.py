@@ -122,17 +122,20 @@ class Marks(unittest.TestCase):
                 mark.write(self.file, self.one("c"))
                 self.assertEqual(set(mark.read(self.file)), {"a", "b", "c", *left})
 
-    def test_the_end_is_looked_at_only_after_others(self):
-        with unittest.mock.patch.object(mark, "torn", wraps=mark.torn) as look:
-            for key in "abc":
+    def test_half_a_line_comes_right_before_the_write(self):
+        """Another program is stopped in the middle of its line after this one has begun to write, whatever this one has looked at before."""
+        append = mark.append
+
+        def late(path, body):
+            with open(path, "ab") as out:
+                out.write(b'{"id":"interrupted')
+            return append(path, body)
+        with unittest.mock.patch.object(mark, "append", late):
+            for key in "abc":               # the first one comes to a file that is not there yet
                 mark.write(self.file, self.one(key))
-            self.assertEqual(look.call_count, 0)
-            with open(self.file, "ab") as out:
-                out.write(b'{"id": "half')
-            for key in "def":
-                mark.write(self.file, self.one(key))
-            self.assertEqual(look.call_count, 1)
-        self.assertEqual(set(mark.read(self.file)), set("abcdef"))
+                self.assertIn(key, mark.read(self.file))
+        self.assertEqual(set(mark.read(self.file)), set("abc"))
+        self.assertEqual([x["id"] for x in old_read(self.file)], list("abc"))
 
     def test_a_torn_letter_in_the_middle(self):
         mark.write(self.file, self.one("a"))
@@ -142,6 +145,12 @@ class Marks(unittest.TestCase):
         items = mark.read(self.file)
         self.assertEqual(set(items), {"a", "spoilt", "b"})
         self.assertEqual(items["spoilt"]["title"], "\ufffdело spoilt")          # the person still sees the question
+
+    def test_a_spoilt_event_does_not_take_away_what_was_told(self):
+        mark.write(self.file, self.one("a"))
+        for spoilt in ({"id": "a", "col": "o\ufffd", "at": 2}, {"id": "a", "col": "ok", "at": "2\ufffd"}, {"id": "a", "title": None}, {"id": ["a"], "col": "ok", "at": 2}):
+            mark.write(self.file, spoilt)
+        self.assertEqual({k: (x["col"], x["title"]) for k, x in mark.read(self.file).items()}, {"a": ("later", "Дело a")})
 
     def test_a_mark_that_did_not_fit(self):
         mark.write(self.file, self.one("a"))
@@ -168,7 +177,8 @@ class Marks(unittest.TestCase):
         new = self.file.with_name("new.jsonl")
         for event in old_read(self.file):
             mark.write(new, event)
-        self.assertEqual(new.read_bytes(), self.file.read_bytes())          # the format is the same to a byte
+        whole = lambda path: [line for line in path.read_bytes().split(b"\n") if line]
+        self.assertEqual(whole(new), whole(self.file))          # the lines are the same to a byte
 
     def test_what_cannot_be_opened_is_told(self):
         self.file.mkdir(parents=True)

@@ -1778,7 +1778,7 @@ class Case(unittest.TestCase):
         items = mark.read(mark.store())
         self.assertEqual((items[old]["col"], items[old]["closed"], items[old]["by"], items[old]["note"], items[old]["title"]), ("ok", "replaced", new, "ссылка", "Обновить Ирис до 0.8.0"))
         self.assertEqual(items[new]["col"], "hand")
-        self.assertEqual(len(mark.store().read_text(encoding="utf-8").splitlines()), 3)          # nothing is taken out of the file
+        self.assertEqual(len([x for x in mark.store().read_text(encoding="utf-8").splitlines() if x]), 3)          # nothing is taken out of the file
         mark.write(mark.store(), {"id": old, "col": "hand", "at": self.now})                      # the person has returned it
         self.assertNotIn("closed", mark.read(mark.store())[old])
         for before, after in (("Проверить сборку 0006", "Проверить сборку 0010"), ("Проверить 1.7.0-build.0014", "Проверить 1.7.0 (build 15)"), ("Update Iris to 1.9.0", "Update Iris to 1.10.0")):
@@ -3447,6 +3447,34 @@ const flat=n=>typeof n=='string'?n:`{${n.t}${n.style.textAlign?' '+n.style.textA
         self.assertEqual(self.adopt(self.Outside(), new)["moved"], ["board.jsonl"])
         self.assertEqual(mark.read(new / "board.jsonl")["m2"]["col"], "ok")
         self.assertEqual(self.adopt(self.Outside(), new)["moved"], [])
+
+    def test_adopt_of_damaged_marks(self):
+        old, new = self.old_install()
+        source, target, append = old / "board.jsonl", new / "board.jsonl", mark.append
+        title = "Дело\u2028с\u0085концами"
+        mark.write(source, {"id": "m3", "col": "later", "at": 3, "title": title})
+        torn = '{"id": "m4", "col": "later", "at": 4, "title": "Дело"}'.encode().replace("Д".encode(), b"\xd0")
+        with open(source, "ab") as out:
+            out.write(b'{"id": "half", "title": "\xd0\n\n' + torn + b'\r\n{"id": "m5", "col": "later", "at": 5, "title": "last"}')
+        new.mkdir(parents=True)
+        # What the new file knows about m2 and m3 is spoilt or not to be read: it must not keep the old lines away.
+        target.write_bytes(b'{"id": "m1", "col": "ok", "at": 9, "title": "One"}\n{"id": "m2", "col": "o\xd0", "at": 9}\n{"id": "m3", "col": "ok", "at": 9, "no\xd0')
+
+        def late(path, body):
+            with open(path, "ab") as out:
+                out.write(b'{"id":"interrupted')
+            return append(path, body)
+        with unittest.mock.patch.object(mark, "append", late):
+            self.assertIn("board.jsonl", self.adopt(self.Outside(), new)["moved"])
+        items = mark.read(target)
+        self.assertEqual({k: (x["col"], x["title"]) for k, x in items.items()},
+                         {"m1": ("ok", "One"), "m2": ("later", "Дело 2"), "m3": ("later", title), "m4": ("later", "\ufffdело"), "m5": ("later", "last")})
+        self.assertIn(torn, target.read_bytes().split(b"\n"))          # the line is moved as it was
+        self.assertEqual(self.adopt(self.Outside(), new)["moved"], [])
+        mark.write(source, {"id": "m5", "col": "ok", "at": 6})
+        with unittest.mock.patch.object(mark, "append", lambda path, body: append(path, body[:len(body) // 2])):
+            self.assertFalse(self.adopt(self.Outside(), new)["ok"])         # the disk is full in the middle
+        self.assertEqual((self.adopt(self.Outside(), new)["moved"], mark.read(target)["m5"]["col"]), (["board.jsonl"], "ok"))
 
     def test_adopt_fails_and_the_old_board_goes_on(self):
         old, new = self.old_install()
