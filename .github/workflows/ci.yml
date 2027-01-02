@@ -32,7 +32,7 @@ jobs:
         with:
           submodules: true
       - run: python check.py
-      - run: python -m unittest discover -s tests
+      - run: python scripts/tests.py          # the same tests in four processes: one after another they no longer fit into five minutes on Windows
       - name: Install twice, the second time changes nothing
         if: runner.os == 'Linux'
         run: |
